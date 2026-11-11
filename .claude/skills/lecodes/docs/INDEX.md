@@ -1,0 +1,132 @@
+# Документация le.codes — локальная копия
+
+Строка на страницу: путь (от этой папки) — заголовок — описание.
+Рецепты (cookbook) — в api/cookbook/, CLI — в api/cli/, гайд — в guide/.
+
+- api/2d/camera2d.md — Camera2D
+- api/2d/node2d.md — Node2D
+- api/2d/physics2d.md — 2D physics
+- api/2d/scene-files.md — 2D scenes (`.scene2d.ts`)
+- api/2d/scene2d.md — Scene2D
+- api/2d/sprite-animation.md — SpriteAnimation
+- api/2d/sprite-sheets.md — Sprite sheets (`.sprite.ts`)
+- api/2d/sprite.md — Sprite
+- api/2d/texture2d.md — Texture2D
+- api/2d/tilemap.md — Tilemap
+- api/2d/tilesets.md — Tilesets (`.tiles.ts`) and `Autotile2D`
+- api/3d/animation.md — Animator
+- api/3d/arscene.md — ARScene
+- api/3d/audio.md — 3D audio — sources, zones, the listener
+- api/3d/camera.md — Camera
+- api/3d/decals.md — Decals — `DecalSet`, `DecalTrail`
+- api/3d/dynamic-bones.md — DynamicBone
+- api/3d/editor-plugins.md — Editor plugins — `registerEditorWindow` / `registerEditorTool`
+- api/3d/foliage.md — Foliage
+- api/3d/geometry.md — Geometry
+- api/3d/ik.md — IK and feet
+- api/3d/level.md — Level — procedural placement
+- api/3d/light.md — Light
+- api/3d/lightmap.md — Lightmap
+- api/3d/locomotion.md — Locomotion
+- api/3d/material.md — Material
+- api/3d/mesh.md — Mesh
+- api/3d/model.md — Model
+- api/3d/navmesh.md — Navigation — navmesh + agents
+- api/3d/node.md — Node
+- api/3d/particles.md — Particles
+- api/3d/physics.md — 3D physics
+- api/3d/post-processing.md — Post-processing
+- api/3d/ragdoll.md — Ragdoll
+- api/3d/ray-plane-noise.md — Ray, Plane & Noise
+- api/3d/scenario-aspects.md — Scenario aspects — ready-made behaviors
+- api/3d/scene-files.md — Scene files — `defineScene`
+- api/3d/scene.md — Scene
+- api/3d/terrain.md — Terrain
+- api/3d/texture.md — Texture
+- api/3d/vehicle.md — Vehicle
+- api/animate/animate.md — animate
+- api/animate/easings.md — Easings
+- api/animate/timeline.md — Timeline
+- api/cli/agents.md — Driving `lecodes` as a coding agent — Read FIRST if you run the lecodes CLI yourself — how to look at what you built (render) and prove it (test), running without a terminal, which commands need a login or an --entry, and the editors (design board, 3D scene editor) that expose MCP tools.
+- api/cli/commands.md — lecodes — command reference — every command, flag and example in one file (large) — the per-group pages below are the cheap fetch.
+- api/conventions.md — Conventions
+- api/cookbook/ai-generated-assets.md — AI-generated 3D assets (Meshy → GLB → game) — Read before bringing a generated 3D model into a game — Meshy → GLB, `lecodes assets doctor` for scale / textures / KTX2, clips through `retarget`, what to check on a desktop render, credits and licence.
+- api/cookbook/bake-a-level.md — Bake a level's lighting — Read before baking a level's lightmap for the first time, or when a bake comes out dark, noisy, seamed or too big — the order of steps from raw GLBs to a lit level, which knob decides what, and how to read the bake's own numbers before looking at pixels.
+- api/cookbook/game-ai-state-machines.md — Game AI with state machines — Read before writing enemies, companions or any character logic — perception, a squad blackboard, the brain as one state table, weapons and the game mode as machines, the player on the same input seam as the bots.
+- api/cookbook/many-characters-lod.md — Many characters on screen (culling + LOD) — Read when many skinned characters drop the frame rate — culling that is safe for animated bodies, mesh + skeleton LOD from `lecodes assets doctor --lod`, distance-scaled animation, the Model.lod / Animator.lod knobs.
+- api/cookbook/native-plugins.md — Native plugins (host capabilities) — Read when the SDK lacks a capability (Bluetooth, NFC, hardware, an OS API, a vendor library) — the Service channel and a typed facade, a desktop .dll / .so in C or Rust with no host rebuild, shipping it, and the iOS / Android halves of a plugin of the project (a contract + generated halves).
+- api/cookbook/project-architecture.md — Project architecture for a game — Read BEFORE structuring any game bigger than one file — where code goes (aspect / system / plain struct / scene file), devices → input struct → simulation → events → listener systems, one boot, one config, and four checks that the shape holds.
+- api/core/aspects.md — Aspects
+- api/core/canvas.md — Canvas & Bitmap
+- api/core/events.md — Events
+- api/core/signals.md — Signals: state that updates the UI — signal, computed, effect
+- api/core/state-machine.md — StateMachine
+- api/core/systems.md — Systems
+- api/core/time.md — Time
+- api/globals.md — Host globals
+- api/index.md — SDK reference
+- api/math/color.md — Color
+- api/math/mat4.md — Mat4
+- api/math/mathf.md — Mathf
+- api/math/quat.md — Quat
+- api/math/vectors.md — Vec2 & Vec3
+- api/plugins/audio-recorder.md — AudioRecorder
+- api/plugins/browser.md — Browser & WebView
+- api/plugins/camera-view.md — CameraView
+- api/plugins/geolocation.md — Geolocation
+- api/plugins/map-view.md — MapView
+- api/plugins/push.md — Push notifications
+- api/plugins/qrscanner.md — QRScanner
+- api/plugins/service.md — Service
+- api/plugins/speech.md — SpeechRecognizer
+- api/plugins/webrtc.md — WebRTC
+- api/runtime/app.md — App lifecycle, clipboard & openURL
+- api/runtime/audio.md — Game audio — Sound, voices, buses
+- api/runtime/database.md — Database
+- api/runtime/datetime.md — Dates
+- api/runtime/device.md — Device
+- api/runtime/files-share.md — Files & share
+- api/runtime/input.md — Input
+- api/runtime/media.md — Media
+- api/runtime/misc.md — Toast & SvgSource
+- api/runtime/multiplayer.md — Multiplayer
+- api/runtime/network.md — Networking
+- api/runtime/permissions.md — Permissions
+- api/runtime/server-functions.md — Server functions
+- api/runtime/sign-in.md — Sign-in
+- api/runtime/storage.md — Storage
+- api/runtime/stored-files.md — Stored files
+- api/runtime/touch.md — Pointer events & gestures
+- api/ui/classes.md — Style classes — selected, pressed and other states
+- api/ui/containers.md — UI containers
+- api/ui/content.md — UI content elements — text, images, icons and video
+- api/ui/fonts.md — Fonts
+- api/ui/interactive.md — Buttons and text fields: `UIButton`, `UIInput`, `UITextArea`
+- api/ui/native-view.md — NativeView
+- api/ui/overview.md — UI element model
+- api/ui/pager.md — UIPager
+- api/ui/screen-router.md — UIScreen & Router
+- api/ui/styling.md — UI styling
+- api/ui/theme.md — Theme — app colors, fonts and dark mode
+- api/ui/virtualized-list.md — UIVirtualizedList
+- api/ui/widget.md — UIWidget — dialogs, bottom sheets, menus and HUDs
+- guide/3d/camera.md — Camera & picking — Orbiting with a finger, picking an object (ray casts), a camera that follows.
+- guide/3d/models.md — Models & animation — Loading GLB models, animation clips, many instances.
+- guide/3d/physics.md — Physics — Bodies, kinematic bodies and triggers, the character controller.
+- guide/3d/scene.md — Meshes, materials, light — A first 3D scene: light, meshes, materials, hierarchy.
+- guide/cli.md — CLI & local development — The CLI as a person uses it: install, a local project without an account, `dev` hot reload, clone / push, headless render and flow tests, native shells. (Agents: the CLI section above is the shorter path.)
+- guide/design.md — le.codes Design — The screen-design board (`lecodes design`): setup, screens as code, the board, working with an AI assistant, sharing the design.
+- guide/first-run.md — Your first run — Create a project, change it, open it on a phone by QR — the first ten minutes.
+- guide/index.md — Guide — The map of the Guide: the three tracks (UI app, 3D scene, 2D game) and how the Guide differs from the API Reference.
+- guide/install.md — Installation — What le.codes consists of (the mobile app, le.codes Desktop, the lecodes CLI), system requirements, and how to verify an install.
+- guide/project-anatomy.md — Anatomy of a project — Read before writing the first file: everything is an import-free global, the entry point, `asset()`, the frame loop and timers, what the compiler does.
+- guide/publish.md — Publishing: the link, the QR code and le.store — Sharing a project: the link and QR from the editor, publishing from the CLI, a page in le.store.
+- guide/store-release.md — App Store & Google Play — App Store and Google Play step by step: the native shell, sync and preflight, build, signing keys, upload, updates — and the limits.
+- guide/ui/first-screen.md — Your first screen — A screen from rows and columns: the layout skeleton, composing with functions, pinning a button to the bottom.
+- guide/ui/forms.md — Forms & keyboard — Inputs, the keyboard and the field chain, validation.
+- guide/ui/lists.md — Lists & data — Scrolling, a horizontal strip, and long lists with `UIVirtualizedList`.
+- guide/ui/navigation.md — Screens & navigation — The screen stack (`Router`), screen lifecycle, tabs (`UITabs`), and how an app splits into files.
+- guide/ui/overlays.md — Overlays — Layers above the page: bottom sheets and menus.
+- guide/ui/polish.md — Polish — Entrance animation, press feedback, safe areas and orientation.
+- guide/ui/state.md — Interaction & state — Taps and reactive state: signals, a list rendered from state, style classes.
+- guide/ui/theme.md — Theme & tokens — Tokens instead of constants, dark and light themes, fonts and typography.

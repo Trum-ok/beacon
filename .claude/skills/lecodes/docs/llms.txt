@@ -1,0 +1,234 @@
+# le.codes
+
+> le.codes (le.codes) is a TypeScript app platform: write UI/2D/3D apps against the le.codes SDK,
+> compile them to a single portable app.js, and run them natively on iOS, Android, web and
+> desktop — no WebView. All SDK globals are import-free.
+
+Docs are bilingual: English under /docs/..., Russian under /ru/docs/.... Every docs page
+(API Reference and Guide) is also served as raw markdown at the same route with a .md
+suffix (linked below).
+
+## How to use these docs (coding agents)
+
+- Exact signatures are in the project's `.lecodes/types/` — check there first; these pages add the
+  semantics, the units and the examples.
+- You have the `lecodes` CLI: LOOK at what you built (`lecodes render`) and PROVE it (`lecodes test`)
+  instead of assuming. `lecodes <command> --help` works at every depth and is the authority on flags.
+- Building a WHOLE THING (a game, enemies, a crowd, a plugin)? Read the matching Cookbook recipe
+  BEFORE you design: it gives the file layout, a compilable skeleton per part, how to verify the
+  result and the traps that were already paid for. Designing from scratch repeats them.
+- One API's contract → its reference page, at the end of this file. The Guide is the shortest path
+  through a topic.
+- Fetch the `.md` URLs. The HTML routes are a JS app and return an empty shell.
+- [Everything in one file](https://le.codes/llms-full.txt) is large — prefer one page at a time.
+
+## lecodes CLI — run, look, test, and the editors you can drive
+
+- [Driving lecodes as a coding agent](https://le.codes/docs/api/cli/agents.md): Read FIRST if you run the lecodes CLI yourself — how to look at what you built (render) and prove it (test), running without a terminal, which commands need a login or an --entry, and the editors (design board, 3D scene editor) that expose MCP tools.
+- [Command reference, whole](https://le.codes/docs/api/cli/commands.md): every command, flag and example in one file (large) — the per-group pages below are the cheap fetch.
+
+### Run & test — [reference](https://le.codes/docs/api/cli/run-test.md)
+
+- `lecodes dev` — Run the project on a device / the desktop / the browser from this machine, with hot reload
+- `lecodes web` — The project as a web page (Web Lite): serve it with reload on save, build it for a hosting (subcommands: dev, build, preview)
+- `lecodes compile` — Compile the local project to one JS bundle (stdout, or -o <file>)
+- `lecodes render [file]` — Render the local project headless (JSON / PNG), or through the desktop host
+- `lecodes test [name…]` — Run the flow tests (tests/*.flow.json + design-derived flows)
+- `lecodes desktop` — The desktop host: status, run the project in a window, build a portable app, update (subcommands: run, build, update)
+- `lecodes serve` — Run the current project as a dedicated multiplayer server (windowless host: no window, no GPU)
+
+### Editors — [reference](https://le.codes/docs/api/cli/editors.md)
+
+- `lecodes design` — LeCodes Design — a live canvas of screens for AI-driven prototyping (subcommands: serve, init, snapshot, arrange, check, share, comments)
+- `lecodes scene [path]` — The scene editor: edit a .scene.ts visually (tree, inspector, gizmo)
+- `lecodes thumbs [path…]` — Asset thumbnails for the scene editor, without a browser
+
+### Content — [reference](https://le.codes/docs/api/cli/content.md)
+
+- `lecodes assets <command> [args…]` — The asset pipeline: convert / probe / doctor / unwrap / retarget / unpack / scene / sky / terrain-pack …
+- `lecodes shaders` — The project's custom shaders (.mat): list, compile, update matc, new (subcommands: compile, update, new)
+- `lecodes lightmap` — Baked lighting: bake the level's statics, read a bake's numbers, inspect its layers (subcommands: bake, stats, diff, inspect)
+- `lecodes navmesh` — Build the level's navigation mesh (bake) (subcommands: bake)
+
+### Project — [reference](https://le.codes/docs/api/cli/project.md)
+
+- `lecodes init [dir]` — Scaffold a new LOCAL project (no login, no server)
+- `lecodes create <name> [dir]` — Create a new project on the server and scaffold it locally
+- `lecodes clone <uuid|url> [dir]` — Download a project's files + types into a new folder
+- `lecodes link [dir]` — Connect an existing local folder to the platform (the reverse of clone)
+- `lecodes status` — Show local changes vs the last sync
+- `lecodes diff [path…]` — Show a unified diff of local vs the current server state
+- `lecodes pull [path…]` — Overwrite local files with the project's current server state
+- `lecodes push` — Push local changes as one new checkpoint
+- `lecodes publish` — Release the project: push local changes, build, make it the live version
+- `lecodes releases` — List the project's releases (● = the current one); `releases use <version>` rolls back, `releases upload <app.js>` releases a bundle compiled here (subcommands: use, upload)
+- `lecodes login` — Authorize in the browser and store an access token
+
+### Native apps — [reference](https://le.codes/docs/api/cli/native-apps.md)
+
+- `lecodes app` — Native apps: iOS / Android shells and the portable desktop build (init, sync, update, build, upload) (subcommands: init, sync, update, plugin, open, doctor, build, keystore, upload)
+- `lecodes plugin` — Write a native plugin: gen (subcommands: gen)
+- `lecodes pn` — Push notifications: send | devices | keys (subcommands: send, devices, keys)
+
+### Maintenance — [reference](https://le.codes/docs/api/cli/maintenance.md)
+
+- `lecodes update` — Move everything the project depends on to its newest published state
+- `lecodes install` — Install this standalone build so `lecodes` is on your PATH
+
+## Cookbook — read the matching recipe before designing
+
+- [Project architecture for a game](https://le.codes/docs/api/cookbook/project-architecture.md): Read BEFORE structuring any game bigger than one file — where code goes (aspect / system / plain struct / scene file), devices → input struct → simulation → events → listener systems, one boot, one config, and four checks that the shape holds.
+- [Game AI with state machines](https://le.codes/docs/api/cookbook/game-ai-state-machines.md): Read before writing enemies, companions or any character logic — perception, a squad blackboard, the brain as one state table, weapons and the game mode as machines, the player on the same input seam as the bots.
+- [Many characters on screen (culling + LOD)](https://le.codes/docs/api/cookbook/many-characters-lod.md): Read when many skinned characters drop the frame rate — culling that is safe for animated bodies, mesh + skeleton LOD from `lecodes assets doctor --lod`, distance-scaled animation, the Model.lod / Animator.lod knobs.
+- [AI-generated 3D assets (Meshy → GLB → game)](https://le.codes/docs/api/cookbook/ai-generated-assets.md): Read before bringing a generated 3D model into a game — Meshy → GLB, `lecodes assets doctor` for scale / textures / KTX2, clips through `retarget`, what to check on a desktop render, credits and licence.
+- [Bake a level's lighting](https://le.codes/docs/api/cookbook/bake-a-level.md): Read before baking a level's lightmap for the first time, or when a bake comes out dark, noisy, seamed or too big — the order of steps from raw GLBs to a lit level, which knob decides what, and how to read the bake's own numbers before looking at pixels.
+- [Native plugins (host capabilities)](https://le.codes/docs/api/cookbook/native-plugins.md): Read when the SDK lacks a capability (Bluetooth, NFC, hardware, an OS API, a vendor library) — the Service channel and a typed facade, a desktop .dll / .so in C or Rust with no host rebuild, shipping it, and the iOS / Android halves of a plugin of the project (a contract + generated halves).
+
+## Guide — the shortest path through a topic
+
+- [Overview](https://le.codes/docs/guide/index.md): The map of the Guide: the three tracks (UI app, 3D scene, 2D game) and how the Guide differs from the API Reference.
+- [Installation](https://le.codes/docs/guide/install.md): What le.codes consists of (the mobile app, le.codes Desktop, the lecodes CLI), system requirements, and how to verify an install.
+- [Your first run](https://le.codes/docs/guide/first-run.md): Create a project, change it, open it on a phone by QR — the first ten minutes.
+- [Anatomy of a project](https://le.codes/docs/guide/project-anatomy.md): Read before writing the first file: everything is an import-free global, the entry point, `asset()`, the frame loop and timers, what the compiler does.
+- [Your first screen](https://le.codes/docs/guide/ui/first-screen.md): A screen from rows and columns: the layout skeleton, composing with functions, pinning a button to the bottom.
+- [Interaction & state](https://le.codes/docs/guide/ui/state.md): Taps and reactive state: signals, a list rendered from state, style classes.
+- [Theme & tokens](https://le.codes/docs/guide/ui/theme.md): Tokens instead of constants, dark and light themes, fonts and typography.
+- [Lists & data](https://le.codes/docs/guide/ui/lists.md): Scrolling, a horizontal strip, and long lists with `UIVirtualizedList`.
+- [Screens & navigation](https://le.codes/docs/guide/ui/navigation.md): The screen stack (`Router`), screen lifecycle, tabs (`UITabs`), and how an app splits into files.
+- [Forms & keyboard](https://le.codes/docs/guide/ui/forms.md): Inputs, the keyboard and the field chain, validation.
+- [Overlays](https://le.codes/docs/guide/ui/overlays.md): Layers above the page: bottom sheets and menus.
+- [Polish](https://le.codes/docs/guide/ui/polish.md): Entrance animation, press feedback, safe areas and orientation.
+- [Meshes, materials, light](https://le.codes/docs/guide/3d/scene.md): A first 3D scene: light, meshes, materials, hierarchy.
+- [Models & animation](https://le.codes/docs/guide/3d/models.md): Loading GLB models, animation clips, many instances.
+- [Camera & picking](https://le.codes/docs/guide/3d/camera.md): Orbiting with a finger, picking an object (ray casts), a camera that follows.
+- [Physics](https://le.codes/docs/guide/3d/physics.md): Bodies, kinematic bodies and triggers, the character controller.
+- [Publishing & le.store](https://le.codes/docs/guide/publish.md): Sharing a project: the link and QR from the editor, publishing from the CLI, a page in le.store.
+- [App Store & Google Play](https://le.codes/docs/guide/store-release.md): App Store and Google Play step by step: the native shell, sync and preflight, build, signing keys, upload, updates — and the limits.
+- [CLI & local dev](https://le.codes/docs/guide/cli.md): The CLI as a person uses it: install, a local project without an account, `dev` hot reload, clone / push, headless render and flow tests, native shells. (Agents: the CLI section above is the shorter path.)
+- [le.codes Design](https://le.codes/docs/guide/design.md): The screen-design board (`lecodes design`): setup, screens as code, the board, working with an AI assistant, sharing the design.
+
+## API Reference — Getting started
+
+- [Overview](https://le.codes/docs/api/index.md)
+- [Conventions](https://le.codes/docs/api/conventions.md)
+- [Host globals](https://le.codes/docs/api/globals.md)
+
+## API Reference — UI
+
+- [Element model](https://le.codes/docs/api/ui/overview.md)
+- [Styling](https://le.codes/docs/api/ui/styling.md)
+- [Theme — theme()](https://le.codes/docs/api/ui/theme.md)
+- [Style classes](https://le.codes/docs/api/ui/classes.md)
+- [Containers](https://le.codes/docs/api/ui/containers.md)
+- [Text, images, video](https://le.codes/docs/api/ui/content.md)
+- [Buttons & inputs](https://le.codes/docs/api/ui/interactive.md)
+- [UIScreen · Router](https://le.codes/docs/api/ui/screen-router.md)
+- [UIPager · UITabs](https://le.codes/docs/api/ui/pager.md)
+- [UIWidget](https://le.codes/docs/api/ui/widget.md)
+- [UIVirtualizedList](https://le.codes/docs/api/ui/virtualized-list.md)
+- [NativeView](https://le.codes/docs/api/ui/native-view.md)
+- [Fonts](https://le.codes/docs/api/ui/fonts.md)
+
+## API Reference — 3D engine
+
+- [Scene](https://le.codes/docs/api/3d/scene.md)
+- [Post-processing](https://le.codes/docs/api/3d/post-processing.md)
+- [ARScene](https://le.codes/docs/api/3d/arscene.md)
+- [Node](https://le.codes/docs/api/3d/node.md)
+- [Camera](https://le.codes/docs/api/3d/camera.md)
+- [Mesh](https://le.codes/docs/api/3d/mesh.md)
+- [Model](https://le.codes/docs/api/3d/model.md)
+- [Animation — Animator](https://le.codes/docs/api/3d/animation.md)
+- [IK · Feet](https://le.codes/docs/api/3d/ik.md)
+- [Locomotion · Warp](https://le.codes/docs/api/3d/locomotion.md)
+- [DynamicBone](https://le.codes/docs/api/3d/dynamic-bones.md)
+- [Geometry](https://le.codes/docs/api/3d/geometry.md)
+- [Material](https://le.codes/docs/api/3d/material.md)
+- [Texture](https://le.codes/docs/api/3d/texture.md)
+- [Light](https://le.codes/docs/api/3d/light.md)
+- [Lightmap](https://le.codes/docs/api/3d/lightmap.md)
+- [Foliage](https://le.codes/docs/api/3d/foliage.md)
+- [Terrain](https://le.codes/docs/api/3d/terrain.md)
+- [3D physics](https://le.codes/docs/api/3d/physics.md)
+- [Vehicle](https://le.codes/docs/api/3d/vehicle.md)
+- [Ragdoll](https://le.codes/docs/api/3d/ragdoll.md)
+- [NavMesh · NavAgent](https://le.codes/docs/api/3d/navmesh.md)
+- [Particles](https://le.codes/docs/api/3d/particles.md)
+- [DecalSet · DecalTrail](https://le.codes/docs/api/3d/decals.md)
+- [3D audio](https://le.codes/docs/api/3d/audio.md)
+- [Ray · Plane · Noise](https://le.codes/docs/api/3d/ray-plane-noise.md)
+- [Scene files — defineScene](https://le.codes/docs/api/3d/scene-files.md)
+- [Level](https://le.codes/docs/api/3d/level.md)
+- [Scenario aspects](https://le.codes/docs/api/3d/scenario-aspects.md)
+- [Editor plugins](https://le.codes/docs/api/3d/editor-plugins.md)
+
+## API Reference — 2D engine
+
+- [Scene2D](https://le.codes/docs/api/2d/scene2d.md)
+- [Node2D](https://le.codes/docs/api/2d/node2d.md)
+- [Camera2D](https://le.codes/docs/api/2d/camera2d.md)
+- [Sprite](https://le.codes/docs/api/2d/sprite.md)
+- [SpriteAnimation](https://le.codes/docs/api/2d/sprite-animation.md)
+- [Sprite sheets — defineSpriteSheet](https://le.codes/docs/api/2d/sprite-sheets.md)
+- [Scene files — defineScene2d](https://le.codes/docs/api/2d/scene-files.md)
+- [2D physics](https://le.codes/docs/api/2d/physics2d.md)
+- [Tilemap](https://le.codes/docs/api/2d/tilemap.md)
+- [Tilesets — defineTileset](https://le.codes/docs/api/2d/tilesets.md)
+- [Texture2D](https://le.codes/docs/api/2d/texture2d.md)
+
+## API Reference — Core
+
+- [signal · computed · effect](https://le.codes/docs/api/core/signals.md)
+- [Aspect](https://le.codes/docs/api/core/aspects.md)
+- [System](https://le.codes/docs/api/core/systems.md)
+- [Time](https://le.codes/docs/api/core/time.md)
+- [StateMachine](https://le.codes/docs/api/core/state-machine.md)
+- [Canvas](https://le.codes/docs/api/core/canvas.md)
+- [Events](https://le.codes/docs/api/core/events.md)
+
+## API Reference — Runtime
+
+- [device](https://le.codes/docs/api/runtime/device.md)
+- [app · clipboard · openURL](https://le.codes/docs/api/runtime/app.md)
+- [permissions](https://le.codes/docs/api/runtime/permissions.md)
+- [Input](https://le.codes/docs/api/runtime/input.md)
+- [Touch events](https://le.codes/docs/api/runtime/touch.md)
+- [fetch · WebSocket](https://le.codes/docs/api/runtime/network.md)
+- [localStorage](https://le.codes/docs/api/runtime/storage.md)
+- [Audio & video](https://le.codes/docs/api/runtime/media.md)
+- [Game audio — audio](https://le.codes/docs/api/runtime/audio.md)
+- [Files & sharing](https://le.codes/docs/api/runtime/files-share.md)
+- [toast · SvgSource](https://le.codes/docs/api/runtime/misc.md)
+- [date](https://le.codes/docs/api/runtime/datetime.md)
+- [Multiplayer — Net](https://le.codes/docs/api/runtime/multiplayer.md)
+- [Server functions](https://le.codes/docs/api/runtime/server-functions.md)
+- [Database](https://le.codes/docs/api/runtime/database.md)
+- [Stored files](https://le.codes/docs/api/runtime/stored-files.md)
+- [Sign-in & accounts](https://le.codes/docs/api/runtime/sign-in.md)
+
+## API Reference — Animation
+
+- [animate](https://le.codes/docs/api/animate/animate.md)
+- [Timeline](https://le.codes/docs/api/animate/timeline.md)
+- [Easing functions](https://le.codes/docs/api/animate/easings.md)
+
+## API Reference — Math
+
+- [Mathf](https://le.codes/docs/api/math/mathf.md)
+- [Vec2 & Vec3](https://le.codes/docs/api/math/vectors.md)
+- [Quat](https://le.codes/docs/api/math/quat.md)
+- [Mat4](https://le.codes/docs/api/math/mat4.md)
+- [Color](https://le.codes/docs/api/math/color.md)
+
+## API Reference — Plugins
+
+- [CameraView](https://le.codes/docs/api/plugins/camera-view.md)
+- [QRScanner](https://le.codes/docs/api/plugins/qrscanner.md)
+- [Geolocation](https://le.codes/docs/api/plugins/geolocation.md)
+- [AudioRecorder](https://le.codes/docs/api/plugins/audio-recorder.md)
+- [SpeechRecognizer](https://le.codes/docs/api/plugins/speech.md)
+- [MapView](https://le.codes/docs/api/plugins/map-view.md)
+- [Push](https://le.codes/docs/api/plugins/push.md)
+- [Browser · WebView](https://le.codes/docs/api/plugins/browser.md)
+- [WebRTC](https://le.codes/docs/api/plugins/webrtc.md)
+- [Service](https://le.codes/docs/api/plugins/service.md)
