@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck по всем закоммиченным *.sh
+        run: |
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
+
+  typecheck:
+    name: tsc --noEmit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LECODES_CLI_VERSION: 2.14.3
+      TYPESCRIPT_VERSION: 7.0.2
+      LECODES_YES: "1"
+      NO_COLOR: "1"
+      # Хост и matc для проверки типов не нужны — `lecodes update` их пропускает.
+      LECODES_DESKTOP_EXE: /bin/false
+      LECODES_MATC: /bin/false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Типы SDK (.lecodes/types) из CLI, без логина и сети к le.codes
+        # .lecodes/ в .gitignore; пустой .lecodes/types — маркер корня проекта для CLI.
+        run: |
+          mkdir -p .lecodes/types
+          npx -y -p "lecodes-cli@${LECODES_CLI_VERSION}" lecodes update --local --no-cli --no-shells
+          test -f .lecodes/types/global.d.ts
+      - name: tsc --noEmit
+        run: npx -y -p "typescript@${TYPESCRIPT_VERSION}" tsc --noEmit -p .
