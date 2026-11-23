@@ -5,3 +5,6 @@ design/comments/
 .claude/
 *.local.*
 local/
+tests/.shots/
+.github/
+.DS_Store
