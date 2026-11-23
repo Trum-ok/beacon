@@ -11,10 +11,15 @@ png=1; host=""
 if [ "${1:-}" = "--no-png" ]; then png=0; shift
 elif [ "${1:-}" = "--3d" ]; then host="--desktop"; shift; fi
 
-if [ ! -d .lecodes ] && [ ! -f app.json ]; then
-  echo "✗ это не корень проекта LeCodes (нет .lecodes/ или app.json в $PWD)"; exit 2
+# Корень узнаём по main.ts (он в git): в свежем ворктри .lecodes/ ещё нет — его создаст update ниже.
+if [ ! -f main.ts ] && [ ! -d .lecodes ] && [ ! -f app.json ]; then
+  echo "✗ это не корень проекта LeCodes (нет main.ts, .lecodes/ или app.json в $PWD)"; exit 2
 fi
-[ -d .lecodes/types ] || { echo "… нет .lecodes/types → lecodes update"; lecodes update >/dev/null 2>&1; }
+if [ ! -d .lecodes/types ]; then
+  echo "… нет .lecodes/types (свежий ворктри?) → lecodes update"
+  out=$(lecodes update 2>&1)
+  [ -d .lecodes/types ] || { echo "$out" | tail -20; echo "✗ lecodes update не создал .lecodes/types"; exit 2; }
+fi
 
 fail=0
 ok=()   # пройденные шаги — печатаются одной строкой в конце
@@ -32,5 +37,5 @@ if [ $png = 1 ]; then
 fi
 
 [ ${#ok[@]} -gt 0 ] && printf '✓ %s\n' "${ok[@]}"
-[ $fail = 0 ] && echo "ВСЁ ЗЕЛЁНОЕ" || { echo; echo "ЕСТЬ ОШИБКИ"; }
+if [ $fail = 0 ]; then echo "ВСЁ ЗЕЛЁНОЕ"; else echo; echo "ЕСТЬ ОШИБКИ"; fi
 exit $fail
