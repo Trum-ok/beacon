@@ -138,7 +138,7 @@ startSensors()
   можно слушать (recenter панорамы, `BackgroundAudio.status()`).
 - `lastSeen` пишется раз в 10 с из цикла: запись в `pause` на iOS/Android сохраняется только при
   возврате и теряется, если ОС убила приложение (`docs/api/runtime/storage.md`).
-- Для «Тропы» добавить `app.setOrientation('portrait')` (ориентация UI не скачет → `attitude` тоже).
+- Для «Потихоньку» добавить `app.setOrientation('portrait')` (ориентация UI не скачет → `attitude` тоже).
 
 ## tests/pickup.flow.json
 

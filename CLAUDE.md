@@ -1,4 +1,4 @@
-# ...
+# Потихоньку · Little by Little
 
 Приложение на LeCodes (le.codes). Работа с инструментом — CLI, SDK, flow-тесты, проверка «готово»,
 документация — в skill `lecodes` (`.claude/skills/lecodes/`): загрузить его перед любой работой с
