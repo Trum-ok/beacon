@@ -8,12 +8,17 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+*.log
 # секреты бэкенда (env.NAME)
 .env
 .env.*
 *.local.*
 *.pdf
 local/
+
+# lecodes design: снимки и комментарии к экранам
+.snapshots/
+design/comments/
 
 # ворктри параллельных сессий и субагентов
 .claude/worktrees/
