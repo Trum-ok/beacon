@@ -135,8 +135,12 @@ Router.init(UIScreen(
 
 A back press runs one chain; the first step that takes it wins:
 
-1. the shown widgets that have an `onBack`, the last shown first (`UIModal`, `UIPopover` and
-   `UIBottomSheet` have one: they close — with `dismissible(false)` they keep the press and stay);
+1. the shown widgets that take the press, the topmost first (the last shown or brought to the
+   front): one with an `onBack`, and a `UIModal`, `UIPopover` or `UIBottomSheet` — the press is a
+   dismissal, `onDismiss`: they close, or ask the data they are bound to. One that may not be
+   dismissed (`dismissible(false)`, or bound with no `onDismiss`) keeps the press and stays while
+   it has a scrim; without one (`overlayColor: null`, a persistent sheet over a map) it is passed
+   over, as if it were not there ([widget.md](https://le.codes/docs/api/ui/widget.md#back-button-and-touches-on-a-widget));
 2. the current destination's `onBack` (a screen, a scene, a native view, a video);
 3. the innermost pager whose current tab is drilled in pops it;
 4. the router pops;
@@ -148,8 +152,9 @@ If nothing takes the press, it is ignored — the app does not exit.
 ::: note Note
 Android runs the whole chain on its back button and back gesture. iOS has no back
 button: the system's edge swipe is offered only when a screen would come back — a router pop, a
-pushed screen's own `onBack`, a drilled-in pager tab — and the chain runs when the finger lifts
-(the swipe is the animation; no transition plays). So on iOS a widget's `onBack`, the root
+pushed screen's own `onBack`, a drilled-in pager tab — and no shown widget takes the press
+(step 1; a persistent sheet without a scrim leaves it on), and the chain runs when the finger
+lifts (the swipe is the animation; no transition plays). So on iOS a widget's `onBack`, the root
 screen's and `app.onBack` never fire, and nothing swipes back from a scene, a native view or a
 video: give those a back button of their own. On the web the browser's Back runs the chain while
 the router is above its root, and Escape runs the `onBack` of a shown widget (step 1: a modal or
@@ -195,8 +200,8 @@ Router.restore(opts?: { transition })  // show the stack top again, after hide()
 Presentable.current                    // what's actually on screen right now (or null)
 ```
 
-A page is any `Presentable`: a `UIScreen`, a `Scene` / `ARScene`, a `Scene2D`, a `NativeView`,
-a `UIVideo`. A destination that prepares first (`ARScene`: the camera permission, a warm-up)
+A page is any `Presentable`: a `UIScreen`, a `Scene` / `ARScene`, a `Scene2D`, a `NativeView` —
+never a node of a layout (a full-screen video is a screen holding a `UIVideo`). A destination that prepares first (`ARScene`: the camera permission, a warm-up)
 makes `push` / `replace` return a Promise — the current page stays until it is ready, and a
 rejection (permission denied, superseded) leaves the stack as it was.
 
@@ -204,8 +209,7 @@ rejection (permission denied, superseded) leaves the stack as it was.
 a direct `open()` or `hide()`. It follows the runtime's change report, which arrives after the
 navigating call returns: right after `Router.push(page)` it still names the previous top.
 `Presentable.current` is set at once: the destination actually visible (a `UIScreen`, `Scene`,
-…), `null` before the first open and after `close()` / `hide()` — `UIPopover.show()` attaches
-to it.
+…), `null` before the first open and after `close()` / `hide()`.
 
 ::: danger Not implemented
 `Router.init(home, { showDefaultBackButton })` — the option is accepted and
@@ -421,7 +425,7 @@ screen.onOpen(() => { timer = setInterval(poll, 1000) }).onClose(() => clearInte
 
 ## See also
 
-- [UIWidget](https://le.codes/docs/api/ui/widget.md) — a screen's dialogs among its children, a surface's content, the app layer above everything
+- [UIWidget](https://le.codes/docs/api/ui/widget.md) — dialogs, sheets and HUDs over a screen or a scene (`widgets(...)`), the app layer above everything
 - [UIPager](https://le.codes/docs/api/ui/pager.md) — tabs with a stack each, inside a screen
 - [Containers](https://le.codes/docs/api/ui/containers.md) — `UIColumn` layout rules, `UIScrollable`
 - [App lifecycle](https://le.codes/docs/api/runtime/app.md) — `app.onBack`, deep links, `pause` / `resume`

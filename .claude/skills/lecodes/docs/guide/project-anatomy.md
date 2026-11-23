@@ -35,14 +35,20 @@ const tex = await Texture2D.load(asset('./hero.png'))
 ## Time: the frame loop and timers
 
 ```ts
-setLoop(dt => {           // fires every rendered frame
-  player.x += 120 * dt    // dt is SECONDS since the last frame (~0.016 at 60 fps)
-})
+class Run extends Aspect<"run"> {   // what one node does every frame
+  update(dt: number) {              // dt is SECONDS since the last frame (~0.016 at 60 fps)
+    this.node.x += 120 * dt
+  }
+}
+player.aspect(Run)
 
-setTimeout(() => {}, 500) // timers take MILLISECONDS, like the web
+setLoop(dt => { clock.text = `${(elapsed += dt).toFixed(1)} s` })   // the bare loop: for what has no node
+setTimeout(() => {}, 500)           // timers take MILLISECONDS, like the web
 ```
 
-One convention to internalize early: `setLoop`'s `dt` is **seconds** — scale movement by it and your app runs the same at any frame rate. Timers and animation durations ([`animate`](https://le.codes/docs/api/animate/animate.md), UI `.animateTo()`) are **milliseconds**.
+Behavior in a game scene is an [aspect](https://le.codes/docs/api/core/aspects.md) on the node it moves, or a [system](https://le.codes/docs/api/core/systems.md) for the whole scene: it pauses with the game and stops with its node. `setLoop` is the bare frame loop for what has neither — a running clock on a screen, a value polled from the host.
+
+One convention to internalize early: a frame's `dt` is **seconds**, in an aspect's `update(dt)` and in `setLoop` alike — scale movement by it and your app runs the same at any frame rate. Timers and tweens ([`animate`](https://le.codes/docs/api/animate/animate.md), UI `.animateTo()`) are **milliseconds**; 3D animation clips and their fades are seconds.
 
 And its companion rule: a loop runs until cleared. Whatever a screen starts in `onOpen`, it must stop in `onClose` — see [lifecycle](https://le.codes/docs/api/conventions.md).
 

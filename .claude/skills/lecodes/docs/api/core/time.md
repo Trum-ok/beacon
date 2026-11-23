@@ -41,7 +41,7 @@ Time.scale = 0.25                             // slow motion for a kill cam
 ```ts
 Time.scale: number         // 1 normal · 0.5 half speed · 2 double (≤ 0 / NaN / Infinity → 0, frozen)
 Time.paused: boolean       // freeze the game; `scale` is remembered and restored on resume
-Time.effectiveScale        // the multiplier the engines run at right now (0 while paused)
+Time.effectiveScale: number  // the multiplier the engines run at right now (0 while paused; read-only)
 Time.dt: number            // this frame's delta in GAME seconds — what update(dt) receives; 0 while paused
 Time.unscaledDt: number    // this frame's wall-clock delta, seconds (the engines clamp it to 0.05)
 Time.fixedDt: number       // 1/60 — what updateFixed(dt) always receives (read-only)

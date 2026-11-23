@@ -4,18 +4,18 @@
 A push notification reaches the user's phone while the app is closed: your server sends it, le.codes
 relays it to Apple's and Google's services, the OS shows it. The app's backend sends one with a **push
 channel** — an export of a `*.server.ts` file that types both sides, like a [channel](https://le.codes/docs/api/runtime/server-functions.md#channels):
-the server calls `send(user, …)`, the app hears `onTap`. A reminder at a set time with no server (a local
-notification) does not exist ([Not available](https://le.codes/docs/api/index.md#local-and-scheduled-notifications)), a short
+the server calls `send(user, …)`, the app hears `onTap`. A reminder at a set time with no server is a local
+notification, scheduled on the device ([notifications](https://le.codes/docs/api/runtime/notifications.md)), a short
 message inside the running app is [`toast()`](https://le.codes/docs/api/runtime/misc.md#show-a-short-message-toast), and the
 number on the app icon's badge comes only with a push ([badge](#the-number-on-the-app-icon-badge)).
 
 - send a notification to a user from your server: `pushChannel()` + `send`
 - open the right screen when the user taps it: `onTap`
 - show one that arrives while the app is open: `onMessage`
-- a project without a backend: `Push`, the relay's send route and `lecodes pn send`
+- a project whose server is not on le.codes: `Push`, a push key and your own server
 
 **Platforms:** iOS and Android; not on desktop, the web, the web player or in headless tests — there a
-handler is recorded and never called, and `Push.isSupported` is `false`.
+handler is recorded and never called, and `Push.supported` is `false`.
 
 ## At a glance
 
@@ -194,16 +194,17 @@ A notification is addressed to a project, so the phone must know which project i
 Desktop, the web, the web player and headless tests have no push: handlers are recorded and never
 called; `send` on the server finds no web device.
 
-## Without a backend: `Push`, a push key, `lecodes pn send`
+## Without a backend on le.codes: `Push`, a push key and your own server {#without-a-backend}
 
-A project whose server is not on le.codes — or has none — uses the plugin's own object and the
-relay's send route. The app registers and tags the device with its own user id; a server sends with a
-project push key; the notifications arrive as events on `Push`.
+A project whose server is somewhere else uses the plugin's own object and the relay's send route. The
+app registers the device and gets its **address**; the app hands the address to your server in a
+request your server authenticates; your server keeps the addresses of each of its users and sends to
+them with a project push key. The notifications arrive as events on `Push`.
 
 ```ts
-Push.isSupported: boolean                  // did this host register the push service?
+Push.supported: boolean                  // did this host register the push service?
 Push.getStatus(): Promise<PushStatus>      // never prompts
-Push.register(options?: { user?: string }): Promise<{ address: string }>   // the OS dialog the first time
+Push.register(): Promise<{ address: string }>   // the OS dialog the first time
 Push.unregister(): Promise<void>           // this device stops receiving
 Push.addEventListener("tap" | "message", (payload: PushPayload) => void)   // notifications sent outside a channel
 Push.removeEventListener(event, callback)
@@ -213,35 +214,41 @@ interface PushPayload { channel?: string, title: string, body?: string, url?: st
 ```
 
 ```ts
-if (Push.isSupported) {
-  Push.register({ user: "u42" }).catch(e => console.log("no push:", e.message))   // "denied" | "unavailable"
+if (Push.supported) {
+  Push.register()                                               // rejects "denied" | "unavailable"
+    .then(({ address }) => myApi.post("/me/push-address", { address }))   // your own, signed-in request
+    .catch(e => console.log("no push:", e.message))
   Push.addEventListener("tap", p => console.log("tapped", p.title, p.data))        // the one that started the app too
   Push.addEventListener("message", p => toast(p.title))                            // arrived while the app is open
 }
 ```
 
 `register()` rejects `"denied"` (the user said no) or `"unavailable"` (no project identity, no device
-token). `register({ user })` tags the device with the app's own user id for the relay's `users: [...]`;
-the id is **client-asserted** — any device could claim any id — fine for "your order shipped", never
-for a secret. `addEventListener("tap")` hears the notification that started the app as well.
+token). `addEventListener("tap")` hears the notification that started the app as well.
+
+**Whose device it is, is your server's to know.** The relay knows devices by their addresses and
+nothing else: there is no way to tag a device with a user id from the app, because a device could
+then claim any id and receive another user's notifications. Your server learns an address only in a
+request it has authenticated, stores it for that user (a user has one per device), forgets it when
+the user signs out, and drops one the relay no longer knows (the `404` below, or `reason:
+"disabled"` in `failed`).
 
 The send is one HTTP request to the relay, authorized by a project push key (`lecodes_pk_…`, minted
 once by `lecodes pn keys new "prod server" --env` or the project's settings → **Push notifications**,
-owner only, shown once); `users`, `to` (addresses) or both, up to 500 each; the answer is
+owner only, shown once); `to` is up to 500 addresses; the answer is
 `{ sent, failed: [{ address, reason }] }`, and an unknown or foreign address rejects the whole request
-(404, nothing sent):
+(404 `unknown_addresses` naming them, nothing sent):
 
 ```sh
 curl -X POST https://le.codes/api/projects/<projectUuid>/push/send \
   -H "Authorization: Bearer $LECODES_PUSH_KEY" -H "Content-Type: application/json" \
-  -d '{"title":"Order shipped","body":"Arrives Friday","users":["u42"],"data":{"orderId":"42"}}'
+  -d '{"title":"Order shipped","body":"Arrives Friday","to":["pa_abc"],"data":{"orderId":"42"}}'
 ```
 
 While developing, the CLI sends on your login, with no key, from the project folder:
 
 ```sh
-lecodes pn devices                                        # did the phone register? (address, user, platform)
-lecodes pn send --title "Order shipped" --user u42        # to every device of user u42
+lecodes pn devices                                        # did the phone register? (address, platform)
 lecodes pn send --title "Hi" --to pa_abc --badge 3        # to one address
 ```
 

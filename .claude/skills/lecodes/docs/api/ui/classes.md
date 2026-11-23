@@ -79,10 +79,10 @@ orientation swap is always instant. In a cascade every element animates by its *
 timing — the switch is one write, the transitions are local.
 
 ::: note Note
-the swap animates on Android, the Windows and Linux desktop and the web. On iOS, the
-macOS desktop, the web player and in headless tests (`lecodes render` / `lecodes test`) the
-timing is ignored and the swap is instant. A change that must animate on every host is an
-`animateTo` ([styling.md](https://le.codes/docs/api/ui/styling.md)).
+the swap animates on every host. On iOS, `opacity`, `transform` and the colors play on
+Core Animation at the display's rate; the other properties move once per frame. A headless run
+(`lecodes render` / `lecodes test`) advances animations to rest after each action by default, so a
+step after a tap sees the settled state.
 :::
 
 ### Remove a property while a state is on: `null`

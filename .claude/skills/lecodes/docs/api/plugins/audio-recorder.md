@@ -6,7 +6,7 @@ Records the microphone to an audio file — a voice message, a voice note — fr
 recording video is not available ([index.md](https://le.codes/docs/api/index.md#recording-video)).
 
 - record a voice message from the microphone
-- show the record button only where the device can record (`AudioRecorder.isSupported`)
+- show the record button only where the device can record (`AudioRecorder.supported`)
 - show a live sound level meter while recording
 - stop the recording on its own after a time limit
 - pause and resume a recording
@@ -14,7 +14,7 @@ recording video is not available ([index.md](https://le.codes/docs/api/index.md#
 - upload the recording to the app's server
 - handle a refused microphone permission
 
-**Platforms:** iOS and Android in the le.codes viewer app, the web and the web player; not on desktop or in headless tests, and not yet in an iOS or Android app built with `lecodes app` — check `AudioRecorder.isSupported`.
+**Platforms:** iOS and Android in the le.codes viewer app, the web and the web player; not on desktop or in headless tests, and not yet in an iOS or Android app built with `lecodes app` — check `AudioRecorder.supported`.
 
 ## At a glance
 
@@ -39,7 +39,7 @@ const toggle = async () => {
 }
 
 UIScreen(
-  AudioRecorder.isSupported
+  AudioRecorder.supported
     ? UIButton(UIText('Record')).onClick(() => { toggle().catch(e => { status.text = e.message }) })
     : UIText('Recording is not available on this device'),
   meter, status,
@@ -55,11 +55,11 @@ every platform; the le.codes viewer app has it whatever the list says):
 { "plugins": { "audio-recorder": "*" } }
 ```
 
-`AudioRecorder.isSupported` is `true` where the host registered the plugin; read it before showing
+`AudioRecorder.supported` is `true` where the host registered the plugin; read it before showing
 a record button (the At a glance does). Without it, `start()` rejects.
 
 - On the web the browser records (its `MediaRecorder`), and only on a secure page: an `https` page
-  or `localhost`. On a plain `http` page, or in a browser without `MediaRecorder`, `isSupported` is
+  or `localhost`. On a plain `http` page, or in a browser without `MediaRecorder`, `supported` is
   `false`.
 - `lecodes app` does not know the plugin yet: syncing an iOS or Android app whose `app.json` lists
   it stops at `Unknown plugin "audio-recorder"`. On a phone it runs in the le.codes viewer app.
@@ -72,7 +72,7 @@ time and is reused: after `stop()` or `cancel()` it is ready for another `start(
 
 ```ts
 new AudioRecorder()                                     // nothing opens until start()
-AudioRecorder.isSupported: boolean                      // this host has the plugin
+AudioRecorder.supported: boolean                      // this host has the plugin
 
 recorder.start(options?: RecordOptions): Promise<void>  // asks for the microphone first
 recorder.stop(): Promise<Recording>                     // the recording; also after `ended`

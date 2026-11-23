@@ -13,7 +13,7 @@ node (a door, an enemy, a pickup) is an [Aspect](https://le.codes/docs/api/core/
 - replace a hand-written game loop or `tick()`
 - choose between a system and an aspect
 
-**Platforms:** iOS, Android, desktop, the web player, headless tests; the web (Web Lite) on a 3D `Scene` only — it has no `Scene2D`.
+**Platforms:** iOS, Android, desktop, the web (Web Lite), the web player, headless tests.
 
 ## At a glance
 

@@ -3,14 +3,16 @@
 
 Taps, clicks, long presses and drags on UI elements, 3D nodes and 2D sprites arrive as the same
 events: `click`, `touchstart` (its `ev.track()` follows a drag), a button's long press and the
-mouse hover. Keyboard keys, mouse buttons and gamepads are [`Input`](https://le.codes/docs/api/runtime/input.md); a plain button
-tap is `UIButton.onClick` ([interactive elements](https://le.codes/docs/api/ui/interactive.md)).
+mouse hover; `trackGesture` follows pinch, twist and pan as one gesture. Keyboard keys, mouse
+buttons and gamepads are [`Input`](https://le.codes/docs/api/runtime/input.md); a plain button tap is `UIButton.onClick`
+([interactive elements](https://le.codes/docs/api/ui/interactive.md)).
 
 - drag an element around the screen with the finger (`ev.track`)
 - tap a 3D object or a 2D sprite in a scene (`addEventListener("click")`)
 - know that a tap in a scene hit nothing
 - press and hold an item, then drag it (`onLongPress`)
 - swipe a row sideways inside a scrolling list (`claim`)
+- pinch to zoom a photo, a map or a scene, twist to rotate it, pan it with one or two fingers (`trackGesture`)
 - highlight a button or show a hint under the mouse cursor (`onMouseEnter`)
 - read where the finger is: the screen point, the finger, the 2D world point
 
@@ -47,9 +49,9 @@ Every surface delivers the same two events — `click` (pointer-up over the targ
 | Surface | How a target becomes hittable | Listen via |
 |---|---|---|
 | 3D `Node` | has a `Shape` aspect (a pick body) | `node.addEventListener('click' \| 'touchstart', cb)` |
-| 3D `Scene` | the open scene (target = the hit node or `null`) | `scene.addEventListener(…)` |
+| 3D `Scene` | the open scene (target = the hit node or `null`), for every pointer the UI does not [claim](#taps-on-a-hud-over-a-scene-what-the-ui-keeps) | `scene.addEventListener(…)` |
 | 2D `Node2D` | has a `Shape2D` + a body to hit-test (`Physics2D`, `Trigger2D`, `CharacterController2D`) | `node.addEventListener(…)` |
-| 2D `Scene2D` | `Scene2D.active` (target = the hit node or `null`) | `scene.addEventListener(…)`, or `scene.pick(worldPoint)` for manual hit-tests |
+| 2D `Scene2D` | `Scene2D.active` (target = the hit node or `null`), for every pointer the UI does not [claim](#taps-on-a-hud-over-a-scene-what-the-ui-keeps) | `scene.addEventListener(…)`, or `scene.pick(worldPoint)` for manual hit-tests |
 | UI | `UIButton`; `UIScreen` and `UIWidget` for touch-down only | button: `.onClick` / `.onTouchStart` / `.onLongPress` / `.onMouseEnter`; screen, widget: `.onTouchStart` |
 
 To make a card, a row or an icon tappable, wrap it in a `UIButton`: no other element has
@@ -60,7 +62,8 @@ To make a card, a row or an icon tappable, wrap it in a `UIButton`: no other ele
 To know which 3D object or sprite the user tapped — to select it, open it, pick it up — listen
 for `click` on the node; it is hit only with a `Shape` (3D) or a 2D body
 ([Scene2D § pointer events](https://le.codes/docs/api/2d/scene2d.md#scene-level-pointer-events)). The scene's listeners
-hear every tap, with `ev.target` the hit node or `null` when the tap hit nothing:
+hear every tap the UI over the scene does not claim ([below](#taps-on-a-hud-over-a-scene-what-the-ui-keeps)),
+with `ev.target` the hit node or `null` when the tap hit nothing:
 
 ```ts
 const scene = new Scene()
@@ -93,6 +96,38 @@ on the web the hit is the drawn mesh's box, so a node with no `Shape` is hit the
 — give it a `Shape` anyway: iOS, Android and desktop hit only shapes. In headless tests
 (`lecodes render` / `lecodes test`) no 3D node is hit: the scene's listeners get `target` `null`.
 :::
+
+## Taps on a HUD over a scene: what the UI keeps
+
+A 3D or 2D scene's [widgets](https://le.codes/docs/api/ui/widget.md) (`scene.widgets(hud)`) sit over it, and a pointer the
+UI claims never reaches the scene — neither its nodes nor its listeners. The UI claims a pointer
+that goes down on:
+
+- an interactive node — a `UIButton`, a `UIWidget` or `UIScreen` with `onTouchStart`;
+- a scrollable whose content overflows it;
+- a text input, or the keyboard;
+- a widget's scrim (`overlayColor`), wherever it covers.
+
+Every other pointer is the scene's, with all its moves and its release: one beside the widgets, and
+one on a part of a widget that is not interactive — its plain text, an image, its background. A
+drag that starts on a button stays the button's when it leaves it; one that starts on the scene
+stays the scene's when it crosses a widget. The rule is the same on every host, for 2D and 3D.
+
+```ts
+const scene = new Scene2D({ background: "#10131a" })
+scene.addEventListener("click", ev => console.log("scene tap at", ev.worldX, ev.worldY))
+
+scene.widgets(
+  UIWidget(
+    UIText("Tap the world").style({ color: "white" }),                          // plain text: its taps are the scene's
+    UIButton(UIText("Pause").style({ color: "white" })).onClick(() => console.log("paused")),  // only "paused", no scene tap
+  ).style({ top: "safe-top", left: 16, gap: 8 }),
+)
+scene.open()
+```
+
+To make a widget's whole box keep its taps from the scene, give it `onTouchStart` (or wrap it in a
+`UIButton`); to block the scene under a dialog, give the dialog a scrim.
 
 ## Tap position and target: `ClickEvent`, `TouchStartEvent`, `LongPressEvent`
 
@@ -181,6 +216,74 @@ from scrolling for the whole gesture, so a vertical drag that starts on a `pan-x
 scroll the list. The desktop host and the web player ignore the claim: a drag inside a scrollable
 goes to the scroll once it passes the scroll threshold, the track gets no more moves, then
 `onEnd` at the release — which is why the row decides at `onEnd`, from the release point.
+:::
+
+## Pinch to zoom, twist to rotate, pan with the fingers: `trackGesture`
+
+To zoom a photo, a map or a scene with two fingers, turn it with a twist and pan it, follow the
+fingers as one gesture: `trackGesture` tracks every finger that lands on the target and reports
+the change of the whole set.
+
+```ts
+const h = trackGesture(target, {   // a UIButton / UIScreen / UIWidget, a Scene / Scene2D / Node / Node2D
+  claim: true,                     // default true; false | "pan-x" | "pan-y" | ... as in ev.track
+  onStart(g) {},                   // the first finger landed
+  onMove(g) {},                    // any finger moved
+  onEnd(g) {},                     // the last finger lifted
+  onCancel() {},                   // the host cancelled the gesture
+})
+h.remove()                         // stop following; the handle is inert afterwards
+
+g.centerX, g.centerY               // the centroid of the fingers, logical px (screen space)
+g.deltaX, g.deltaY                 // the centroid's move since the previous onMove
+g.scale                            // the fingers' spread over the previous one (1 with one finger)
+g.rotation                         // the twist since the previous onMove, radians, clockwise positive
+g.pointers                         // fingers down (0 in onEnd)
+```
+
+Every `onMove` is an increment — the change since the previous `onMove` — so it applies to the
+current offset, zoom and angle in one line, with no start state to keep. One finger is a gesture
+too: a pan, with `scale` 1 and `rotation` 0. A second finger landing mid-pan, or one lifting, makes
+no jump. `onStart` and `onEnd` carry the centroid with no change (`onEnd`: where the last finger
+lifted). Each callback gets a fresh object: safe to keep.
+
+A photo the fingers move, zoom and turn, anywhere on the screen:
+
+```ts
+let x = 0, y = 0, zoom = 1, angle = 0                 // the photo's offset (px), zoom and turn (radians)
+
+const photo = UIImage("https://example.com/photos/harbor.jpg")
+  .style({ width: 280, height: 200, borderRadius: 16, objectFit: "cover" })
+const screen = UIScreen(photo).style({ bgColor: "black", alignItems: "center", justifyContent: "center" })
+
+trackGesture(screen, {                                // a finger anywhere on the screen joins
+  onMove(g) {
+    x += g.deltaX; y += g.deltaY                       // the fingers moved together: pan
+    zoom = Math.min(4, Math.max(0.5, zoom * g.scale))  // spread apart or pinched: zoom
+    angle += g.rotation                                // twisted: turn
+    photo.style({ transform: `translate(${x}px, ${y}px) rotate(${angle}rad) scale(${zoom})` })
+  },
+})
+
+screen.open()
+```
+
+::: note Note
+a cancel of any finger (a system gesture; a scroll that took it, with `claim: false`)
+ends the whole gesture: `onCancel` once and no `onEnd`; the fingers still down are ignored, and
+the next touch after they all lifted starts a new gesture.
+:::
+
+::: note Note
+only fingers that land on the target join — on a UI element, a finger beside it is not
+part of the gesture; give the gesture the screen to take fingers anywhere. A pinch or a twist
+needs a touch screen: a mouse is one pointer, so with a mouse the gesture is a one-finger pan.
+:::
+
+::: note Note
+a UI element's touch listener cannot be taken off: after `remove()` the gesture's stays
+on a `UIButton`, `UIScreen` or `UIWidget` and ignores every touch. On a scene or a node,
+`remove()` takes it off.
 :::
 
 ## Press and hold, then drag: `onLongPress`

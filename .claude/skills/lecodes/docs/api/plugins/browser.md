@@ -2,8 +2,10 @@
 # Browser & WebView
 
 Web pages inside the app, from the `browser` plugin. `Browser.open(url)` shows a page in the
-system browser sheet (or, with `embedded: true`, in a web view under a close bar) and resolves
-with the return URL it reached; `WebView(params)` is a web page as an element of your UI.
+system browser sheet (or, with `embedded: true`, in a screen of its own: a close bar over a
+`UIWebViewNode`) and resolves with the return URL it reached; `UIWebViewNode(props)` is a web page
+as a box of a screen's layout, and `WebView(params)` a web page full screen, with your controls
+over it.
 [`openURL`](https://le.codes/docs/api/runtime/app.md#openurl) hands a URL to the system instead — the external browser, and
 `tel:`, `sms:`, `mailto:` to the dialer, messages, mail; a page shown INSIDE the app — a sheet, an
 OAuth sign-in, a checkout — is `Browser.open`.
@@ -16,7 +18,7 @@ OAuth sign-in, a checkout — is `Browser.open`.
 - send messages between the app and the page's JavaScript
 - know when the page has loaded or failed to load
 
-**Platforms:** iOS, Android, the web and the web player (a popup and an iframe there, which see little of a page of another origin); not on desktop — use `openURL` there; in the le.codes viewer app a return URL comes back in the sheet only on iOS with a custom scheme, so use `embedded: true` there — check `Browser.isSupported` / `WebView.isSupported`.
+**Platforms:** iOS, Android, the web and the web player (a popup and an iframe there, which see little of a page of another origin); not on desktop — use `openURL` there; in the le.codes viewer app a return URL comes back in the sheet only on iOS with a custom scheme, so use `embedded: true` there — check `Browser.supported` / `WebView.supported`. The page inside a screen (`UIWebViewNode`, and so `embedded: true`): iOS, Android and the web (Web Lite, an iframe); not in the web player — check `UIWebViewNode.supported`.
 
 ## At a glance
 
@@ -29,8 +31,8 @@ const help = UIButton(UIText("Help center")).onClick(() => {
     .catch(e => { status.text = `Couldn't open it: ${e.message}` })
 })
 
-const page = WebView.isSupported
-  ? WebView({ url: "https://example.com" }).style({ height: 320 })   // a page inside the screen
+const page = UIWebViewNode.supported
+  ? UIWebViewNode({ url: "https://example.com" }).style({ height: 320 })   // a page inside the screen
   : UIText("No web view on this device")
 
 UIScreen(help, status, page).style({ pt: "safe-top", p: 16, gap: 12 }).open()
@@ -38,7 +40,7 @@ UIScreen(help, status, page).style({ pt: "safe-top", p: 16, gap: 12 }).open()
 
 ## Add the plugin: app.json `plugins`
 
-`Browser` and `WebView` need the `browser` plugin, listed in the app's `app.json` — write it there,
+`Browser`, `UIWebViewNode` and `WebView` need the `browser` plugin, listed in the app's `app.json` — write it there,
 or let `lecodes app plugin add browser` write it into an app.json the project already has:
 
 ```json
@@ -55,10 +57,10 @@ sign-in or a checkout back through the sheet also sets its URL scheme, `"urlSche
 ## Open a web page inside the app: `Browser.open`
 
 ```ts
-Browser.isSupported: boolean                 // this host has the system sheet
+Browser.supported: boolean                 // this host has the system sheet
 Browser.open(url: string, options?: {
   returnUrl?: string | string[]              // URL prefixes that end the page: open resolves with the one reached
-  embedded?: boolean                         // a web view under a close bar instead of the sheet
+  embedded?: boolean                         // a screen of a close bar over a UIWebViewNode instead of the sheet
   ephemeral?: boolean                        // a private session: no cookies shared with the browser
   color?: string                             // the sheet's bar, "#RRGGBB"
   title?: string                             // embedded: the bar's title until the page reports its own
@@ -74,16 +76,16 @@ page, and `open` resolves when the user closes it (`null` without a `returnUrl`)
   browser blocked, so call `open` from a tap.
 - One sheet at a time: a second `open` while one is up rejects with `busy`.
 - On the web, reaching a page of the app's own origin ends the popup at once, and `open` resolves
-  with that URL: show a page of the app's own site in a `WebView` there.
+  with that URL: show a page of the app's own site in a `WebView` there (or `embedded: true`).
 - `color` tints the sheet's bar on Android and on iOS (not the iOS sign-in sheet of a
   custom-scheme `returnUrl`); the web ignores it.
 - A PDF opens the same way: the sheet shows it on iOS and in a browser with a PDF viewer; on
   Android it is up to the browser behind the Custom Tab, and Android's web view (`embedded`,
-  `WebView`) does not render PDFs.
+  `UIWebViewNode`, `WebView`) does not render PDFs.
 
 ```ts
 const openPage = (url: string) => {
-  if (!Browser.isSupported) { openURL(url); return }           // desktop: the system browser instead
+  if (!Browser.supported) { openURL(url); return }           // desktop: the system browser instead
   Browser.open(url, { color: "#1E88E5" })                       // the sheet's bar in your color
     .catch(e => toast(`Couldn't open the page: ${e.message}`))
 }
@@ -138,10 +140,10 @@ UIScreen(UIButton(UIText("Sign in")).onClick(() => { signIn() }))
 
 To take a payment on a payment provider's hosted checkout page and learn how it ended, pass the
 success and failure URLs the checkout redirects to as `returnUrl`: `open` resolves with the one
-reached, or `null` when the person closed the page. With `embedded: true` the page runs in a web
-view under a close bar, which catches the return URL itself — https included, with no URL scheme
-or app links, in the le.codes viewer app too — so on iOS and Android the return page is never
-loaded.
+reached, or `null` when the person closed the page. With `embedded: true` the page runs in a screen
+of its own — a close bar over a `UIWebViewNode` — which catches the return URL itself — https
+included, with no URL scheme or app links, in the le.codes viewer app too — so on iOS and Android
+the return page is never loaded.
 
 ```ts
 const PAID = "https://shop.example.com/checkout/paid"           // the URLs your payment provider
@@ -162,8 +164,13 @@ Router.init(UIScreen(
 - The return URL says where the page went, not that the money arrived: confirm the payment on your
   server (the provider's webhook or API) before you ship the order.
 - The embedded page goes onto the Router when the Router's page is on screen — its close button,
-  the back button and the back swipe end it with `null` — else it opens in place of the current
-  destination, which comes back after. Its bar follows the app's `theme`; `color` is the sheet's.
+  the back button and the back swipe end it with `null`, and so does the page calling
+  `window.close()` — else it opens in place of the current destination, which comes back after. Its
+  bar follows the app's `theme`; `color` is the sheet's.
+- The screen is `UIScreen(bar, UIWebViewNode({ url, stops: returnUrls }).style({ flex: 1 }))` —
+  build one of your own for other chrome ([below](#a-web-page-as-part-of-a-screen-uiwebviewnode)).
+  On the web (Web Lite) the node in that screen is the page's iframe; the web player draws no
+  `UIWebViewNode`, so `embedded: true` rejects there.
 - On iOS Apple Pay works in the embedded page as long as the page has no bridge and no `evaluate`,
   and `Browser.open` uses neither. Without `embedded` the checkout runs in the sheet, with the
   browser's Apple Pay and saved logins; its return then follows the table below.
@@ -178,7 +185,8 @@ Whether `open` resolves with the return URL depends on the surface, the kind of 
 |---|---|---|---|
 | iOS | caught by the sheet itself, no registration | only as a verified link of the app | any URL |
 | Android | the app's `url` event: needs app.json `urlScheme` | only as a verified link of the app | any URL |
-| the web, the web player | never | the first page of the app's own origin the popup reaches | a URL of the app's own origin |
+| the web (Web Lite) | never | the first page of the app's own origin the popup reaches | a URL of the app's own origin |
+| the web player | never | the first page of the app's own origin the popup reaches | no host node: `open` rejects |
 | le.codes viewer app | iOS only | never | any URL |
 | desktop | no plugin: use `openURL` | — | — |
 
@@ -193,39 +201,63 @@ Whether `open` resolves with the return URL depends on the surface, the kind of 
 - On the web the popup resolves with the first URL of the app's own origin it lands on, whether
   or not it matches `returnUrl`; a custom scheme never comes back.
 
-## A web page as part of a screen: `WebView`
+## A web page as part of a screen: `UIWebViewNode`
 
 ```ts
-WebView.isSupported: boolean                 // this host has the web view
-WebView(params?: {
-  url?: string                               // the first page
-  stops?: string[]                           // URL prefixes that end a flow: not loaded, `stop` instead
-  bridge?: boolean                           // window.lecodes in the page; default false
-  externalLinks?: "open" | "block"           // tel:, mailto:, intent:, other apps: to the system (default) or dropped
-  userAgent?: string
-  ephemeral?: boolean                        // a private session: nothing kept after the view goes
-}): WebView
+UIWebViewNode.supported: boolean             // static — iOS, Android, Web Lite; false in the web player, desktop, headless
+UIWebViewNode(props?: {
+  url?: string                               // live: a write loads it
+  stops?: string[]                           // live: URL prefixes that end a flow — not loaded, `onStop` instead
+  externalLinks?: "open" | "block"           // live: tel:, mailto:, intent:, other apps — to the system (default) or dropped
+  bridge?: boolean                           // window.lecodes in the page; default false — at creation only
+  userAgent?: string                         // at creation only
+  ephemeral?: boolean                        // a private session: nothing kept after the node goes — at creation only
+}): UIWebViewNode
+
+node.url = "https://example.com/next"        // loads it; writing the same URL again reloads it
+node.stops = [PAID, FAILED]                  // the same as setStops
+node.externalLinks = "block"
 ```
 
-To show a web page between your own elements — a page in a card, terms above an "Accept" button —
-put a `WebView` among a screen's children and size it with `.style()` like any element.
+To show a web page between your own elements — terms above an "Accept" button, a page in a card —
+use a `UIWebViewNode`: a node of the screen's layout, a box among its children like a `UIImage`,
+with the page drawn in it. A page that fills the screen with controls over it stays a `WebView`
+pushed as a destination ([below](#a-web-page-full-screen-routerpush-and-widgets)); the node has no
+`open`, `onBack` or `widgets`.
 
 ```ts
-const news = WebView.isSupported
-  ? WebView({ url: "https://example.com/news" }).style({ flex: 1 })   // laid out like any element
-  : UIText("No web view on this device")
+// app.json: "plugins": { "browser": "*" }
+const terms = UIWebViewNode({ url: "https://example.com/terms" })
+  .style({ flex: 1, borderRadius: 12 })                              // a box of the layout: its styles size it
 
 UIScreen(
-  UIText("Latest news").style({ fontSize: 20, fontWeight: 700 }),
-  news,                                                             // between your own elements
-  UIText("Updated every hour").style({ fontSize: 12 }),
+  UIText("Terms of service").style({ fontSize: 20, fontWeight: 700 }),
+  UIWebViewNode.supported ? terms : UIText("No web view on this device"),
+  UIButton(UIText("Accept")).onClick(() => toast("Accepted")),       // between your own elements
 ).style({ pt: "safe-top", p: 16, gap: 12 }).open()
 ```
 
+- It is placed like any element: give it a `height`, or `flex: 1` in a column, and `borderRadius`
+  rounds the page (the node clips: `overflow: "hidden"` is its default). It knows nothing of the
+  safe area: keep it inside the screen's padding.
+- `url`, `stops` and `externalLinks` are live; a getter answers what was written last, not where
+  the page navigated — that is `onNavigate`. `bridge`, `userAgent` and `ephemeral` make the
+  platform's web view, so they are read once, when the node is first shown: give them to
+  `UIWebViewNode(...)` (later writes are ignored, with a line in the device's log).
+- Its calls (`load`, `evaluate`, …) work from the start, even in the tick the node is built.
+- Its events are methods: `onNavigate`, `onLoad`, `onError`, `onStop`, `onMessage`
+  ([events](#know-when-the-page-loaded-or-failed-events)); a node has no `exit` — `window.close()`
+  in its page does nothing.
+
 ::: note Note
-methods reach the page only once its view is on screen: a call made right after
-`WebView(...)`, before the screen has drawn it, rejects (the host has no view yet). Give the
-first page as `url`, and call methods from an event (`load`) or a tap.
+on the web (Web Lite) the node is an iframe in its box, the same page as the
+fullscreen `WebView`'s: of a page of another origin it knows no navigation, no title and no link
+(`onLoad` reports the URL asked for; `onStop` fires for a stop URL of the app's own origin only;
+`externalLinks` acts on a same-origin page's links only), `userAgent` is ignored and `ephemeral`
+is the frame's `credentialless` (Chromium). In the web player, on desktop and in headless tests
+the node is an empty box of its size and `UIWebViewNode.supported` is `false` (building one there
+warns once) — branch on it as above. A `WebView` is never a part of a screen: handed to one as a
+child it is reported and skipped — a page in a screen is a `UIWebViewNode`.
 :::
 
 ## A web page full screen: `Router.push` and widgets
@@ -233,8 +265,8 @@ first page as `url`, and call methods from an event (`load`) or a tap.
 To show a web page full screen, push the `WebView` itself: like a map or a camera preview it is a
 destination of its own ([NativeView](https://le.codes/docs/api/ui/native-view.md)) — `Router.push(view)` shows it, the
 back button and the back swipe pop it, and your controls float over it as its
-[widgets](https://le.codes/docs/api/ui/widget.md). Embed it among a screen's children only when it is a part of that
-screen.
+[widgets](https://le.codes/docs/api/ui/widget.md). A page that is a part of a screen is a `UIWebViewNode`
+([above](#a-web-page-as-part-of-a-screen-uiwebviewnode)).
 
 ```ts
 const MENU = "https://example.com/menu"
@@ -247,31 +279,32 @@ page.widgets(close)                                               // floats over
 
 Router.init(UIScreen(
   UIButton(UIText("Open the menu")).onClick(() => {
-    if (WebView.isSupported) Router.push(page)                    // the page is the destination
+    if (WebView.supported) Router.push(page)                    // the page is the destination
     else openURL(MENU)                                            // desktop: the system browser
   }),
 ).style({ pt: "safe-top", p: 16 }))
 ```
 
-One `WebView` lives in one place at a time: pushing one that is embedded moves it full screen with
-its page intact. For a header of yours above the page rather than over it, put the view in a
-screen under a bar (`flex: 1`) — what `Browser.open` with `embedded: true` builds.
+For a header of yours above the page rather than over it, put a `UIWebViewNode` in a screen under
+a bar (`flex: 1`) — what `Browser.open` with `embedded: true` builds — and push that screen.
 
 ## Talk to the page: `bridge`, `postMessage`, `evaluate`
 
-To send data between the app and the page's JavaScript, create the view with `bridge: true`: the
-page gets `window.lecodes`, whose `postMessage(data)` fires the view's `message` event, and the
-app's `view.postMessage(data)` calls the page's `window.lecodes.onMessage(data)`. Data is JSON.
-`evaluate(js)` runs a script in the page and resolves with its value, as JSON.
+To send data between the app and the page's JavaScript, create the page with `bridge: true`: the
+page gets `window.lecodes`, whose `postMessage(data)` fires the `message` event, and the app's
+`page.postMessage(data)` calls the page's `window.lecodes.onMessage(data)`. Data is JSON.
+`evaluate(js)` runs a script in the page and resolves with its value, as JSON. A `UIWebViewNode`
+and a `WebView` have the same calls; the events are `onMessage(cb)` on the node, `on("message", cb)`
+on the view.
 
 ```ts
-const page = WebView({ url: "https://example.com/widget.html", bridge: true }).style({ flex: 1 })
+const page = UIWebViewNode({ url: "https://example.com/widget.html", bridge: true }).style({ flex: 1 })
 
-page.on("message", ({ data }) => {                              // the page called window.lecodes.postMessage(data)
+page.onMessage(({ data }) => {                                  // the page called window.lecodes.postMessage(data)
   if (data === "ready") page.postMessage({ theme: "dark" })      // → window.lecodes.onMessage(data) in the page
   else console.log("from the page:", JSON.stringify(data))
 })
-page.on("load", () => {
+page.onLoad(() => {
   page.evaluate("document.title")                               // run JavaScript in the page, get JSON back
     .then(title => console.log("page title:", title))
     .catch(e => console.log("evaluate failed:", e.message))
@@ -295,7 +328,7 @@ The page's side (`https://example.com/widget.html`):
 ```
 
 - The bridge is the main frame's: an iframe inside the page has none.
-- On iOS a bridge turns Apple Pay off in that view, and so does each `evaluate` until the view's
+- On iOS a bridge turns Apple Pay off in that page, and so does each `evaluate` until the page's
   next navigation — keep both off for a checkout page.
 - On the web the bridge, `evaluate` and `postMessage` need a page of the app's own origin (the
   two calls reject with `failed` otherwise); a page of another origin can still send with
@@ -304,27 +337,27 @@ The page's side (`https://example.com/widget.html`):
 ## Know when the page loaded or failed: events
 
 ```ts
-view.on("navigate", ({ url }) => {})         // a main-frame navigation started
-view.on("load", ({ url, title }) => {})      // the page finished loading; title "" when it has none
-view.on("error", ({ url, message }) => {})   // the page failed to load
-view.on("stop", ({ url }) => {})             // a URL of `stops` was reached: not loaded
-view.on("message", ({ data }) => {})         // window.lecodes.postMessage(data) — bridge: true
-view.on("exit", () => {})                    // the page called window.close()
+node.onNavigate(({ url }) => {})             // a main-frame navigation started      — view.on("navigate", …)
+node.onLoad(({ url, title }) => {})          // the page finished loading; title "" when it has none
+node.onError(({ url, message }) => {})       // the page failed to load
+node.onStop(({ url }) => {})                 // a URL of `stops` was reached: not loaded
+node.onMessage(({ data }) => {})             // window.lecodes.postMessage(data) — bridge: true
+view.on("exit", () => {})                    // a WebView's page called window.close() (a node has none)
 ```
 
-To show a loading state, the page's title or an error, listen to the view's events:
+To show a loading state, the page's title or an error, listen to the page's events:
 
 ```ts
 const heading = signal("Loading…")
 const canGoBack = signal(false)
-const page = WebView({ url: "https://example.com" }).style({ flex: 1 })
+const page = UIWebViewNode({ url: "https://example.com" }).style({ flex: 1 })
 
-page.on("navigate", () => { heading.value = "Loading…" })                  // a new page started
-page.on("load", ({ title, url }) => {                                       // it finished loading
+page.onNavigate(() => { heading.value = "Loading…" })                       // a new page started
+page.onLoad(({ title, url }) => {                                           // it finished loading
   heading.value = title || url
   page.canGoBack().then(can => { canGoBack.value = can })
 })
-page.on("error", ({ message }) => { heading.value = `Couldn't load: ${message}` })
+page.onError(({ message }) => { heading.value = `Couldn't load: ${message}` })
 
 const back = UIButton(UIText("‹ Back"))
   .style({ opacity: () => canGoBack.value ? 1 : 0.3 })
@@ -345,30 +378,30 @@ UIScreen(UIRow(back, UIText(() => heading.value).style({ flex: 1 })).style({ gap
 ## Drive the page: `load`, `goBack`, `reload`, `clearData`
 
 ```ts
-view.load(url, headers?): Promise<void>        // headers go with the first request; "invalid" for a non-web URL
-view.loadHtml(html, baseUrl?): Promise<void>   // relative URLs in it resolve against baseUrl
-view.setStops(stops): Promise<void>            // replace the stop list
-view.reload(): Promise<void>
-view.stopLoading(): Promise<void>
-view.goBack(): Promise<void>
-view.goForward(): Promise<void>
-view.canGoBack(): Promise<boolean>
-view.evaluate(js): Promise<Json>               // rejects "failed"
-view.postMessage(data): Promise<void>          // → window.lecodes.onMessage(data)
-view.clearData(): Promise<void>                // cookies and storage
+page.load(url, headers?): Promise<void>        // headers go with the first request; "invalid" for a non-web URL
+page.loadHtml(html, baseUrl?): Promise<void>   // relative URLs in it resolve against baseUrl
+page.setStops(stops): Promise<void>            // replace the stop list (a node's `stops` too)
+page.reload(): Promise<void>
+page.stopLoading(): Promise<void>
+page.goBack(): Promise<void>
+page.goForward(): Promise<void>
+page.canGoBack(): Promise<boolean>
+page.evaluate(js): Promise<Json>               // rejects "failed"
+page.postMessage(data): Promise<void>          // → window.lecodes.onMessage(data)
+page.clearData(): Promise<void>                // cookies and storage
 WebView.supports(method): boolean              // false on a host whose half is older than the method
 ```
 
-To load another page, move through the page's history or clear what it stored, call the view's
-methods; each returns a promise.
+To load another page, move through the page's history or clear what it stored, call the page's
+methods — a `UIWebViewNode`'s and a `WebView`'s are the same; each returns a promise.
 
-- `clearData()` and `ephemeral` reach beyond the view: on Android cookies and web storage belong to
-  the app, shared by all its web views, so both clear them all (`ephemeral` when the view goes);
-  on iOS `clearData()` of a view without `ephemeral` clears the app's shared web data; on the web
+- `clearData()` and `ephemeral` reach beyond the page: on Android cookies and web storage belong to
+  the app, shared by all its web views, so both clear them all (`ephemeral` when the page goes);
+  on iOS `clearData()` of a page without `ephemeral` clears the app's shared web data; on the web
   `clearData()` does nothing.
 - `externalLinks: "open"` (the default) hands non-web links — `tel:`, `mailto:`, `intent:`, a
   bank's app in a checkout — to the system; `"block"` drops them.
-- A `target="_blank"` link opens in the same view on iOS and Android: there is no second window.
+- A `target="_blank"` link opens in the same page on iOS and Android: there is no second window.
 - On the web, `load` headers, `userAgent`, `ephemeral` and `externalLinks` are ignored, and
   `goBack` / `goForward` / `stopLoading` do nothing on a page of another origin.
 
@@ -377,29 +410,37 @@ methods; each returns a promise.
 What the sheet and the web view are on each host:
 
 - **iOS** — the sheet is SFSafariViewController, or for a custom-scheme `returnUrl` an
-  ASWebAuthenticationSession (the system's sign-in sheet); the web view is a WKWebView.
-- **Android** — the sheet is a Chrome Custom Tab (`ephemeral` ignored); the web view is the system
-  WebView.
-- **The web and the web player** — the sheet is a popup window (`color` and `ephemeral` ignored),
-  the web view an iframe; a page of another origin is seen only from outside (the table and the
-  events above).
-- **Desktop** — no browser plugin: `Browser.isSupported` and `WebView.isSupported` are false and
-  `open` rejects; use `openURL`.
+  ASWebAuthenticationSession (the system's sign-in sheet); `UIWebViewNode` and `WebView` are a
+  WKWebView.
+- **Android** — the sheet is a Chrome Custom Tab (`ephemeral` ignored); `UIWebViewNode` and
+  `WebView` are the system WebView.
+- **The web (Web Lite)** — the sheet is a popup window (`color` and `ephemeral` ignored);
+  `UIWebViewNode` and `WebView` are an iframe, which the embedded `Browser.open` puts in its screen;
+  a page of another origin is seen only from outside (the table and the events above).
+- **The web player** — the sheet is a popup and `WebView` an iframe, as on Web Lite; there is no
+  `UIWebViewNode` (`supported` is false, an empty box), so `Browser.open({ embedded: true })`
+  rejects there.
+- **Desktop** — no browser plugin: `Browser.supported`, `UIWebViewNode.supported` and
+  `WebView.supported` are false and `open` rejects; use `openURL`.
 - **The le.codes viewer app** (iOS, Android, the iOS App Clip) has the plugin whatever app.json
   lists, and no URL scheme of a project: get a return with `embedded: true`.
 - **Headless tests** (`lecodes render` / `lecodes test`) — no sheet: `Browser.open` rejects with
-  `Browser.open isn't available on this host — it needs the "browser" plugin …`; a web view exists
-  only when the run names it (`--native-view webView`), as a placeholder box whose calls all
-  reject and which sends no event.
+  `Browser.open isn't available on this host — it needs the "browser" plugin …`; a `UIWebViewNode`
+  is an empty box (`supported` false); a `WebView` exists only when the run names it
+  (`--native-view webView`), as a placeholder box whose calls all reject and which sends no event.
 
 ## Pitfalls
 
-- A method called before the view is on screen rejects; give the first page as a param:
+- A `WebView`'s method called before the view is on screen rejects; give the first page as a
+  param (a `UIWebViewNode` takes calls from the start):
 
   ```ts
   const page = WebView(); page.load("https://example.com")   // ✗ no view on screen yet: rejects
   const page = WebView({ url: "https://example.com" })       // ✓
   ```
+
+- `bridge`, `userAgent` and `ephemeral` of a `UIWebViewNode` are read when it is first shown: write
+  them into `UIWebViewNode({ … })`, not later.
 
 - A custom-scheme `returnUrl` in the sheet on Android never comes back in a project without
   `urlScheme`, nor in the le.codes viewer app: `open` resolves `null` when the person closes the
@@ -407,7 +448,7 @@ What the sheet and the web view are on each host:
 
 ## See also
 
-- [NativeView](https://le.codes/docs/api/ui/native-view.md) — what a `WebView` is: an element and a destination
+- [NativeView](https://le.codes/docs/api/ui/native-view.md) — what a `WebView` is: a destination
 - [UIWidget](https://le.codes/docs/api/ui/widget.md) — controls over a full-screen page
 - [App lifecycle & openURL](https://le.codes/docs/api/runtime/app.md) — `openURL`; deep links: `app.launchUrl`, the `url` event
 - [Sign-in](https://le.codes/docs/api/runtime/sign-in.md) — signing the person in on your server after an OAuth return

@@ -1,127 +1,81 @@
 ---
 name: lecodes
-description: Работа в проекте LeCodes (le.codes): папка с main.ts на глобальных объектах SDK без импортов (UIScreen, UIText, signal, Scene2D, Scene…), с .lecodes/ и tests/*.flow.json, управляется CLI `lecodes`. Использовать при создании, изменении, тестировании и отладке такого приложения (UI-приложение, 2D/3D-игра, бэкенд на *.server.ts, мультиплеер), при старте нового через `lecodes init` и при любом упоминании lecodes / le.codes / LeCodes. Здесь — особенности этой машины, цикл проверки, локальная копия документации и агент lecodes-docs.
+description: Проект LeCodes (le.codes): main.ts на глобальных объектах SDK без импортов (UIScreen, signal, Scene2D, Scene…), .lecodes/, tests/*.flow.json, CLI `lecodes`. Грузить при создании, изменении, тестировании и отладке такого приложения, `lecodes init` и любом упоминании lecodes / le.codes. Ядро: окружение, verify.sh, правила SDK, доки, карта скиллов.
 ---
 
-# LeCodes — рабочие заметки для этой машины
+# LeCodes — ядро
 
-Всё, что нужно для работы с LeCodes: особенности этой машины, проверка «готово», правила SDK,
-документация и уже найденные грабли. `CLAUDE.md` проекта описывает сам проект, а не инструмент.
+Темы — в скиллах (грузить только нужный): `lecodes-flow-tests`, `lecodes-3d`, `lecodes-assets`,
+`lecodes-ai`, `lecodes-device`. Рядом: `reference/cli.md` — `render` / `test` / `dev`, хосты,
+«один бэкенд на проект»; `reference/new-project.md` — старт нового проекта (`lecodes init`).
+Все пути — от корня проекта (папка с `main.ts` и `.lecodes/`).
 
-Справочники рядом (читать, когда нужно, а не заранее):
-- `reference/flow-tests.md` — ПОЛНЫЙ формат `tests/*.flow.json`: действия, expect, `save`/`${…}`,
-  `clock`, несколько `clients`, `call`, fixtures, боты, `pick`, тестируемость. **Прочитать перед
-  тем, как писать или чинить flow-тест.**
-- `reference/cli.md` — команды `render` / `test` / `dev`, хосты headless / `--sim` / `--desktop`
-  (таблица возможностей), «один бэкенд на проект», устройства.
+## Окружение (macOS, проверено 2026-11-24, lecodes-cli 2.14.3)
 
-Все пути ниже — от корня проекта (папка с `main.ts` и `.lecodes/`).
+- Обновить всё (CLI, desktop-хост, matc, типы, пиры): `LECODES_YES=1 lecodes update`; версия — `lecodes --version`.
+- `tsconfig.json` и `.lecodes/types/` пишет CLI — руками не править. После свежего `git clone` или в
+  новом ворктри `.lecodes/` нет: `lecodes update` (verify.sh делает сам); привязать checkout к проекту
+  на le.codes — `lecodes link --project <uuid>` (логин, делает пользователь).
+- **Нет bun.** Typecheck — `npx -y -p typescript tsc --noEmit` (не `bunx` из шаблона init).
+- **У `render` нет флага `--yes`** — только `LECODES_YES=1` (verify.sh ставит сам).
+- Headless `render` / `test` < 2 с, PNG смотреть Read. `render --desktop` (хост 2.2.8) — настоящие
+  3D-пиксели, ~6 с/кадр; `render --sim` тоже работает. `lecodes assets` установлен.
+- **Логина в le.codes нет**: не работают push / publish / secrets / галерея и настоящий ИИ (локально
+  `ai.send` всегда `unavailable`). `lecodes login` открывает браузер — делает пользователь.
+- Нет KTX-Software (`toktx`/`ktx`): `assets … --ktx2` и `terrain-pack` без `--png` падают (exit 2); в brew нет — .pkg с github.com/KhronosGroup/KTX-Software/releases, ставит пользователь.
+- `cmgen` (для `assets sky`) скачан.
+- `ffmpeg` без libvorbis («Encoder not found» для .ogg): `-c:a vorbis -strict -2 -ac 2` или MP3.
+- iOS-симулятор есть (LeCodes app в него не ставился), `adb` и `blender` нет — запуск на устройствах: skill `lecodes-device`.
 
-## Окружение (macOS, проверено 2026-11-10, lecodes-cli 2.10.0)
-
-- **Нет bun.** В `CLAUDE.md`, который пишет `lecodes init`, указано `bunx -p typescript tsc --noEmit` — вместо этого
-  `npx -y -p typescript tsc --noEmit` (≈6 с, после первого запуска из кэша).
-- **У `render` нет флага `--yes`** (пишет «not an option»). Для установки опциональных пакетов
-  при первом запуске — переменная `LECODES_YES=1` (`verify.sh` ставит её сам).
-- Первый `render` после свежей установки может упасть по таймауту 15 с, пока ставятся пакеты, —
-  просто запустить ещё раз.
-- Headless `render` / `test` работают и быстрые (< 2 с). PNG смотреть инструментом Read.
-- **`render --desktop` (настоящие 3D-пиксели) на этом Маке НЕ настроен**: в CLI есть ветка для
-  macOS, но `~/.lecodes/renderer` пуст → `ENOENT … desktop-1.1.0`. `lecodes desktop update`
-  скачивает хост (сначала спросить пользователя — это загрузка). Пока не работает, 3D
-  проверяется только через headless JSON + `expect.log`, так что без нужды 3D не брать.
-- `--sim` (оконный нативный хост без GPU) на этом Маке не проверялся.
-- iOS: Xcode стоит, симуляторы есть (ни один не запущен). `lecodes dev --ios` нужен установленный
-  в симулятор LeCodes app (`--app <LeCodesApp.app>`) — не проверено. `adb` нет (Android нет).
-- Проект по умолчанию не git-репозиторий → `git init` + первый коммит в начале.
-
-Если что-то из этого изменилось — обновить этот раздел.
-
-## Старт проекта
-
-1. `lecodes init <dir>` (локально, без логина) → `cd` туда → `git init && git add -A && git commit -m init`.
-2. Перенести подготовку: скопировать `.claude/skills/` и `.claude/agents/` из
-   `/Users/trum/code/misk/larp/.claude/` в новый проект (`.claude/settings.json` init создаёт сам).
-3. `lecodes init` пишет длинный `CLAUDE.md` про CLI и flow-тесты — его содержимое уже есть в этом
-   skill (`reference/`). Заменить его коротким описанием проекта (образец — `CLAUDE.md` в
-   `/Users/trum/code/misk/larp/`). init идемпотентен: существующий `CLAUDE.md` не перезаписывает.
-   `ls .lecodes/types` (нет → `lecodes update`).
-4. Выбрать трек и прочитать его стартовые страницы ДО проектирования (см. «Документация»):
-   UI-приложение → `guide/ui/*`; игра → сначала `api/cookbook/project-architecture.md`;
-   бэкенд / мультиплеер → `api/runtime/server-functions.md`, `database.md`, `multiplayer.md`.
+Если что-то изменилось — обновить этот раздел.
 
 ## «Готово» = verify зелёный + картинка просмотрена глазами
 
 ```bash
 bash .claude/skills/lecodes/scripts/verify.sh                   # tsc + lecodes test + tests/.shots/verify.png
+bash .claude/skills/lecodes/scripts/verify.sh --3d              # то же, но кадр через render --desktop (3D)
 bash .claude/skills/lecodes/scripts/verify.sh --no-png counter  # только часть flow, без PNG
 ```
 
-Потом открыть `tests/.shots/verify.png` (или `lecodes render --png x.png --clip <name>` для
-изменённой части). Каждой новой фиче — свой `tests/<фича>.flow.json`; упавший шаг оставляет
-`tests/.artifacts/<flow>/failure.{json,png}` — читать их, а не гадать. После каждого зелёного
-verify — коммит (дешёвый откат на хакатоне).
+Потом открыть `tests/.shots/verify.png`. `lecodes test` не проверяет типы, а `tsc` не ловит
+недопустимый T в `ai.send<T>` — поэтому нужны оба (verify). Каждой фиче — свой
+`tests/<фича>.flow.json`; упавший шаг оставляет `tests/.artifacts/<flow>/failure.{json,png}` — читать
+их, а не гадать. После каждого зелёного verify — коммит.
 
-## Документация: локальная копия + агент lecodes-docs
+## Документация
 
-- `.claude/skills/lecodes/docs/` — все страницы документации в markdown (`api/<область>/<страница>.md`,
-  `guide/…`, `api/cookbook/…`, `api/cli/…`). Начинать с `docs/INDEX.md` (строка на страницу с
-  описанием). Искать `grep -rn` по папке, а не ходить в сеть. Дата копии — `docs/VERSION`.
-- Обновить (например, вечером накануне хакатона или после `lecodes update`):
-  `python3 -I .claude/skills/lecodes/scripts/update-docs.py`
-- Точные сигнатуры — `.lecodes/types/` (`global.d.ts` + `types/<область>/`).
-- **Всё, что сложнее одного быстрого grep, — агенту `lecodes-docs`** (Haiku, только чтение):
-  дать конкретный вопрос («как спрайт в Scene2D получает тап и как это проверить в тесте»), он
-  вернёт сигнатуры, минимальный пример и ловушки со ссылками на страницы. Целые страницы не
-  попадают в основной контекст. Несколько независимых вопросов — несколько агентов параллельно.
-- Строится целое (игра, враги, толпа персонажей, нативный плагин)? **Сначала рецепт из
-  `docs/api/cookbook/`** — до проектирования структуры: там раскладка файлов, скелет каждой части,
-  способ проверки и уже оплаченные грабли. Для любой игры больше одного файла —
-  `api/cookbook/project-architecture.md`.
-- В сети (если локальной копии не хватает): карта `https://le.codes/llms.txt`, страницы
-  `https://le.codes/docs/api/<область>/<страница>.md` и `https://le.codes/docs/guide/<страница>.md`.
-  Только `.md`: HTML-адреса — JS-приложение и отдают пустую оболочку.
-- «Умеет ли LeCodes X?» — сначала `docs/api/index.md` → `## Not available` (нет keep-awake,
-  локальных уведомлений, TTS, `Intl` на Android, даты только en/ru …). API не выдумывать.
+- `docs/INDEX.md` (строка на страницу) → `grep -rn --exclude=llms.txt` по `.claude/skills/lecodes/docs/`; целое (игра, враги, плагин) — сначала `docs/api/cookbook/`; «умеет ли X?» — `docs/api/index.md` → `## Not available`. API не выдумывать.
+- Сигнатуры — `.lecodes/types/` (`global.d.ts` + `types/<область>/`). Копия от `docs/VERSION`; обновить — `python3 -I .claude/skills/lecodes/scripts/update-docs.py`.
+- **Сложнее одного grep — агенту `lecodes-docs`** (один вопрос на вызов, независимые — параллельно).
 
 ## Правила, без которых ломается сборка или тесты
 
 - SDK — глобальные объекты, никогда не импортируются. npm-пакетов нет (`Unknown library "x"`).
-  Импорты — только относительные файлы проекта (`.json` импортируется как данные). Каждый файл
-  должен быть достижим из `main.ts`: файл, который никто не импортирует, считается кандидатом в
-  точку входа.
-- `.lecodes/` (типы и курсор push) генерируется и в git не коммитится.
-- Нет top-level `await` — оборачивать: `const main = async () => {…}; main()`.
+  Импорты — только относительные файлы проекта (`.json` — как данные). Каждый файл достижим из
+  `main.ts`: файл, который никто не импортирует, считается кандидатом в точку входа.
+- `.lecodes/` генерируется и в git не коммитится.
+- Нет top-level `await` — `const main = async () => {…}; main()`.
 - Файлы проекта — через `asset('path')`; отсутствующий asset = ошибка компиляции.
-- Подробно про тестируемость и формат тестов — `reference/flow-tests.md`. Коротко:
-  всё, что трогают тесты, именовать: `.named("login")`; КОРЕНЬ каждого экрана называть id экрана
-  (его читает `expect.screen`). Визуальные состояния — через `$class` в стилях, проверять
-  через `expect.paint`.
-- HUD поверх 3D `Scene` = `scene.widgets(UIWidget(...))`, никогда не `UIScreen` (открытие экрана
-  закрывает сцену).
-- Состояние игры без UI: `console.log("[evt] …")` + `expect.log`. Время в игре дискретное:
-  шаги `frames` / `key`+`ms`, никаких sleep.
-- Тапы по 2D-спрайтам: спрайт кликабелен только с `Shape2D` + `Physics2D` / `Trigger2D` /
-  `CharacterController2D`. В headless 2D-вид без размера → `worldX/worldY` тапа неверные и тап
-  попадает не в тот узел (`api/2d/scene2d.md#scene-level-pointer-events`). Логику держать
-  проверяемой через `expect.log`, а тапы по координатам — `--sim` / `--desktop`.
-- Бэкенд (`*.server.ts`): `lecodes test` поднимает его с пустой БД на каждый кейс; тестировать
-  несколькими `clients`, а не fixtures. Пока работает `lecodes dev`, `render`/`call` ходят в ЕГО бэкенд.
-- Секреты: `env.NAME` (задаются `lecodes secrets`, нужен логин) — ключи в код не писать.
+- Тестируемость: всё, что трогают тесты, — `.named("…")`; корень экрана называть id экрана.
+  Подробно — skill `lecodes-flow-tests`.
+- HUD поверх 3D `Scene` = `scene.widgets(UIWidget(...))`, никогда не `UIScreen` (экран закрывает сцену).
+- Состояние без UI: `console.log("[evt] …")` + `expect.log`. Время дискретное: `frames` / `key`+`ms`
+  / `clock`, никаких sleep.
+- Тапы по 2D-спрайтам: кликабелен только с `Shape2D` + `Physics2D` / `Trigger2D` /
+  `CharacterController2D`; в headless координаты тапа в 2D ненадёжны — логику проверять через
+  `expect.log`, тапы по координатам — `--sim` / `--desktop`.
+- Секреты: `env.NAME` (`lecodes secrets`, нужен логин) — ключи в код не писать.
 
 ## Тактика на хакатоне
 
-- Сначала вертикальный срез: один экран / одна механика работает от начала до конца и покрыта
-  flow-тестом, потом расширять.
-- `main.ts` тонкий; файл на экран / систему. Токены дизайна — в одном модуле `theme`.
-- Для демо: `lecodes dev` (QR → LeCodes app на телефоне, hot reload) или `lecodes dev --web`.
-- Перед «готово» и перед коммитом — verify.sh зелёный.
+- Сначала вертикальный срез: одна механика работает от начала до конца и покрыта flow-тестом.
+- `main.ts` тонкий; файл на экран / систему; токены дизайна — в одном модуле `theme`.
 
-## Найденные грабли
+## Найденные грабли (общие; тематические — в своих скиллах)
 
-(Дописывать сюда на репетициях и на хакатоне: симптом → причина → решение, одной строкой.)
+Симптом → причина → решение, одной строкой. Дописывать на репетициях и на хакатоне.
 
-- `render --yes` → «not an option»: использовать `LECODES_YES=1`.
-- `bunx: command not found` в строке typecheck из CLAUDE.md: использовать `npx -y -p typescript`.
-- `render --desktop` → `ENOENT ~/.lecodes/renderer/desktop-1.1.0`: хост не скачан (см. «Окружение»).
-- Тап по 2D-спрайту в headless-тесте не срабатывает / попадает не туда: см. правило про 2D-тапы.
+- `lecodes update` → `peers ✗ … ERESOLVE … @napi-rs/canvas`: в `~/.lecodes/peers` закреплён старый
+  canvas → `npm install --prefix ~/.lecodes/peers "@napi-rs/canvas@^1.2.0" <url headless из ошибки>`,
+  потом `lecodes update` ещё раз.
+- Первый `render` после свежей установки может упасть по таймауту 15 с — запустить ещё раз.

@@ -36,12 +36,6 @@ Wraps a `Canvas`'s baked surface as a texture — synchronous (already rasterize
 after, and that one is what `canvas.update()` refreshes. Assigning a `Canvas` directly to
 `sprite.texture` uses `canvas.texture()` for you.
 
-::: note Note
-a project's type-check currently rejects `Texture2D.fromCanvas(canvas)` — the parameter
-type names an internal member (an SDK typing defect); the call runs. `canvas.texture()`
-type-checks.
-:::
-
 ## Properties & lifecycle
 
 ```ts

@@ -5,13 +5,13 @@ Step 7 of the UI track. Not everything deserves its own screen: a delete confirm
 
 ## A layer above the page
 
-`UIWidget` is a floating element above the current page, positioned in screen coordinates (`top` / `left` / `right` / `bottom`; safe-area values work). It's invisible until `show()` is called, and it's **created once** at module scope — visibility is imperative, no need to recreate the widget per show. The `overlayColor` style adds a scrim behind it that intercepts taps — that's what makes a widget modal.
+`UIWidget` is a floating element above the current page, positioned in the box of the page it floats over with `top` / `left` / `right` / `bottom` (safe-area values work); an axis with no offset is centred. A plain widget — a HUD, a banner — shows with its page unless its style says `display: "none"`; `show()` / `hide()` flip that. It's **created once** at module scope — no need to recreate the widget per show. The `overlayColor` style adds a scrim behind it that intercepts taps — that's what makes a widget modal.
 
-For a standard dialog you don't assemble this by hand: `UIModal` is the same widget but already with a scrim, an entrance animation, and dismissal on a tap outside and on the back button. One dialog for the whole app — and which habit we're deleting is remembered by a signal:
+For a standard dialog you don't assemble this by hand: `UIModal` is the same widget, but hidden until `show()` and already with a scrim, an entrance animation, and dismissal on a tap outside and on the back button (the sheet and the popover below are hidden until shown too). No `top` on the dialog, so it sits centred whatever its height. One dialog for the whole app — and which habit we're deleting is remembered by a signal:
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032", danger: "#ff6b6b" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 type Habit = { id: number; title: string; color: string }
 const habits = signal<Habit[]>([
@@ -36,7 +36,7 @@ const confirm = UIModal(
       confirm.hide()
     }),
   ).style({ gap: 10, mt: 8 }),
-).style({ left: 24, right: 24, top: "36%", p: 20, gap: 8, borderRadius: 20, bgColor: colors.card })
+).style({ left: 24, right: 24, p: 20, gap: 8, borderRadius: 20, bgColor: colors.card })
 
 const HabitRow = (h: Habit) =>
   UIRow(
@@ -51,18 +51,18 @@ const screen = UIScreen(
   UIText("Habits").style({ fontSize: 32, fontWeight: 800 }),
   UIColumn(() => habits.value.map(HabitRow)).style({ gap: 10, mt: 12 }),
   UIText(() => (habits.value.length === 0 ? "All gone — a clean slate" : "")).style({ color: colors.muted, mt: 12 }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top" })
 
 screen.open()
 ```
 
 Tap "Delete" on any row: the scrim dims the screen, the dialog fades in, a tap outside or the back button closes it. None of that had to be written.
 
-- `show()` opens the widget as a **global layer** above every screen: it survives navigation until you call `hide()`. To make a layer belong to a page (a HUD over a scene, a hint on one specific screen) — `widget.attachTo(owner)` before `show()`.
+- This dialog belongs to no page, so `show()` opens it as a **global layer** above every screen: it survives navigation until you call `hide()`. To make a layer belong to a page — one screen's dialog, a HUD over a scene — give it to that page: `UIScreen(...).widgets(dialog)`, `scene.widgets(hud)`; it's then drawn only while its page is.
 - The dialog text is a binding to the `pending` signal: one dialog instance, the content changes before each show.
-- `modal.dismissible(false)` turns off dismissal on outside tap and back — for a forced choice. `modal.onOpen` / `modal.onClose` are hooks, `modal.isOpen` the state.
+- `modal.dismissible(false)` turns off dismissal on outside tap and back — for a forced choice. `modal.onOpen` / `modal.onClose` are hooks, `modal.isShown` the state.
 - A custom animation is `modal.transition({ transform: "translateY(480px)", duration: 250 })`: show animates *from* that pose, hide *to* it.
-- On a bare `UIWidget` the scrim is `overlayColor`, a tap on it is `onOverlayTap`, and an animated exit is `animateTo({ opacity: 0, commit: false })` + `hide()` on a timer. `UIModal` does all of that for you.
+- On a bare `UIWidget` the scrim is `overlayColor`, a tap on it is `onOverlayTap`, and an animated exit is `w.animateTo({ opacity: 0, commit: false }).finished.then(() => w.hide())`. `UIModal` does all of that for you.
 
 ## A sheet from the bottom
 
@@ -70,7 +70,7 @@ Picking from a few options on a phone is a sheet from the bottom edge. `UIBottom
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 const OPTIONS = ["Every day", "On weekdays", "On weekends", "Three times a week"]
 const repeat = signal(OPTIONS[0])
@@ -87,7 +87,7 @@ const sheet = UIBottomSheet(
   UIColumn().style({ width: 44, height: 5, borderRadius: 3, bgColor: colors.line, alignSelf: "center", mb: 10 }),
   UIText("Repeat").style({ fontSize: 16, fontWeight: 700, textAlign: "center", mb: 6 }),
   OPTIONS.map(Option),
-).style({ bgColor: colors.card, borderRadius: 20, pt: 12, px: 12, pb: "max(safe-bottom, 20px)" })
+).style({ bgColor: colors.card, borderRadius: 20, pt: 12, px: 12, pb: "comfort-bottom" })
 
 const screen = UIScreen(
   UIText("Stretching").style({ fontSize: 32, fontWeight: 800 }),
@@ -100,12 +100,12 @@ const screen = UIScreen(
   )
     .style({ bgColor: colors.card, borderRadius: 16, p: 14, mt: 16, $pressed: { opacity: 0.6 } })
     .onClick(() => sheet.show()),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", gap: 4 })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", gap: 4 })
 
 screen.open()
 ```
 
-- Without `detents()` the sheet is as tall as its content (never taller than the screen — wrap a long list in a `UIScrollable` inside). With `.detents([0.3, 0.6, 1])` it's the map-app model: positions as fractions of the screen height, the finger snaps between them, `setDetent(i)` from code, `onDetentChange` the event.
+- Without `detents()` the sheet is as tall as its content (never taller than the screen — wrap a long list in a `UIScrollable` inside). With `.detents([0.3, 0.6, 1])` it's the map-app model: positions as fractions of the screen height, the finger snaps between them, `setDetent(i)` from code, `sheet.onDetent(i => …)` the event.
 - Swiping below the lowest position dismisses the sheet; with `dismissible(false)` it collapses to the lowest instead — the persistent map-style panel.
 - The "handle" bar on top is just a narrow `UIColumn`, not an SDK element.
 - Like every widget — **one instance** at module scope; the rows inside are bound to the `repeat` signal, so the check mark moves by itself.
@@ -116,7 +116,7 @@ Three actions on a row are no reason for a half-screen sheet. `UIPopover` is a m
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032", danger: "#ff6b6b" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 type Habit = { id: number; title: string; color: string }
 const habits = signal<Habit[]>([
@@ -158,7 +158,7 @@ const HabitRow = (h: Habit) => {
 const screen = UIScreen(
   UIText("Habits").style({ fontSize: 32, fontWeight: 800 }),
   UIColumn(() => habits.value.map(HabitRow)).style({ gap: 10, mt: 12 }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top" })
 
 screen.open()
 ```
@@ -174,7 +174,7 @@ Three overlays in one tracker screen: a "⋯" menu on the row, from it — the "
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032", danger: "#ff6b6b" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 type Habit = { id: number; title: string; color: string; repeat: string }
 const habits = signal<Habit[]>([
@@ -196,7 +196,7 @@ const sheet = UIBottomSheet(
       .style({ height: 52, px: 16, borderRadius: 12, $pressed: { bgColor: colors.line } })
       .onClick(() => { if (target.value) patch(target.value, { repeat: label }); sheet.hide() }),
   ),
-).style({ bgColor: colors.card, borderRadius: 20, pt: 12, px: 12, pb: "max(safe-bottom, 20px)" })
+).style({ bgColor: colors.card, borderRadius: 20, pt: 12, px: 12, pb: "comfort-bottom" })
 
 const confirm = UIModal(
   UIText("Delete the habit?").style({ fontSize: 18, fontWeight: 700 }),
@@ -209,7 +209,7 @@ const confirm = UIModal(
       toast("Habit deleted")
     }),
   ).style({ gap: 10, mt: 8 }),
-).style({ left: 24, right: 24, top: "36%", p: 20, gap: 8, borderRadius: 20, bgColor: colors.card })
+).style({ left: 24, right: 24, p: 20, gap: 8, borderRadius: 20, bgColor: colors.card })
 
 const Item = (label: string, color: string, action: () => void) =>
   UIButton(UIText(label).style({ fontSize: 15, color }))
@@ -241,7 +241,7 @@ const HabitRow = (h: Habit) => {
 const screen = UIScreen(
   UIText("Habits").style({ fontSize: 32, fontWeight: 800 }),
   UIColumn(() => habits.value.map(HabitRow)).style({ gap: 10, mt: 12 }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top" })
 
 screen.open()
 ```
@@ -250,7 +250,7 @@ All three overlays are created once and share one `target` signal — "the row w
 
 ## What you learned
 
-- `UIWidget` is a layer above the page: created once, `show()` / `hide()`, `overlayColor` makes it modal, `attachTo(owner)` ties it to a page.
+- `UIWidget` is a layer above the page: created once, `show()` / `hide()`, `overlayColor` makes it modal. `UIScreen(...).widgets(w)` makes it that screen's; with no place, `show()` puts it above every screen.
 - `UIModal` is a dialog with scrim, animation and dismissal on outside tap / back out of the box; `dismissible(false)` for a forced choice, `transition()` for a custom pose.
 - `UIBottomSheet` is a sheet sized by content or with `detents()`; a swipe dismisses it.
 - `UIPopover` is a menu from an anchor: `show(button)` or `show({ x, y })`; the position is computed once.

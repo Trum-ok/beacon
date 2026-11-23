@@ -12,6 +12,7 @@ list or an `effect` that reads it updates by itself when it is written: no re-re
 - switch a button's look while it is selected or done (`.class`)
 - run code every time a value changes (`effect`)
 - keep a setting or the cart after the app restarts (`.stored(key)`)
+- stop a stutter when a value changes during a scroll or a swipe: keep what re-runs small
 
 ## At a glance
 
@@ -75,6 +76,10 @@ UIScreen(
 
 - Lazy and cached: the function runs on the first read, and again on a read after one of its
   sources changed — even before the next flush, so a read right after a write is fresh.
+- A change is a change of value: a `computed` that comes out with the value it had (`Object.is`)
+  re-runs nothing that reads it. So `computed(() => data.value.title)` is a slice of `data` — what
+  reads it follows the title alone, however often the rest of `data` changes. A new object or array
+  each time is another value: slice down to a primitive, or to an object that keeps its identity.
 - `.value` is read-only; `.peek()` reads without subscribing. A `computed` has no `.stored`.
 
 ## Run code every time a value changes: `effect`
@@ -161,9 +166,7 @@ UIScreen(
 ```
 
 The container reconciles by element identity: departed nodes are removed, new ones inserted at
-their position, unchanged ones stay mounted. A plain `.map(…)` inside a children function is
-memoized per item by the compiler (through the internal `__uiMap` helper — never call it
-yourself), so an item object that stays in the list keeps its element. That gives the rules:
+their position, unchanged ones stay mounted. When a children function uses `.map(…)`, an item object that remains in the list keeps its UI element. Follow these rules:
 
 - **Item identity is the object reference.** Write a new array that *reuses* the unchanged item
   objects (`[ ...items.value, added ]`, `.filter(…)`). Rebuilding every item
@@ -288,6 +291,53 @@ signal imported from another file, passed in as a parameter, reached through an 
 (`todo.done.value`) or read inside a helper (`UIText(fmt())`) is *not* detected — the value is
 read once and never updates. Write the arrow there: `UIText(() => fmt())`.
 
+## A swipe or a scroll stutters when a value changes: what a write re-runs
+
+A write to a signal costs what re-runs because of it, and on a phone that work is on the thread that
+draws the frame: a write made while something moves (a scroll, a swipe, an animation) that re-runs a
+whole screen is a visible hitch. Three rules decide how much re-runs:
+
+- **A binding re-runs when a value it read changed.** A text, a style function, a children function
+  that read `data.value` re-runs at every new `data.value` — whichever field of it changed. One
+  `computed` that gathers a screen's whole state into an object is a new object at every change of
+  any source, so every binding of the screen re-runs each time.
+- **A children function that re-runs keeps only the elements it returns again.** `list.map(…)`
+  over items that keep their identity returns the same elements (it is memoized per item object);
+  anything else — `Array.from`, a loop, a `.map` over objects made anew at each run — returns new
+  elements: every child is unmounted and mounted again.
+- **A child that came, went or changed size is a layout pass** of the screen it is on.
+
+So state that changes fast or often — a scroll position, the slide a carousel is on, a timer's
+progress, the text being typed — is a signal of its own, read only by the few elements that show
+it, and never a field of the object the whole screen reads:
+
+```ts
+type Slide = { title: string }
+const slides = signal<Slide[]>([ { title: "One" }, { title: "Two" }, { title: "Three" } ])
+const current = signal(0)   // changes at every swipe: its own signal, not a field of the screen's data
+
+const WIDTH = 300
+const track = UIScrollable(() => slides.value.map((slide) =>          // re-runs only when the slides change
+  UIText(slide.title).style({ width: WIDTH, height: 180, flexShrink: 0, color: "white" })))
+  .style({ scrollDirection: "horizontal", snap: "start", flexShrink: 0 })
+  .onScroll((x) => { current.value = Math.round(x / WIDTH) })
+
+const dots = UIRow(() => slides.value.map((slide, i) =>               // one dot per slide, built once
+  UIColumn().style({ width: 8, height: 8, borderRadius: 4,
+    bgColor: () => i === current.value ? "#ffffff" : "#666666" })))   // only this style follows `current`
+  .style({ gap: 4, justifyContent: "center" })
+
+UIScreen(track, dots).style({ bgColor: "black", gap: 12, pt: "safe-top" }).open()
+```
+
+A swipe here re-runs the dots' `bgColor` and nothing else: no child is built, nothing is laid out.
+To read one field of a larger state, slice it — `computed(() => data.value.title)` re-runs what
+reads it only when the title changes (see [`computed`](#work-out-a-total-or-a-filtered-list-from-other-state-computed)).
+
+In a development run the SDK says so once per container when a children function replaces every
+child with a new one of the same kind three re-runs in a row (`[ui] the reactive children of … were
+all built again`): the list is being built anew where it was meant to be kept.
+
 ## Pitfalls
 
 ```ts
@@ -305,6 +355,25 @@ items.value = [ ...items.value, x ]
 
 // ✗ expecting the screen to change synchronously after a write (bindings re-run on a microtask)
 count.value = 5; /* label not repainted yet on this line */
+
+// ✗ a list built without `.map`, in a children function that re-runs — every dot is unmounted and
+//   built again at each change of `page`
+UIRow(() => Array.from({ length: count.value }, (_, i) => Dot(i === page.value)))
+// ✓ `.map` over items that keep their identity; what changes is a binding inside the element
+const indexes = computed(() => Array.from({ length: count.value }, (_, i) => ({ i })))
+UIRow(() => indexes.value.map(({ i }) => Dot(() => i === page.value)))
+
+// ✗ `.map` over objects made anew at each run — the memo is per item object, so nothing is kept
+UIRow(() => tagsOf(data.value).map((tag) => Chip(tag)))        // tagsOf returns new { id, name } objects
+// ✓ make the list once per change of what it is made from
+const tags = computed(() => tagsOf(source.value))
+UIRow(() => tags.value.map((tag) => Chip(tag)))
+
+// ✗ fast state as a field of the object a whole screen reads — every binding of the screen re-runs
+//   at each scroll step
+const data = computed(() => ({ items: items.value, title: title.value, scroll: scroll.value }))
+// ✓ its own signal, read only where it is shown (see "what a write re-runs" above)
+const scroll = signal(0)
 ```
 
 ## See also

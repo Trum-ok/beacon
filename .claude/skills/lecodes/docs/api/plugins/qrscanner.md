@@ -1,18 +1,18 @@
 <!-- https://le.codes/docs/api/plugins/qrscanner.md -->
 # QRScanner
 
-A camera view that reads QR codes and hands over their text. A scanner that fills the screen is a
-destination of its own — `Router.push(scanner)`, its buttons in `scanner.widgets(...)` — and goes
-among a screen's children only as a part of that screen. To take a photo, use [CameraView](https://le.codes/docs/api/plugins/camera-view.md).
+A camera view that reads QR codes and hands over their text. A scanner fills the screen: it is a
+destination of its own — `Router.push(scanner)`, its buttons in `scanner.widgets(...)` — never a
+part of a screen. To take a photo, use [CameraView](https://le.codes/docs/api/plugins/camera-view.md).
 
 - scan a QR code with the camera and get the text or link inside it
 - open a full-screen scanner with a cancel button over the camera
 - go back and stop the camera once a code is read
-- hide the scan button where the device can't scan (`QRScanner.isSupported`)
+- hide the scan button where the device can't scan (`QRScanner.supported`)
 - tell the user when the camera permission was refused
-- show a small live scanner inside a card on a screen
+- frame the scan area with a hint over the camera
 
-**Platforms:** iOS, Android; the web and the web player only in a browser with `BarcodeDetector` (not Safari or Firefox); not on desktop — check `QRScanner.isSupported`.
+**Platforms:** iOS, Android; the web and the web player only in a browser with `BarcodeDetector` (not Safari or Firefox); not on desktop — check `QRScanner.supported`.
 
 ## At a glance
 
@@ -39,7 +39,7 @@ const scan = async () => {
 
 Router.init(UIScreen(
   UIText(() => result.value).style({ color: 'white' }),
-  QRScanner.isSupported
+  QRScanner.supported
     ? UIButton(UIText('Scan a QR code').style({ color: 'white' })).onClick(scan)
     : UIText('This device cannot scan QR codes').style({ color: 'gray' }),
 ).style({ bgColor: 'black', p: 20, pt: 'safe-top', gap: 16 }))
@@ -53,20 +53,20 @@ header): a plugin it does not name is not there — in a shell built from the pr
 and in the web player alike — and the compile warns about one the app uses and does not list. The
 le.codes viewer app has the plugin whatever the list says.
 
-## Check that the device can scan QR codes: `QRScanner.isSupported`
+## Check that the device can scan QR codes: `QRScanner.supported`
 
 ```ts
-QRScanner.isSupported: boolean     // this host has the scanner: check it before showing a Scan button
+QRScanner.supported: boolean     // this host has the scanner: check it before showing a Scan button
 ```
 
-To know whether this device can scan QR codes, check `QRScanner.isSupported` before showing a
+To know whether this device can scan QR codes, check `QRScanner.supported` before showing a
 Scan button, as the [At a glance](#at-a-glance) screen does. It is `false` on desktop, in a browser
 without `BarcodeDetector` or the camera API (`getUserMedia`, given to https pages and localhost),
 and in an app whose `app.json` does not list the plugin (the le.codes viewer app has it either
 way); there `Router.push(scanner)` and `scanner.open()` reject at once, before any permission
 prompt.
 
-In headless tests (`lecodes render` / `lecodes test`) `isSupported` is `false` unless the run names
+In headless tests (`lecodes render` / `lecodes test`) `supported` is `false` unless the run names
 the view: `--native-view qrScanner` draws the scanner as a placeholder box that opens, carries its
 widgets and goes back like the real one, and never scans.
 
@@ -158,37 +158,35 @@ Router.init(UIScreen(
 ).style({ bgColor: 'black', p: 20, pt: 'safe-top', gap: 12 }))
 ```
 
-## A live scanner inside a screen
+## A scanner is full screen, never a part of a screen
 
-When scanning is a part of a screen — a scan window in a card above a form — put the scanner among
-the screen's children and size it with styles, like an image. An embedded scanner does not ask for
-the camera permission itself (only `Router.push` and `open()` do; on the web the browser asks
-when the scanner's camera starts): ask with `permissions.request('camera')` when the user starts
-scanning, and add the scanner once it is `'granted'`.
+A `QRScanner` is a destination: it has no styles and no place among a screen's children — handed
+to one as a child it is reported (`console.error`) and skipped. There is no scanner node, so a scan
+window inside a card is not available; push the scanner and draw the window as a widget over the
+camera:
 
 ```ts
 const code = signal('')
-const card = UIColumn().style({ height: 240, borderRadius: 12, overflow: 'hidden', bgColor: '#1c1c1e' })
+const scanner = QRScanner().onScan(text => { if (text) { code.value = text; Router.pop() } })
+scanner.widgets(
+  UIWidget(UIBox().style({ width: 240, height: 240, borderWidth: 2, borderColor: 'white', borderRadius: 16 }))
+    .style({ top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }),
+  UIWidget(UIButton(UIText('Cancel').style({ color: 'white' })).onClick(() => Router.pop()))
+    .style({ bottom: 'safe-bottom', left: 0, right: 0, alignItems: 'center' }),
+)
 
-const startScanning = async () => {
-  if (!QRScanner.isSupported) return toast('This device cannot scan QR codes')
-  if ((await permissions.request('camera')) !== 'granted') return toast('No camera access')
-  card.setContent([QRScanner().style({ flexGrow: 1 }).onScan(text => { if (text) code.value = text })])
-}
-
-UIScreen(
-  card,
-  UIText(() => code.value || 'Point the camera at the table code').style({ color: 'white' }),
-  UIButton(UIText('Start the camera').style({ color: 'white' })).onClick(startScanning),
-).style({ bgColor: 'black', p: 20, pt: 'safe-top', gap: 16 }).open()
+Router.init(UIScreen(
+  UIText(() => code.value || 'Point the camera at the table code'),
+  UIButton(UIText('Scan')).onClick(() => Router.push(scanner)),
+).style({ p: 20, pt: 'safe-top', gap: 16 }))
 ```
 
 ## Pitfalls
 
 ```ts
 const scanner = QRScanner()
-// ✗ a full-screen scanner among a screen's children, its buttons absolute over it: no permission step
-UIScreen(scanner.style({ flexGrow: 1 }), UIButton(UIText('Cancel')).style({ position: 'absolute', bottom: 40 }))
+// ✗ a scanner among a screen's children, its buttons absolute over it: the scanner is skipped
+UIScreen(scanner, UIButton(UIText('Cancel')).style({ position: 'absolute', bottom: 40 }))
 // ✓ a destination of its own, its buttons in its widgets
 Router.push(scanner.widgets(UIWidget(UIButton(UIText('Cancel')).onClick(() => Router.pop())).style({ bottom: 40 })))
 

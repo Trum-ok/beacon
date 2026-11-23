@@ -87,7 +87,7 @@ lecodes --help      # the command list
 lecodes --version   # CLI + optional package versions
 ```
 
-The runtime — launch le.codes Desktop with no arguments. It opens a start window with system details (version, platform, graphics subsystem, 3D and 2D physics readiness) and demo scenes: the "3D physics playground" on the Jolt engine and the "2D physics playground" on Box2D. If the help prints and the demo scenes open, everything is installed correctly.
+The runtime — launch le.codes Desktop with no arguments. It opens a start window with system details (version, platform, graphics subsystem, 3D and 2D physics readiness) and demo scenes: the "3D physics playground" for checking 3D physics and the "2D physics playground" for checking 2D physics. If the help prints and the demo scenes open, everything is installed correctly.
 
 The mobile app — open any published project: scan its QR code from the editor.
 

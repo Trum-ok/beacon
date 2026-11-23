@@ -283,7 +283,7 @@ const a = anim.playLoop('Idle'); anim.playLoop('Crouch'); a.value = 1   // a is 
 
 ## Platform notes
 
-One evaluator (creator-anim) runs everywhere the 3D engine does: natively on the desktop, mobile and
+One animation evaluator runs everywhere the 3D engine does: natively on the desktop, mobile and
 windowless (`--sim`) hosts and inside the web player's runtime module; as a separate wasm build on the
 web (Web Lite fetches it when the bundle calls the animation API) and under the headless renderer
 (`lecodes render` / `lecodes test` without a host flag). That wasm build has no turn warp, play window

@@ -8,6 +8,7 @@ pressed) is a style class ([classes.md](https://le.codes/docs/api/ui/classes.md)
 
 - define the app's colors once and use them on every screen
 - switch between light and dark mode while the app runs
+- make the system's glass, tab bar and date picker dark with the app
 - set the default text color and font of the whole app
 - set the background of every screen and the colors of the tab bar
 - give one card or one screen a different accent or palette (`el.theme`)
@@ -58,7 +59,7 @@ theme variable is for what should be able to *change while the app runs*.
 
 ## The roles: the keys the SDK reads
 
-Seven keys are read by the SDK itself. They are the core of an app's palette — use them in your
+Eight keys are read by the SDK itself. They are the core of an app's palette — use them in your
 own styles too, and add your own keys beside them; there is no second list to keep in step.
 
 | Key | What it is | The SDK reads it for |
@@ -70,9 +71,10 @@ own styles too, and add your own keys beside them; there is no second list to ke
 | `textMuted` | secondary text, inactive controls | the tab bar's inactive tabs |
 | `accent` | the brand / active color | the tab bar's active tab |
 | `fontFamily` | the app's font | text that names no `fontFamily` of its own |
+| `colorScheme` | `"light"` / `"dark"` / `"system"`: the look of what the platform draws | iOS's glass and system tab bar, Android's date / time dialogs, where no element names a [`colorScheme`](https://le.codes/docs/api/ui/styling.md#light-or-dark-system-controls-colorscheme-all-elements) of its own |
 
 They are also static properties on the global — `theme.accent` is `"var(--accent)"`, and so on —
-for code with no tokens module to import.
+for code with no tokens module to import; `colorScheme` is not (no style reads it as a value).
 
 With no theme at all, screens have no background of their own (what the host draws under them
 shows through), text is white and the tab bar is dark — set at least `bg` and `text`.
@@ -135,7 +137,8 @@ theme(values): accessors      // MERGES into the live table; keys not mentioned 
   `"red"`), never a packed number.
 - **`null` removes a key** (comfort knobs reset to their built-in defaults).
 - Env names (`safe-top`…, `vw`/`vh`/`vmin`/`vmax`) are **host-owned facts, never theme keys** —
-  writes are skipped with a console warning.
+  writes are skipped with a console warning. (A scope declares the `safe-*` of its own area —
+  [below](#a-different-accent-or-palette-for-one-card-or-screen-eltheme).)
 - One non-style key: [`replaceTransition`](#default-transition-of-routerreplace-replacetransition).
 
 Every call returns accessors for the keys it defined (`colors.accent === "var(--accent)"`); the
@@ -169,8 +172,8 @@ place, with no rebuild and no call site to forget. Keep the user's choice in a s
 survives a restart:
 
 ```ts
-const light = { bg: "#F4F6F5", surface: "#FFFFFF", text: "#131A17", border: "#E4E8E6" }
-const dark = { bg: "#0C0E13", surface: "#161A23", text: "#EEF1F8", border: "#2A3040" }
+const light = { bg: "#F4F6F5", surface: "#FFFFFF", text: "#131A17", border: "#E4E8E6", colorScheme: "light" } as const
+const dark = { bg: "#0C0E13", surface: "#161A23", text: "#EEF1F8", border: "#2A3040", colorScheme: "dark" } as const
 const isDark = signal(false).stored("darkMode")       // false on the first launch
 
 effect(() => { theme(isDark.value ? dark : light) })  // now, and at every change
@@ -181,6 +184,11 @@ const toggle = UIButton(UIText(() => isDark.value ? "Light mode" : "Dark mode"))
 
 Router.init(UIScreen(toggle).style({ p: 16 }))
 ```
+
+With `colorScheme` in each palette, what the platform draws — iOS's glass and system tab bar,
+Android's date and time dialogs — switches with it (`as const` keeps the literal `"dark"` the type
+asks for, not a `string`). Without it iOS follows the device and Android's dialogs stay light,
+whatever the palette.
 
 ::: note Note
 the SDK does not report the phone's own light / dark setting — the app starts in its
@@ -236,9 +244,13 @@ Router.init(UIScreen(card("Regular"), promo).style({ p: 16, gap: 12 }))
   `.theme(...)`.
 - The nearest scope wins; a key it doesn't hold falls through to the next one up, then to the app's
   table.
-- `text` / `fontFamily` in a scope restart the default text style for that subtree.
+- `text` / `fontFamily` in a scope restart the default text style for that subtree, and
+  `colorScheme` the look of what the platform draws there (a dark sheet in a light app).
 - The comfort knobs and `replaceTransition` are app-wide — set them with `theme()`
   (`el.theme()` skips them with a warning).
+- Only a scope takes `safe-top` / `safe-bottom` / `safe-left` / `safe-right` (px, or `null`): what
+  is taken of the element's own edges, read by the `safe-*` / `comfort-*` tokens under it —
+  [styling.md](https://le.codes/docs/api/ui/styling.md#an-areas-own-edges).
 
 ## Page margins next to the screen edges: comfort knobs
 

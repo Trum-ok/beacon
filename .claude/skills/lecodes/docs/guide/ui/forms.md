@@ -9,7 +9,7 @@ Step 6 of the UI track. The "+ New habit" button finally does what it promises: 
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 const name = signal("")
 
@@ -34,7 +34,7 @@ const screen = UIScreen(
       .style({ fontSize: 16, fontWeight: 600, flexGrow: 1, opacity: () => (name.value.trim() ? 1 : 0.4) }),
     UIText("21:00").style({ color: colors.muted, fontSize: 13 }),
   ).style({ bgColor: colors.card, borderRadius: 16, p: 14, gap: 12, alignItems: "center" }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", gap: 6 })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", gap: 6 })
 
 screen.open()
 ```
@@ -54,7 +54,7 @@ The keyboard is almost entirely the host's job: it shifts the layout so the fiel
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 const box: Style<UIInput> = {
   px: 14, borderRadius: 12, fontSize: 16, bgColor: colors.card, border: `1px solid ${colors.line}`,
@@ -78,7 +78,7 @@ const screen = UIScreen(
   Field("Note", noteInput),
   UIText(() => (time.value ? `We'll remind you at ${time.value}` : "No time picked"))
     .style({ color: colors.muted, fontSize: 15, mt: 8 }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", gap: 14 })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", gap: 14 })
 
 screen.open()
 ```
@@ -86,7 +86,7 @@ screen.open()
 - While the keyboard is up, **the layout shrinks** to the area above it (`keyboardShrink: true`, the default of the focused field). That's why a long form is a `UIScrollable` body, not a column: the host scrolls to the field, and the "Save" button stays reachable. `keyboardShrink: false` is the overlay mode for chats, which compute their own inset from `app.keyboardHeight`.
 - In a `UITextArea` the return key is a newline; it has no `onSubmit`, so it goes last or drops out of the chain.
 - `enterKey` takes `"done" | "go" | "next" | "search" | "send"`. After `"next"` the keyboard stays — you move the focus; after the others it hides itself.
-- `input.focus()` / `input.blur()` — programmatic (e.g. autofocus in a search screen's `onOpen`); before mount `focus()` is a no-op.
+- A screen made for typing (a search, a one-field form) gives its field the `autofocus: true` style: the field takes the focus once, when the screen opens. `input.focus()` / `input.blur()` move the focus from code once the field is on screen — before that `focus()` does nothing.
 - The note grows with its text because it has no `height` — only `minHeight` and `maxHeight`; `py: 14` instead of a fixed height keeps the text in place.
 
 ## Validation
@@ -95,7 +95,7 @@ A good form "rewards early, punishes late": while the user is typing it stays qu
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032", danger: "#ff6b6b" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 const Field = (label: string, o: { placeholder: string; check: (v: string) => string | null }) => {
   const error = signal<string | null>(null)
@@ -142,7 +142,7 @@ const screen = UIScreen(
     .style({ bgColor: colors.accent, borderRadius: 16, p: 16, $pressed: { opacity: 0.8 } })
     .onClick(submit),
   UIText(() => saved.value).style({ color: "#34c759", fontSize: 15 }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", gap: 8 })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", gap: 8 })
 
 screen.open()
 ```
@@ -157,7 +157,7 @@ Putting it together: the habit list, the button opens a "New habit" screen on to
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", line: "#2a2a33", muted: "#8a8a93", accent: "#FF4032", danger: "#ff6b6b" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 const type = { body: { fontSize: 16, fontWeight: 600 } as Style<UIText>, small: { fontSize: 13, color: colors.muted } as Style<UIText> }
 
 type Habit = { id: number; title: string; time: string; color: string }
@@ -203,8 +203,7 @@ const NewHabitScreen = () => {
     UIButton(UIText("Save").style({ ...type.body, fontWeight: 700 }))
       .style({ bgColor: () => color.value, borderRadius: 16, p: 16, $pressed: { opacity: 0.8 } })
       .onClick(save),
-  ).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", pb: "max(safe-bottom, 20px)", gap: 6 })
-    .onBackPressed(() => Router.pop())
+  ).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", pb: "comfort-bottom", gap: 6 })
 }
 
 const HabitRow = (h: Habit) =>
@@ -220,7 +219,7 @@ const home = UIScreen(
   UIButton(UIText("+ New habit").style({ ...type.body, fontWeight: 700 }))
     .style({ bgColor: colors.accent, borderRadius: 16, p: 16, mt: 12, $pressed: { opacity: 0.8 } })
     .onClick(() => Router.push(NewHabitScreen())),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", pb: "max(safe-bottom, 20px)" })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", pb: "comfort-bottom" })
 
 Router.init(home)
 ```

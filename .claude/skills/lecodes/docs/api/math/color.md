@@ -36,7 +36,7 @@ const css = Color.toHexString(0xff8000)          // '#ff8000ff'
 [1, 0.2, 0.2, 0.8]                 // [r, g, b, a] floats, 0..1
 ```
 
-The string parser is the one every engine uses (AnyCanvas's CSS color parser), so a color means
+The string parser is the one every engine uses (one shared CSS color parser), so a color means
 the same bytes in the SDK, the UI, SVG and the canvas.
 
 ::: note Note

@@ -3,20 +3,20 @@
 
 A vector map with your markers, route lines and the user's dot — MapLibre on iOS and Android,
 maplibre-gl on the web. A map that fills the screen is a destination of its own:
-`Router.push(map)`, its buttons and cards in `map.widgets(...)`; embed a map among a screen's
-children only when it is a part of that screen, a preview in a card.
+`Router.push(map)`, its buttons and cards in `map.widgets(...)`; a map that is a part of a screen —
+a preview in a card, the map on a place's page — is a `UIMapNode`, a box of the screen's layout.
 
 - show places as markers on a map, with a card for the tapped one
 - open a full-screen map with a back button and panels over it
-- put a small map preview inside a screen
+- put a small map preview inside a screen, above or below other content
 - draw a route line between points
 - move the map to a place, or zoom to fit several places
 - show the user's position as a dot on the map
 - group nearby markers into clusters
 - use another map style, or your own tile server
-- add the map to the app and check the device has one (`MapView.isSupported`)
+- add the map to the app and check the device has one (`MapView.supported`)
 
-**Platforms:** iOS, Android, the web and the web player; not on desktop or in headless tests — check `MapView.isSupported`.
+**Platforms:** iOS, Android, the web and the web player; not on desktop or in headless tests — check `MapView.supported`. The map inside a screen (`UIMapNode`): iOS, Android and the web (Web Lite); not in the web player — check `UIMapNode.supported`.
 
 ## At a glance
 
@@ -31,8 +31,8 @@ const places = [
 ]
 
 const placeName = UIText("").style({ color: "white", fontSize: 18 })
-const card = UIBottomSheet(placeName)                    // the place card, hidden until a marker tap
-  .style({ display: "none", overlayColor: null, bgColor: "#1c1c1e", p: 24 })   // no scrim: the map stays live
+const card = UIBottomSheet(placeName)                    // the place card, closed until a marker tap
+  .style({ overlayColor: null, bgColor: "#1c1c1e", p: 24 })   // no scrim: the map stays live
 const back = UIWidget(UIButton(UIText("Back")).onClick(() => Router.pop()))
   .style({ top: "safe-top", left: 16 })
 
@@ -45,7 +45,7 @@ map.markers("places", { cluster: true })
   .onTap(m => { placeName.text = places.find(p => p.id === m.id)!.name; card.show() })
 
 Router.init(UIScreen(
-  MapView.isSupported
+  MapView.supported
     ? UIButton(UIText("Show the map")).onClick(() => Router.push(map))
     : UIText("No map on this device"),
 ))
@@ -66,39 +66,76 @@ map.onOpen(cb) / map.onClose(cb)   // on screen / covered or popped: start and s
 
 Pushed, the map is the router's top destination: `onOpen` / `onClose` fire as it is shown, covered
 by another push and popped, and its widgets are laid out over it — a tap outside a widget's box
-reaches the map. The widgets are the map's own: they show while the map is the destination, never
-while it is embedded in a screen. `map.open()` also shows it full screen, but outside the router:
+reaches the map. The widgets are the map's own: they show while the map is the destination. A
+`MapView` is never a part of a screen — that map is a `UIMapNode`. `map.open()` also shows it full screen, but outside the router:
 it replaces the current destination and suspends the router until `Router.restore()`.
 
 A place card made with `UIBottomSheet` comes with a dimming scrim that takes every tap on the map
 while the card is up (and turns the back swipe off); `overlayColor: null` keeps the map live under
 it, as in [At a glance](#at-a-glance).
 
-## Small map preview inside a screen
+## Map inside a screen: `UIMapNode`
 
 A map that is a part of a screen — the shop's location on its details page, a preview in a card —
-is embedded among the screen's children: a box in the screen's layout, sized by its style. It
-shows none of its own widgets there; for a full map with controls, push a `MapView` of its own.
+is a `UIMapNode`: a node of the screen's layout, a box among its children like a `UIImage`, with
+the map drawn in it. A map that fills the screen with controls over it stays a `MapView` pushed as
+a destination; the node has no `open`, `onBack` or `widgets`.
 
 ```ts
+// app.json: "plugins": { "map": "*" }
 const office: LngLat = [56.2415, 58.0105]
 
-const preview = MapView({ center: office, zoom: 15 })
-  .style({ height: 200 })                              // a box in the screen's layout, sized by its style
-preview.markers("office").set([{ id: "office", lngLat: office, title: "Our office" }])
+const map = UIMapNode({ center: office, zoom: 15 })      // the default "liberty" style
+  .style({ height: 220, borderRadius: 16 })               // a box of the layout: its styles size it
+map.markers("office").set([{ id: "office", lngLat: office, title: "Our office" }])
 
 UIScreen(
   UIText("Visit us").style({ fontSize: 22, fontWeight: 700 }),
-  MapView.isSupported ? preview : UIText("No map on this device"),
+  UIMapNode.supported ? map : UIText("No map on this device"),
   UIText("Lenina 1, Perm · open 10:00–19:00"),
 ).style({ p: 16, pt: "safe-top", gap: 12 }).open()
 ```
 
-## Add the map to the app: `app.json` and `isSupported`
+```ts
+UIMapNode.supported: boolean           // static — iOS, Android, Web Lite; false in the web player, desktop, headless
+UIMapNode(options?: MapOptions): UIMapNode   // MapView's options: style, center, zoom, minZoom, maxZoom, bearing, pitch, rotate, tilt
+
+map.center = [lng, lat]                // live: a write moves the camera at once, the zoom and the rest kept
+map.zoom = 16                          // the camera props written in one tick are one jump
+map.bearing = 90; map.pitch = 30       // degrees
+map.minZoom / map.maxZoom / map.rotate / map.tilt
+map.mapStyle = "dark"                  // another style: it reloads, onReady fires again, your layers come back
+```
+
+Everything else is `MapView`'s, the same calls with the same rules: `markers` / `line` / `setData`,
+`flyTo` / `jumpTo` / `fitPoints` / `setPadding` / `getCamera`, `setUserLocation`, `onReady` /
+`onTap` / `onMove` / `onError`, the calls waiting until the style has loaded. The options are read
+as the props of the first frame: the map loads its style once, with that first view. A prop's
+getter answers what was written last, not where the user moved the camera — that is `onMove` /
+`getCamera()`. The style is `mapStyle` after creation, because `style` is the element's
+`.style()`; writing the style already shown does nothing.
+
+The node is placed like any element: give it a `height`, or `flexGrow: 1` in a column, and
+`borderRadius` rounds the map (the node clips: `overflow: "hidden"` is its default). It knows
+nothing of the safe area or of what covers it: keep it inside the screen's padding, and when you
+lay a card or a button over a part of it (an absolutely positioned sibling), tell the map that part
+with `setPadding` so `flyTo` and `fitPoints` center in the rest.
+
+::: note Note
+on the web (Web Lite) the node is maplibre-gl in its box, loaded with the first map —
+the same live props (a style write reloads once, the camera props written in one tick are one
+jump). In the web player, on desktop and in headless tests the node is an empty box of its size
+and `UIMapNode.supported` is `false` (building one there warns once) — branch on it as above. A
+`MapView` is never a part of a screen: handed to one as a child it is reported and skipped — a
+map in a screen is a `UIMapNode`.
+:::
+
+## Add the map to the app: `app.json` and `supported`
 
 The map comes from the `map` plugin: list it in the project's `app.json` and guard the feature
-with `MapView.isSupported`, which is `false` on desktop, in headless tests and in a build whose
-`app.json` does not list the plugin.
+with `MapView.supported`, which is `false` on desktop, in headless tests and in a build whose
+`app.json` does not list the plugin. `UIMapNode.supported` is the node's: `true` on iOS, Android
+and the web (Web Lite), `false` in the web player too.
 
 ```json
 { "plugins": { "map": "*" } }
@@ -115,7 +152,7 @@ check the look on a device.
 
 ::: note Note
 headless tests (`lecodes render` / `lecodes test`) have no map. With
-`--native-view map=Map` the run draws a labeled placeholder in its place — `isSupported` is then
+`--native-view map=Map` the run draws a labeled placeholder in its place — `supported` is then
 `true`, and pushing the map and its widgets work — but every call to it rejects and `onReady`
 never fires: test the screens and widgets around the map there, the map itself on a device.
 :::
@@ -125,7 +162,7 @@ never fires: test the screens and widgets around the map there, the map itself o
 Create the map with its style and its first view — the place it is centered on and how close:
 
 ```ts
-MapView.isSupported: boolean          // static — did this host register a "map" view?
+MapView.supported: boolean          // static — did this host register a "map" view?
 
 MapView(options?: {
   style?: string | FetchResponse | object   // the map style (default "liberty") — see below
@@ -327,12 +364,13 @@ and asks for no permission: an app that shows the user's position lists both plu
 `"plugins": { "map": "*", "geolocation": "*" }`.
 
 ```ts
-map.setUserLocation(lngLat: [lng, lat] | null, options?: { accuracy?, heading? }): this   // null hides the dot
+map.setUserLocation(lngLat: [lng, lat] | null, options?: { accuracy?, heading?, pulse? }): this   // null hides the dot
 ```
 
 `accuracy` is in meters — the halo's radius on the ground, hidden while it is smaller than the
-dot; `heading` is degrees clockwise from north — the arrow, hidden when `null`. The dot stays above
-your layers. Start the watch when the map opens and stop it when it closes: a running watch keeps
+dot; `heading` is degrees clockwise from north — the arrow, hidden when `null`. On iOS and Android
+waves spread from the dot, one every 2.6 s (none when the system's animations are off);
+`pulse: false` turns them off. The dot stays above your layers. Start the watch when the map opens and stop it when it closes: a running watch keeps
 the location hardware on.
 
 ```ts
@@ -366,14 +404,17 @@ map.flyTo([58.0105, 56.2415])     // ✗ lat, lng: a point 224 km from the opera
 map.flyTo([56.2415, 58.0105])     // ✓ lng, lat: GeoJSON order
 ```
 
-A full-screen map is not a screen's child with panels positioned over it (a web habit): it is the
-destination, and the panels are its widgets.
+A `MapView` is never a screen's child (it is skipped, with an error) — a full-screen map with
+panels positioned over it is a web habit: it is the destination, and the panels are its widgets; a
+map that is a part of a screen is a `UIMapNode`.
 
 ```ts
-// ✗ a full-screen map among a screen's children, a panel positioned over it
-UIScreen(MapView().style({ flexGrow: 1 }), UIText("3 stores").style({ position: "absolute", bottom: 24 }))
+// ✗ a MapView among a screen's children (skipped), a panel positioned over it
+UIScreen(MapView(), UIText("3 stores").style({ position: "absolute", bottom: 24 }))
 // ✓ the map is the destination, the panel its widget
 Router.push(MapView().widgets(UIWidget(UIText("3 stores")).style({ bottom: 24 })))
+// ✓ a map as a part of the screen
+UIScreen(UIMapNode().style({ height: 240 }), UIText("3 stores"))
 ```
 
 ## See also

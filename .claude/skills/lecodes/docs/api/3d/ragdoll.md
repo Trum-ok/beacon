@@ -14,7 +14,7 @@ hair and tails are [`DynamicBone`](https://le.codes/docs/api/3d/dynamic-bones.md
 - know when a fallen body has come to rest and which way it lies
 - choose which bones get a body and how far the joints bend
 
-**Platforms:** iOS and Android (the full engine variant), desktop, the web player and the le.codes viewer app; not on the web (Web Lite) or in headless tests — check `Ragdoll.supported`, and `activate()` (`false` = the host refused the body).
+**Platforms:** desktop, the web (Web Lite), the web player, the le.codes viewer app, headless tests; iOS and Android in the full engine variant only (a shell's `-3d` variant has no physics) — check `Ragdoll.supported`, and `activate()` (`false` = the host refused this body).
 
 ## At a glance
 
@@ -22,7 +22,7 @@ hair and tails are [`DynamicBone`](https://le.codes/docs/api/3d/dynamic-bones.md
 Physics.configure({ gravity: [0, -9.81, 0] })
 const scene = new Scene()
 scene.add(Mesh.box({ material: Material.lit({ color: '#6b8f5a' }), size: [40, 1, 40], position: [0, -0.5, 0] })
-  .aspect(Shape, {}).aspect(Physics, { motion: 'static' }))
+  .aspect(Shape, {}).aspect(Physics, { motion: 'static' }))   // Shape {}: a box fitted to the mesh
 scene.open()
 
 let rag: Ragdoll | null = null
@@ -89,8 +89,8 @@ parents before children, and an unknown bone throws at attach.
 node.aspect(Ragdoll, {
   mass?: number             // kg, default 70 — split between the parts by their `mass` shares
   friction?: number         // every part, default 0.6
-  linearDamping?: number    // default 0 = Jolt's own 0.05
-  angularDamping?: number   // default 0 = Jolt's own 0.05; more settles a flailing body sooner
+  linearDamping?: number    // default 0 = the default 0.05
+  angularDamping?: number   // default 0 = the default 0.05; more settles a flailing body sooner
   collide?: 'static' | 'all'   // default 'static' (below)
   freeze?: boolean          // default true: a limp body at rest turns static where it lies
   freezeAfter?: number      // s limp before it freezes regardless; default 0 = no cap
@@ -133,7 +133,7 @@ rag.bodyOf(bone): number    // a part's rigid-body id (0 = none)
 rag.impulse(bone, v, at?): boolean   // N·s on one part, at a world point or through its centre
 ```
 
-`activate()` returns `false` when there is no ragdoll to activate (see [where a ragdoll runs](#where-a-ragdoll-runs-physicssupported)).
+`activate()` returns `false` when there is no ragdoll to activate (see [where a ragdoll runs](#where-a-ragdoll-runs-ragdollsupported)).
 While active, the engine writes the bodies' poses onto the bones every frame **after** the animator,
 so the listed bones hide whatever plays underneath; bones without a part (fingers, toes, the spine
 bones between two parts) follow the animation while the body is driven and hold their pose as it
@@ -199,9 +199,11 @@ const standUp = (hero: Model, rag: Ragdoll) => {
 ## Where a ragdoll runs: `Ragdoll.supported`
 
 Needs 3D physics with ragdoll parts — guard with `Ragdoll.supported` (false, never a throw, without
-physics). **Web Lite** and the **headless renderer** report it but refuse the parts: the aspect
-attaches (with a warning), `activate()` returns `false` and the body never drops. Test a ragdoll with
-`lecodes render --sim` or `--desktop` ([physics.md](https://le.codes/docs/api/3d/physics.md#hosts-without-physics-physicssupported)).
+physics: an iOS / Android shell on the `-3d` variant). Where it is true the host can still refuse one
+body's parts: the aspect attaches (with a warning), `activate()` returns `false` and the body never
+drops — so `activate()` is the check on the body itself. **Web Lite** and **headless tests** drop a
+ragdoll too; `lecodes render --sim` or `--desktop` test it on the native engine
+([physics.md](https://le.codes/docs/api/3d/physics.md#hosts-without-physics-physicssupported)).
 
 ## See also
 

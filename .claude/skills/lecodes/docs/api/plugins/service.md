@@ -15,7 +15,7 @@ plugin page; `Service` is the raw channel to a service the host registered — y
 - stop the native work when the screen closes
 - read a native value synchronously, without a promise
 
-**Platforms:** iOS and Android in a shell built from the project (`lecodes app`), desktop (a library in the project's `plugins/` folder); not in the le.codes viewer app, on the web or in the web player, which carry only the first-party plugins' services, nor in headless tests — check `Service.isSupported(name)`.
+**Platforms:** iOS and Android in a shell built from the project (`lecodes app`), desktop (a library in the project's `plugins/` folder); not in the le.codes viewer app, on the web or in the web player, which carry only the first-party plugins' services, nor in headless tests — check `Service.supported(name)`.
 
 ## At a glance
 
@@ -24,7 +24,7 @@ plugin page; `Service` is the raw channel to a service the host registered — y
 const levelText = UIText('—')
 UIScreen(levelText).open()
 
-if (Service.isSupported('app.battery')) {
+if (Service.supported('app.battery')) {
   const battery = Service('app.battery')
   battery.on('change', data => { levelText.text = data.level + '%' })
   battery.call('level').then(({ level, charging }) => {           // the first call opens the session
@@ -127,10 +127,10 @@ steps.call('start').catch(e => { count.text = 'Pedometer failed: ' + e.message }
 setTimeout(() => steps.off('step', onStep), 60000)   // stop listening after a minute
 ```
 
-## Check that the device has your native plugin: `Service.isSupported`
+## Check that the device has your native plugin: `Service.supported`
 
 Before offering a feature that needs your native plugin, check that this host has it:
-`Service.isSupported(name)` is synchronous and `true` when the host registered a service under
+`Service.supported(name)` is synchronous and `true` when the host registered a service under
 `name`. Use it to decide what the UI offers, and still catch around calls.
 
 ```ts
@@ -141,7 +141,7 @@ const readDial = UIButton(UIText('Read the dial')).onClick(() => {
 })
 
 // offer the button only where the host registered the service
-UIScreen(Service.isSupported('acme.dial') ? readDial : UIText('No dial on this device')).open()
+UIScreen(Service.supported('acme.dial') ? readDial : UIText('No dial on this device')).open()
 ```
 
 It is `false` in headless tests and for your own services in the le.codes viewer app, on the web

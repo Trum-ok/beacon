@@ -79,11 +79,14 @@ overflowing.
 
 The list tells the change from the keys: rows left out are removed, new rows are inserted where
 they stand in the new order — rows added at the end are appended (a chat resting at its bottom
-scrolls to them), rows added above what the reader is looking at move nothing (history) — and a
-write that does both at once (a new message and a page of history in one tick) is still two
-anchored inserts. Only a reorder of the rows kept (a new page of search results, a sort) rewrites
-the keys, with the measured heights kept. A mounted row whose item is another object re-renders;
-off-window rows pick up their new item when they re-enter.
+scrolls to them), rows added above a row the reader still sees move nothing (history), new rows
+in the place of removed ones are shown where those were (another section that keeps only a footer
+row opens at its top) — and a write that does both at once (a new message and a page of history in
+one tick) is still two anchored inserts. A write that keeps no row starts the list over. Only a
+reorder of the rows kept (a new page of search results, a sort) rewrites the keys, with the
+measured heights kept. A mounted row whose item is another object re-renders in its place — the
+way to show a row's fresh data from a server; off-window rows pick up their new item when they
+re-enter.
 
 ```ts
 messages.value = [ ...messages.value, sent ]         // appended: the chat follows

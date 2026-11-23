@@ -91,6 +91,25 @@ the animation exact while the mesh still switches. `scene.setLodBias()` scales t
 engine-wide. No-op on hosts without the LOD pass. Recipe:
 [Many characters on screen](https://le.codes/docs/api/cookbook/many-characters-lod.md).
 
+## Stop drawing a model that is too small on screen — `model.lodCulling`
+
+```ts
+model.lodCulling: number | undefined   // default undefined = the scene's setLodCulling
+```
+
+A size, not a switch: the share of the viewport height under which the model is not drawn at all.
+While its bounding sphere looks smaller than that, the model is out of the scene — no draw call, no
+per-frame cost — and it comes back once it looks a quarter larger, so it does not flicker at the edge.
+`0.01` = under 1 % of the screen's height; `0` = always drawn; `undefined` = whatever
+`scene.setLodCulling()` says. The threshold is scaled by `scene.setLodBias()`, like the level
+thresholds. A model with no `_LOD<n>` meshes is culled the same way.
+
+Use it for what nothing else hides: the furniture behind a far building's windows, kerb stones and
+bushes down a long street. A level of detail still draws its coarsest mesh however small it gets;
+this stops drawing. The model pops out and in — there is no fade — so pick a size where it is too
+small to miss. In a scene file: `lodCulling: 0.01` on a `model` node. No-op on hosts without the LOD
+pass.
+
 ## Spawn many copies of a model — `clone()`
 
 ```ts

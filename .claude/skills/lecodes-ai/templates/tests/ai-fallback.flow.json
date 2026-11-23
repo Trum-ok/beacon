@@ -1,0 +1,12 @@
+{
+  "name": "ai-fallback",
+  "clients": { "hero": {} },
+  "steps": [
+    { "client": "hero", "expect": { "screen": "trail", "text": "tense · fog" } },
+    { "client": "hero", "expect": { "log": "[ai] plan source=fallback reason=unavailable", "notText": "тропа думает…" } },
+    { "client": "hero", "tap": "camp", "expect": { "log": "[ai] camp source=fallback reason=unavailable", "text": "Костёр трещит." } },
+    { "client": "hero", "offline": true },
+    { "client": "hero", "tap": "next", "expect": { "text": "Тур из камней" } },
+    { "client": "hero", "tap": "camp", "expect": { "log": "[ai] camp client-fallback: 0", "text": "Ноги гудят." } }
+  ]
+}

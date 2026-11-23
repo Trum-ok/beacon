@@ -12,8 +12,8 @@ clips in a file, use a [sprite sheet](https://le.codes/docs/api/2d/sprite-sheets
 - resize a sprite or draw it at the image's pixel size
 - tint a sprite, fade it, or flip it to face left
 
-**Platforms:** iOS, Android, desktop and the web player; not on the web (Web Lite); headless tests
-run it but draw nothing.
+**Platforms:** iOS, Android, desktop, the web (Web Lite) and the web player; headless tests run it
+but draw nothing.
 
 ## At a glance
 
@@ -22,7 +22,7 @@ async function main() {
   const scene = new Scene2D()
   const tex = await Texture2D.load(asset('./hero.png'))
 
-  const hero = new Sprite({ texture: tex, anchor: [0.5, 1], layer: 1 })
+  const hero = new Sprite({ texture: tex, anchor: [0.5, 1] })
     .aspect(SpriteAnimation, { size: [32, 48], fps: 10, clips: { idle: [0], walk: [1, 2, 3, 4] } })
   hero.position = [120, 64]
   hero.anim.play('walk')
@@ -36,20 +36,23 @@ main()
 
 ```ts
 new Sprite(options?: {
-  texture?: Texture2D | Canvas   // a Canvas bakes to a texture on assign
+  texture?: Texture2D | Canvas   // a Canvas bakes to a texture on assign; omit = a solid rect (below)
   anchor?: Vec2Like              // pivot: [0,0] top-left … [1,1] bottom-right; default [0.5, 0.5]
   size?: Vec2Like                // world size; default = the texture's pixel dimensions
   frame?: [u0, v0, u1, v1]       // normalized UV sub-rect
   color?: ColorInput             // tint, multiplied with the texture
   opacity?: number               // 0..1
-  layer?: number                 // draw layer (see Scene2D layers)
+  renderPriority?: number        // coarse draw order 0..7, default 4 (see Scene2D draw order)
+  material?: Material2D          // blend + sampling; default alpha blend, the scene's filter
   position?: Vec2Like
 })
 ```
 
+`z` is a property, not an option: `sprite.z = 1` (see [draw order](https://le.codes/docs/api/2d/scene2d.md#draw-order)).
+
 ::: note Note
 anchor space is Y-down even though the world is Y-up: `[0.5, 1]` is the sprite's
-bottom-center ("feet"). Use it for anything on a Y-sorted layer so depth sorts by feet.
+bottom-center ("feet"). Use it for anything in a Y-sorted scene so depth sorts by feet.
 :::
 
 ## Texture and size: `texture`, `size`
@@ -64,7 +67,8 @@ sprite.size = [w, h]             // world units; an explicit size survives a tex
 - A `Canvas`-backed sprite defaults to the canvas's **logical** size, so `pixelRatio` on the
   canvas affects crispness only, never on-screen size. See [Canvas](https://le.codes/docs/api/core/canvas.md).
 - Assigning a texture resets the frame to the whole texture.
-- A sprite without a texture draws nothing.
+- Without a texture, a sprite given a `size` or a `color` is a solid rect of that color (a
+  placeholder, a health bar); with neither it draws nothing until a texture is assigned.
 
 ## Frames (atlases / spritesheets)
 
@@ -123,4 +127,4 @@ sprite.setFramePx(frame * 32, 0, 32, 48)   // from a per-frame update
 - [SpriteAnimation](https://le.codes/docs/api/2d/sprite-animation.md) — clips, fps, play/loop events
 - [Sprite sheets](https://le.codes/docs/api/2d/sprite-sheets.md) — named regions and clips in a `.sprite.ts` file
 - [Texture2D](https://le.codes/docs/api/2d/texture2d.md) — loading images
-- [Scene2D](https://le.codes/docs/api/2d/scene2d.md) — layers, Y-sort, adding nodes
+- [Scene2D](https://le.codes/docs/api/2d/scene2d.md) — draw order, Y-sort, adding nodes

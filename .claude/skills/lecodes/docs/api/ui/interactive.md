@@ -164,8 +164,8 @@ A text field the user types into: `value` is its text and `onChange` fires on ev
 makes. `UIInput` is one line, `UITextArea` grows to several.
 
 ```ts
-UIInput(): UIInput          // one-line field
-UITextArea(): UITextArea    // multi-line
+UIInput(style?): UIInput          // one-line field; style: what .style() takes — UIInput({ placeholder: "Name" })
+UITextArea(style?): UITextArea    // multi-line; style as UIInput's
 input.value                          // get / set the text (a content property, not a style)
 input.onChange(cb: (value: string) => void): this   // every user edit; a `value` write does not fire it
 input.onFocus(cb: () => void): this

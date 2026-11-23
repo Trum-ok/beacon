@@ -175,10 +175,11 @@ export const db = defineDb({ Author, Post, Comment })      // db.author, db.post
 | `t.struct({ … })` | an object of those fields | a nested object of the row, no id of its own |
 | `t.file()` | `{ url, name, type, size, … }` | a file the app uploaded — [Stored files](https://le.codes/docs/api/runtime/stored-files.md) |
 | `t.image({ max? })` | `{ url, name, type, size, width, height }` | a picture: stored as WebP, at most `max` px on its longer side (2048) — [Stored files](https://le.codes/docs/api/runtime/stored-files.md#pictures) |
+| `t.one("M")` · `t.many("M")` · `t.list("M")` | the `M` row · an array of `M` rows, as `select` reads them | a relation to another model — [Relations](#relations) |
 
 ```ts
 field.optional()            // may be null; left out of an insert, it is null
-field.default(value)        // left out of an insert, it is `value`; on a date: .default("now")
+field.default(value)        // left out of an insert, it is `value`; on a date: .default("now") or milliseconds since 1970; on a json: any JSON value
 field.unique()              // no two rows with the same value
 field.unique("pair")        // the fields of the model sharing the name: no two rows with the same values together
 field.index()               // makes filtering and sorting by the field fast on a big table
@@ -201,7 +202,9 @@ t.many("Post", "author")     // the same, naming the field of Post when it has t
 t.list("Post")               // an ordered list of Posts kept on this row; the same row may repeat
 ```
 
-- A relation names its model as a string. An unknown name is a type error on that field.
+- A relation names its model as a string. An unknown name is a type error on that field. Of the
+  platform's own models a relation may name only `"Session"`, a device — the model
+  [sign-in](https://le.codes/docs/api/runtime/sign-in.md#guests) adds.
 - `t.many` stores nothing. It is the other end of a `t.one`, there to read by: an author's posts.
   To add a post to an author, insert a post with that `author`.
 - `t.list` is a list you arrange by hand — a playlist, a ranking. It is written from this side:
@@ -290,6 +293,22 @@ export async function feed(afterId?: number) {
   return afterId === undefined ? page : page.after(afterId)
 }
 ```
+
+### Following a result: `watch`
+
+What a screen shows of the data is a [`computed`](https://le.codes/docs/api/runtime/server-functions.md#computed): the runtime follows what
+it reads. Server code that has to act on a result as it changes can follow a read itself:
+
+```ts
+const w = db.player.where({ room: code }).count().watch((n) => { … })   // now, then at every change
+w.close()
+```
+
+- The callback gets the result at once, then again each time a commit changed it (compared as JSON).
+  `{ error }` as a second argument hears a read that failed.
+- Reads only: a query, `first()`, `count()`, `aggregate()`.
+- It outlives the call that made it, as a timer does: close it when it is done. A new backend process
+  (a deploy, a restart) starts without it.
 
 ### Reading related rows: `select`
 

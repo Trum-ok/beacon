@@ -5,7 +5,7 @@ A tile-grid node: one atlas texture sliced into cells and laid out on a uniform 
 node with view culling — the way to build a 2D level from tiles. It holds atlas indices as given;
 for grass edges, roads and fences picked by rules, paint material ids with
 [`Autotile2D`](https://le.codes/docs/api/2d/tilesets.md); for a level in a `.scene2d.ts` file, use its
-[`tilemap` block](https://le.codes/docs/api/2d/scene-files.md). Extends [`Node2D`](https://le.codes/docs/api/2d/node2d.md) (transform, hierarchy, layer).
+[`tilemap` block](https://le.codes/docs/api/2d/scene-files.md). Extends [`Node2D`](https://le.codes/docs/api/2d/node2d.md) (transform, hierarchy, draw order).
 
 - build a 2D level from a tilemap and a tile atlas
 - lay out a level as rows of tile numbers in code
@@ -14,8 +14,8 @@ for grass edges, roads and fences picked by rules, paint material ids with
 - turn or mirror a tile without editing the atlas
 - add collision or animated tiles to a tile level
 
-**Platforms:** iOS, Android, desktop, the web player and the le.codes viewer app; not on the web
-(Web Lite); headless tests build it but never draw it.
+**Platforms:** iOS, Android, desktop, the web (Web Lite), the web player and the le.codes viewer
+app; headless tests build it but never draw it.
 
 ## At a glance
 
@@ -67,6 +67,9 @@ The grid is uploaded once; the texture comes from [`Texture2D.load`](https://le.
 - The node's `position` is the map's **bottom-left** corner.
 - An index may carry a rotation / mirror (`rot90(12)`, `flipX(12)`, `packTile(12, turns, flip)`)
   — the renderer turns that tile; see [rotated tiles](https://le.codes/docs/api/2d/tilesets.md#rotate-or-mirror-a-tile-rot90-flipx-packtile).
+- The whole map is one node in the [draw order](https://le.codes/docs/api/2d/scene2d.md#draw-order): in a Y-sorted scene it
+  sorts by its node's Y like a sprite, so put a ground map under the characters with `map.z = -1`
+  (or a lower `renderPriority`).
 
 ## Change or clear one tile at runtime: `setTile`
 
@@ -108,9 +111,9 @@ The tilemap is a **static uniform grid**. Not provided (as of the current source
 
 ## See also
 
-- [Node2D](https://le.codes/docs/api/2d/node2d.md) — transform, layer (inherited)
+- [Node2D](https://le.codes/docs/api/2d/node2d.md) — transform, draw order (inherited)
 - [Texture2D](https://le.codes/docs/api/2d/texture2d.md) — loading the atlas
 - [Tilesets](https://le.codes/docs/api/2d/tilesets.md) — autotile materials, oriented tile values
 - [Scene files](https://le.codes/docs/api/2d/scene-files.md) — the `tilemap` block of a `.scene2d.ts`
 - [2D physics](https://le.codes/docs/api/2d/physics2d.md) — static collision geometry for levels
-- [Scene2D](https://le.codes/docs/api/2d/scene2d.md) — layers, Y-sort
+- [Scene2D](https://le.codes/docs/api/2d/scene2d.md) — draw order, Y-sort

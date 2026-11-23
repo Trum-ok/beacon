@@ -16,6 +16,7 @@ INSIDE the app — a sheet, an OAuth sign-in, a checkout — is `Browser.open`
 - catch the back button when no screen handles it
 - restart the app from scratch, or leave it
 - move a chat composer above the on-screen keyboard
+- keep the launch screen (the splash) up until the first screen has its data
 - show the app's version on an about screen
 - copy text to the clipboard and paste it
 - open a link in the system browser, call a number, write an email
@@ -143,6 +144,15 @@ restamps it whenever the key changes or goes: the iOS app declares the scheme in
 link then opens the app — at a cold start as `app.launchUrl`, while it runs as the `"url"` event
 (the code above). The scheme is lowercase letters, digits, `+`, `-` or `.`, starting with a
 letter, and never `http` / `https`: the CLI refuses those.
+
+An app that answers to several schemes lists them — its own, and the ones a sign-in provider
+dictates for its return (VK ID sends the person back to `vk<app id>://…`):
+
+```json
+{
+  "urlScheme": ["myshop", "vk12345678"]
+}
+```
 
 The scheme belongs to an app built with `lecodes app`: the le.codes viewer app opens only its own
 le.codes links, the web has no scheme (a link is the page's address; its route arrives as
@@ -274,6 +284,49 @@ fires. Headless tests simulate a keyboard of 32% of the screen height while an i
 and, like the web player, lay the screen out above it even under `keyboardShrink: false`.
 :::
 
+## Keep the launch screen until the first screen is ready: `app.splash` {#splash}
+
+The launch screen of an installed app (the splash: app.json `"splash"`) goes as soon as the app's
+code has started. An app whose first screen needs data from a server keeps it up until the data is
+there, so the person sees the launch screen and then a finished screen — not an empty one filling in.
+
+```ts
+app.splash.hold(): boolean   // keep the launch screen up; false where there is nothing to hold
+app.splash.hide(): void      // take it down; nothing happens when it is not held
+```
+
+```ts
+const HomeScreen = (rows: string[]) => UIScreen(...rows.map((row) => UIText(row))).style({ p: 16, pt: "safe-top" })
+const loadHome = async (): Promise<string[]> => (await fetch("https://example.com/api/home")).json()
+
+app.splash.hold()                           // at the top level, before the first await
+const rows = await loadHome().catch(() => [])
+Router.init(HomeScreen(rows))
+app.splash.hide()
+```
+
+Call `hold()` at the top level of the app, before the first `await`: the launch screen is taken
+down the moment that code returns, and a later call holds nothing (it returns `false`). To wait
+for the first screen's pictures too, load them with
+[`preloadImage`](https://le.codes/docs/api/ui/content.md#load-a-picture-before-it-is-shown-preloadimage) before `hide()`.
+
+::: note Note
+the app takes the launch screen down by itself **5 seconds** after its code started,
+whatever the app does — a request that never answers cannot leave the person on it. Call
+`hide()` on a failure as well as on success, and show the failure in the screen.
+:::
+
+::: note Note
+only an installed app built with `lecodes app` has a launch screen to hold. In the
+le.codes viewer app, on desktop, on the web, in the web player and in headless tests `hold()`
+returns `false` and `hide()` does nothing — the same code runs everywhere. An app installed
+before this method existed returns `false` too.
+:::
+
+The launch screen itself — its color, its image, an animation of the image — is the `"splash"`
+key of app.json; the README of the project's `ios/` and `android/` folders describes it. With an
+animation the launch screen stays for one whole pass of it at least, held or not.
+
 ## The app's version: `app.host`, `app.bundle`
 
 Show the app's version on an about screen, or check what the installed build supports before
@@ -301,12 +354,12 @@ An over-the-air update parts two things: the **host** is the store build (its bi
 its plugins), the **bundle** is the JavaScript running in it, which a newer publish may have replaced.
 The SDK's major is the bundle ↔ runtime contract: a host runs only bundles of its own major; minor
 and patch never gate anything. Code that needs native support added in a later store build checks
-for it — a plugin with its `isSupported` (the SDK's wrapper is always in the bundle, so
+for it — a plugin with its `supported` (the SDK's wrapper is always in the bundle, so
 `typeof Push` says nothing), anything else with `app.host.build`:
 
 ```ts
 // the push plugin came with a later store build: an older install has no native half for it
-if (!Push.isSupported) toast('Update the app from the store to get notifications')
+if (!Push.supported) toast('Update the app from the store to get notifications')
 ```
 
 `version` and `build` are `undefined` where the host is not an installed app (desktop, the web, the

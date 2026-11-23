@@ -1,0 +1,8 @@
+{
+  "name": "ai-server",
+  "steps": [
+    { "call": "story.server.ts#planLeg", "as": "dev1", "args": [7, ""], "expect": { "result": { "source": "fallback", "reason": "unavailable" } } },
+    { "call": "story.server.ts#campThought", "as": "dev1", "args": [1, "calm"], "expect": { "result": { "source": "fallback", "reason": "unavailable" } } },
+    { "call": "story.server.ts#journalEntry", "as": "dev1", "args": [0, "шёл весь день"], "expect": { "result": { "source": "fallback", "data": { "title": "День на тропе" } } } }
+  ]
+}

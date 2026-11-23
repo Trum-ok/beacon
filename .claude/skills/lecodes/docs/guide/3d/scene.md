@@ -68,14 +68,16 @@ looks.forEach((material, i) => {
   scene.add(Mesh.sphere({ material, radius: 0.4, position: [x, 0.4, z], castShadows: true }))
 })
 
-// A material is a live object: change its properties, don't build a new one each frame
-const crate = Mesh.box({ material: Material.lit({ color: "#b5854b" }), position: [0, 0.5, -2.4], castShadows: true })
-scene.add(crate)
-let t = 0
-setLoop(dt => {
-  t += dt
-  crate.material.color = t % 2 < 1 ? "#b5854b" : "#5e9eff"
-})
+// A material is a live object: change its properties, don't build a new one each frame.
+// What one node does every frame is an aspect: update(dt) runs once a frame, dt in seconds
+class Blink extends Aspect<"blink", Mesh> {
+  t = 0
+  update(dt: number) {
+    this.t += dt
+    this.node.material.color = this.t % 2 < 1 ? "#b5854b" : "#5e9eff"
+  }
+}
+scene.add(Mesh.box({ material: Material.lit({ color: "#b5854b" }), position: [0, 0.5, -2.4], castShadows: true }).aspect(Blink))
 
 scene.camera.position = [0, 3.2, 4.5]
 scene.camera.lookAt([0, 0.3, -0.6])
@@ -87,7 +89,7 @@ Matte, glossy, metal and flat unlit — the same red, four different feelings. N
 - A material is an object and a mesh points at it. Hand one material to a dozen meshes and a single `material.color = …` repaints them all. By the same token, never do `mesh.material = Material.lit(...)` in a loop: mutate the one you already have.
 - A texture is `Material.lit({ map: await Texture.load(asset("./crate.jpg")) })`; a `color` next to a `map` tints it. Loading assets is the next step's topic.
 - 3D colors are hex strings (`"#ff4032"`, `"#ff403280"` with alpha) or ints like `0xff4032`. `rgba(...)` and CSS names are **not parsed** and silently come out black.
-- `setLoop(dt => …)` is the frame loop, `dt` in **seconds**. Scale anything that moves by it. It's the same loop as in the UI track — here it's the main tool.
+- **Per-frame behavior is an aspect** — a small class with `update(dt)`, attached to the node it changes (`.aspect(Blink)`); `this.node` is that node. `dt` is in **seconds**: scale anything that moves by it. An aspect runs with the scene — paused with `Time.paused`, gone with its node — which is why scene logic lives here and not in a bare `setLoop`. Full contract: [Aspects](https://le.codes/docs/api/core/aspects.md).
 
 Full contract: [Material](https://le.codes/docs/api/3d/material.md), [Texture](https://le.codes/docs/api/3d/texture.md), [Light](https://le.codes/docs/api/3d/light.md).
 
@@ -127,9 +129,13 @@ scene.add(...trees)
 
 // Transforms are copies: node.eulerAngles.y += 10 does nothing.
 // Read, compute, assign back — or use the scalar x/y/z setters.
-setLoop(dt => {
-  for (const tree of trees) tree.eulerAngles = tree.eulerAngles.add([0, 40 * dt, 0])
-})
+class Spin extends Aspect<"spin"> {
+  speed = 40                                       // degrees per second
+  update(dt: number) {
+    this.node.eulerAngles = this.node.eulerAngles.add([0, this.speed * dt, 0])
+  }
+}
+for (const tree of trees) tree.aspect(Spin)
 
 scene.camera.position = [0, 3.5, 7]
 scene.camera.lookAt([0, 0.8, 0])
@@ -137,7 +143,7 @@ scene.open()
 ```
 
 - **Two different "add"s.** `node.add(child)` builds the hierarchy — the child inherits the parent's transform. `scene.add(node)` registers a node in the world so it draws. Add the assembly's root to the scene; children under it draw on their own.
-- **A transform is a value, not a reference.** `tree.position`, `tree.eulerAngles`, `tree.scale` return **copies**: `tree.position.x = 3` silently does nothing. Use `tree.x = 3` (the scalar accessors) or read → compute → assign, like the loop above. This holds for every node, camera included.
+- **A transform is a value, not a reference.** `tree.position`, `tree.eulerAngles`, `tree.scale` return **copies**: `tree.position.x = 3` silently does nothing. Use `tree.x = 3` (the scalar accessors) or read → compute → assign, like `Spin` above. A field with a default (`speed = 40`) is a setting: `tree.aspect(Spin, { speed: -20 })` turns that tree the other way. This holds for every node, camera included.
 - `Geometry.cylinder({ radiusTop: 0 })` is a cone; `smooth: false` gives the faceted low-poly look. `.scale()` and `.translate()` **mutate the buffers** — do it before `Mesh.from(geo)`, after that the geometry is on the GPU.
 - One `Material` for every trunk and one for every crown is exactly right: materials are shared, meshes aren't.
 
@@ -176,26 +182,28 @@ scene.add(
   Crate(0.6, 0.4), Crate(0.6, 0.4, 0.55, 0.8), Crate(-0.6, 1.1, 0.6),
 )
 
-// The camera is a Node too: put it on an orbit around the middle of the yard
-let angle = 0.6
-setLoop(dt => {
-  angle += 0.15 * dt
-  scene.camera.position = [Math.sin(angle) * 7, 3.5, Math.cos(angle) * 7]
-  scene.camera.lookAt([0, 0.6, 0])
-})
+// The camera is a Node too: an aspect puts it on an orbit around the middle of the yard
+class Orbit extends Aspect<"orbit"> {
+  angle = 0.6
+  update(dt: number) {
+    this.angle += 0.15 * dt
+    this.node.position = [Math.sin(this.angle) * 7, 3.5, Math.cos(this.angle) * 7]
+    this.node.lookAt([0, 0.6, 0])
+  }
+}
+scene.camera.aspect(Orbit)
 
 // A caption over the scene is a UIWidget — a UIScreen would cover the scene
 const hud = UIWidget(
   UIText("The yard").style({ fontSize: 22, fontWeight: 800, color: "#ffffff" }),
   UIText("Step 1: meshes, materials, light").style({ fontSize: 13, color: "#c7ccd6" }),
-).style({ top: "max(safe-top, 16px)", left: 16, gap: 2 })
-hud.attachTo(scene)
+).style({ top: "comfort-top", left: 16, gap: 2 })
+scene.widgets(hud)
 
 scene.open()
-hud.show()
 ```
 
-`hud.attachTo(scene)` binds the widget to the scene's layer: it appears and disappears with it; call `show()` after `open()`. A widget is positioned absolutely (`top`/`left`/`right`/`bottom`) and the safe-area keywords work. Inside it goes any UI from the UI track, buttons included — which is exactly what the next step is about.
+`scene.widgets(hud)` gives the widget to the scene: it floats over it, appears and disappears with it, and needs no `show()` of its own. A widget is positioned absolutely (`top`/`left`/`right`/`bottom`) and the safe-area keywords work. Inside it goes any UI from the UI track, buttons included — which is exactly what the next step is about.
 
 The `Tree()` and `Crate()` factory functions are the same move as `HabitRow()` in the UI track: a scene is assembled from small named pieces, not from a wall of `Mesh.box(...)` calls.
 
@@ -206,7 +214,7 @@ The `Tree()` and `Crate()` factory functions are the same move as `HabitRow()` i
 - `Mesh.box/sphere/cylinder/plane` are unit primitives; a floor is a `plane` with `normal: [0, 1, 0]`.
 - `Material.lit` (roughness/metallic) and `Material.unlit`; a material is a shared object — mutate it.
 - `Node` builds hierarchy with `add`, transforms come back as copies, `Geometry` is edited before `Mesh.from`.
-- `setLoop(dt)` is the frame loop, in seconds.
+- Per-frame behavior is an aspect on the node it moves: `class X extends Aspect<"x"> { update(dt) { … } }`, then `node.aspect(X)`; `dt` is in seconds, the camera takes aspects too.
 
 Reference: [Scene](https://le.codes/docs/api/3d/scene.md) · [Mesh](https://le.codes/docs/api/3d/mesh.md) · [Geometry](https://le.codes/docs/api/3d/geometry.md) · [Material](https://le.codes/docs/api/3d/material.md) · [Light](https://le.codes/docs/api/3d/light.md) · [Node](https://le.codes/docs/api/3d/node.md) · [Conventions](https://le.codes/docs/api/conventions.md).
 

@@ -8,6 +8,7 @@ one to a mesh with `mesh.material` ([Mesh](https://le.codes/docs/api/3d/mesh.md)
 - change the color of a 3D object
 - put an image on a 3D object
 - make a surface shiny, matte or metallic
+- make a surface glow — a lamp panel, a screen — and choose whether it lights a baked level
 - make an object see-through, like glass
 - draw a gizmo on top of everything, or show both faces of a plane
 - outline the selected object
@@ -17,7 +18,8 @@ one to a mesh with `mesh.material` ([Mesh](https://le.codes/docs/api/3d/mesh.md)
 **Platforms:** iOS, Android, desktop, the web player, the le.codes viewer app; the web (Web Lite)
 draws `decal`, `lightmap` and `foliage` as `unlit`, has no stencil, and runs a custom `.mat` only
 under `lecodes web dev` (a `lecodes web build` page draws it unlit white); headless tests record
-materials and draw nothing.
+materials and draw nothing. A `lit` glow (`emissive`) draws everywhere, by the same rule; only the
+bake that lights a level with it is desktop-only (the web renders a level unbaked).
 
 ## At a glance
 
@@ -45,7 +47,9 @@ the project. An app's own shader is a `.mat` file loaded with `Material.load`
 
 ```ts
 Material.lit(options?: { color?: ColorInput, map?: Texture | Canvas | null,
-                         roughness?: number, metallic?: number, …state }): Material   // PBR lit
+                         roughness?: number, metallic?: number,
+                         emissive?: ColorInput, emissiveNits?: number, emissiveBake?: boolean,
+                         …state }): Material   // PBR lit
 Material.unlit(options?: { color?: ColorInput, map?: Texture | Canvas | null,
                            transparent?: boolean, …state }): Material   // flat, ignores lights
 Material.video(map?: Texture): Material              // samples a VideoPlayer texture
@@ -62,7 +66,7 @@ Material.load(url: string): Promise<Material>        // an app's own compiled .m
 accepted by `lit` and `unlit`.
 
 - `lit` needs light to be visible — IBL and/or a [`Light.sun()`](https://le.codes/docs/api/3d/light.md); `roughness` /
-  `metallic` are [below](#roughness-metallic).
+  `metallic` are [below](#roughness-metallic), its glow (`emissive`) [further down](#emissive).
 - `unlit` is **opaque** by default; `transparent: true` alpha-blends it
   ([below](#transparent)).
 - `video` takes the texture from [`VideoPlayer.texture`](https://le.codes/docs/api/runtime/media.md).
@@ -83,7 +87,7 @@ accepted by `lit` and `unlit`.
 Every factory above except `load` asks the runtime for its shader **by name** (`lit`, `unlit`,
 `unlit-transparent`, `shadow`, `video`, `particles`, `particles-quad`, `decal`, `decal-relief`,
 `terrain`, `terrain-lightmap`, `lightmap`, `lightmap-masked`, `foliage`, `foliage-masked`, and the
-`-lite` lightmap pair). The host carries them — there is no `.filamat` to copy into a project and
+`-lite` lightmap pair). The host carries them — there is no compiled material file to copy into a project and
 no file to load. The compile names every built-in the bundle uses in its header, so a host that
 fetches its shaders on demand (the web host) has them before the app starts.
 
@@ -111,6 +115,47 @@ scene.add(chrome)
 scene.add(rubber)
 rubber.material.set('roughness', 0.4)   // later: a plain uniform write
 ```
+
+## Glow: `emissive`, `emissiveNits`, `emissiveBake` {#emissive}
+
+A `lit` surface can give light of its own — a ceiling panel, a screen, a sign. `emissive` is the
+glow's colour, added on top of the lit colour; `emissiveNits` says how bright it really is;
+`emissiveBake` says whether a [lightmap bake](https://le.codes/docs/api/3d/lightmap.md#emission) lights the
+level with it.
+
+```ts
+const scene = new Scene()
+scene.add(Light.sun())
+scene.open()
+
+// a 1.2 x 0.6 m ceiling panel facing down: 1600 nits of warm white — a lamp of the bake
+const panel = Mesh.plane({ normal: [0, -1, 0], scale: [1.2, 1, 0.6], position: [0, 3, 0],
+  material: Material.lit({ color: '#222', emissive: '#ffe9c8', emissiveNits: 1600 }) })
+// a screen that only glows: drawn, but no light in a bake
+const screen = Mesh.plane({ position: [2, 1.5, -3],
+  material: Material.lit({ color: '#000', emissive: '#33aaff', emissiveNits: 300, emissiveBake: false }) })
+scene.add(panel, screen)
+```
+
+- **`emissive`** — any colour, sRGB like `color`. An `[r, g, b]` array may go past 1 (HDR): the hue in
+  sRGB, the excess a linear multiplier — `[4, 3.6, 3]` is `[1, 0.9, 0.75]` four times as bright.
+  Unset = no glow (a plain `lit` material never sets the glow's uniforms).
+- **`emissiveNits`** — the glow's luminance in cd/m² for emission 1.0 (`#ffffff` at 1600 is a
+  bright ceiling panel, a phone screen is ~500). Set, the glow is **scene-referred**: drawn through
+  the camera's exposure, as bright as the light it gives — so a 1600-nit panel is dim in a sunlit
+  yard (EV100 15) and bright in a room lit for EV100 7, the way a real one is. Unset (or 0), the glow
+  is **screen-referred**: the colour lands on screen as it is, whatever the exposure — and a bake
+  counts it at the level's `emissiveNits` (default: what the camera makes of 1.0).
+- **`emissiveBake`** — default `true`: a static Mesh with a glow is a lamp of the bake (its lit
+  region becomes a rectangle lamp, like a `bakeArea` light). `false` = decoration: drawn, lighting
+  nothing — Unity's "Global Illumination: None". The level's `bake('…', { emissiveBake: false })`
+  turns every surface's off.
+
+A static Mesh keeps its glow when the bake applies: its `lit` material becomes a lightmap material
+that carries `emissive` and its own `emissiveNits` (a glow without nits takes the level's, like a
+GLB's emission), so it looks the same before and after. Later changes are uniform writes:
+`material.set('emissive', '#ffd0a0')` (a colour string is converted like `color`; a `number[]` is
+taken as LINEAR rgb) and `.set('emissiveNits', 800)`.
 
 ## See-through: glass and fading markers — `transparent: true` {#transparent}
 
@@ -189,7 +234,7 @@ m.depthTest = false          // write-only; default true
 m.depthWrite = true          // write-only; default = the shader's (on for opaque, off when blended)
 ```
 
-Per-instance overrides of the depth state the shader package carries (Filament's
+Per-instance overrides of the depth state the shader package carries (the material’s
 `MaterialInstance::setDepthCulling` / `setDepthWrite`). Both are optional on the host side: a host
 built before them warns once and draws the material as the shader has it. The lite engine maps
 them to the program's depth flags.
@@ -206,7 +251,7 @@ scene.open()
 
 const flag = Mesh.plane({ material: Material.lit({ color: '#c9a227', doubleSided: true }) })   // both faces
 scene.add(flag)
-flag.material.doubleSided = false   // write-only (Filament setCullingMode): back to front faces only
+flag.material.doubleSided = false   // write-only (face culling): back to front faces only
 ```
 
 ## Outline a selected object: `stencil`
@@ -270,7 +315,7 @@ const main = async () => {
 main()
 ```
 
-A `.mat` in the project is compiled with Filament's `matc` into one artifact per graphics backend,
+A `.mat` in the project is compiled with the material compiler `matc` into one artifact per graphics backend,
 and `asset('./x.mat')` resolves to the one the running host needs. The platform compiles them on
 push; locally `lecodes dev` compiles on the fly and `lecodes shaders compile [--platform …]`
 compiles every shader into `.lecodes/shaders` (matc is downloaded on first use). For a host with
@@ -365,7 +410,7 @@ texture named `red` and warns — write `'#ff0000'`.
 
 ## Shader parameters in the scene editor: `.mat` annotations {#material-assets--editor-annotations}
 
-The scene editor renders a custom shader's parameters as a card straight from the `.mat`. Filament
+The scene editor renders a custom shader's parameters as a card straight from the `.mat`. The material compiler
 only records a parameter's name and type, so the rest lives in the comment on the parameter's line
 (or the comment line above it):
 

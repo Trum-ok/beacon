@@ -9,7 +9,7 @@ Step 8, the last of the UI track. The tracker works: screens, tabs, a form, over
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 const TITLES = ["Morning run", "Read 20 pages", "Practice piano", "Stretching"]
 const COLORS = ["#34c759", "#ff9f0a", "#5e9eff", "#af6bff"]
@@ -33,26 +33,26 @@ const screen = UIScreen(
   UIButton(UIText("Play it again").style({ color: colors.muted, fontSize: 15 }))
     .style({ p: 12, mt: 8, $pressed: { opacity: 0.6 } })
     .onClick(enter),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top" })
   .onOpen(enter)                                   // on every open, not just the first
 
 screen.open()
 ```
 
 - `animateFrom` is the entrance, `animateTo` a transition to new values that commits them into the style (`commit: false` skips the commit — for exit animations). Durations are **milliseconds**.
-- Repeating effects use `loop`: `dot.animateTo({ transform: "scale(1.4)", opacity: 0.4, duration: 600, loop: true })` pulses back and forth and never commits; stop it with any later `animateTo` on that element.
+- Repeating effects use `loop`: `dot.animateTo({ transform: "scale(1.4)", opacity: 0.4, duration: 600, loop: true })` pulses back and forth and never commits. A later `animateTo` of the same props takes them over — animate to the resting state to stop the pulse; the loop's handle runs on until you `.cancel()` it. A loop also stops when its screen is covered or closed and doesn't resume when it comes back — restart it in `onOpen`.
 - Don't overdo it: 250–400 ms for an entrance and one effect per screen is the norm. An `onOpen` animation also plays when you come back down the stack — if that's too much, gate it to the first show with a flag.
-- Transitions between screens on `Router.replace` come from the theme: `theme({ replaceTransition: "fade" })`; `push` / `pop` are animated by the host.
+- Screen transitions: `push` / `pop` slide by default and take a per-call `{ transition }` (`Router.push(screen, { transition: "fade" })`). Only `Router.replace` plays none by default — `theme({ replaceTransition: "fade" })` changes that app-wide.
 
 ## Press feedback
 
-The user should feel the tap. Three layers of feedback, from mandatory to delightful: `$pressed` (while the finger is on the element), a smooth state transition through a class with a `duration`, and a short **vibration** `device.vibrate("light")` (a silent no-op where there's no motor — the browser, an iPad).
+The user should feel the tap. Three layers of feedback, from mandatory to delightful: `$pressed` (while the finger is on the element), a smooth state transition through a class with a `duration`, and a short **vibration** `device.vibrate("light")` (on the web, one short buzz where the browser can vibrate; desktop does nothing, and a device with no motor, like an iPad, stays silent).
 
 This is also where the second way of storing `done`, promised in the state step, comes in: **a signal inside the object**. The card is then not recreated but switches a class — and the transition animates:
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 
 type Habit = { title: string; color: string; done: Signal<boolean> }
 const habits: Habit[] = [
@@ -84,7 +84,7 @@ const screen = UIScreen(
   UIText("Today").style({ fontSize: 32, fontWeight: 800 }),
   UIText(() => `${doneCount.value} of ${habits.length}`).style({ color: colors.muted, fontSize: 15 }),
   UIColumn(habits.map(HabitRow)).style({ gap: 10, mt: 12 }),
-).style({ bgColor: colors.bg, p: 20, pt: "max(safe-top, 24px)", gap: 4 })
+).style({ bgColor: colors.bg, p: 20, pt: "comfort-top", gap: 4 })
 
 screen.open()
 ```
@@ -96,11 +96,11 @@ screen.open()
 
 ## Safe areas and orientation
 
-`max(safe-top, 24px)` from the first step honestly works, but the SDK has ready **comfort** tokens: `comfort-top` / `comfort-bottom` / `comfort-left` / `comfort-right` — "where content should comfortably start". On an iPhone with a notch that's `max(inset, knob)`; on Android with exact-height system bars it's `inset + knob`; the host knows which kind of bar it has, so one screen lands right everywhere. The pair forms `comfort-x` / `comfort-y` go on `px` / `py`; the horizontal tokens double as the page gutter and move content clear of the notch in landscape:
+The `comfort-top` the track has used since the first step is one of the SDK's **comfort** tokens: `comfort-top` / `comfort-bottom` / `comfort-left` / `comfort-right` — "where content should comfortably start". `safe-top` and its siblings are the raw insets; a hand-written `max(safe-top, 24px)` works on an iPhone but leaves content touching Android's status bar. On an iPhone with a notch that's `max(inset, knob)`; on Android with exact-height system bars it's `inset + knob`; the host knows which kind of bar it has, so one screen lands right everywhere. The pair forms `comfort-x` / `comfort-y` go on `px` / `py`; the horizontal tokens double as the page gutter and move content clear of the notch in landscape:
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff", "comfort-left": 20, "comfort-right": 20 })   // this app's gutter is 20
+theme({ text: "#ffffff", "comfort-left": 20, "comfort-right": 20 })   // this app's gutter is 20
 
 const Card = (title: string, text: string) =>
   UIColumn(
@@ -140,7 +140,7 @@ The "Today" screen with everything at once: a staircase on open, animated toggle
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff", "comfort-left": 20, "comfort-right": 20 })
+theme({ text: "#ffffff", "comfort-left": 20, "comfort-right": 20 })
 
 type Habit = { title: string; time: string; color: string; done: Signal<boolean> }
 const habits: Habit[] = [

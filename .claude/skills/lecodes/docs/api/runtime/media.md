@@ -162,7 +162,9 @@ UIScreen(
   .open()
 ```
 
-`video.open()` shows the same video full screen ([UI content](https://le.codes/docs/api/ui/content.md#play-a-video-full-screen-routerpushvideo-or-open)).
+Full screen is a screen of its own holding a second `UIVideo` of the same player, pushed with
+`Router.push` — there is no `video.open()`
+([UI content](https://le.codes/docs/api/ui/content.md#play-a-video-full-screen-a-screen-holding-it)).
 
 ::: note Note
 nothing in the SDK keeps the screen awake. During a video the system player decides:
@@ -214,7 +216,8 @@ at once. `dispose()` survives only as a deprecated alias of `stop()` — it free
 ## Sound in the background and on the lock screen
 
 When the app goes to the background (the `app` `pause` event, [app.md](https://le.codes/docs/api/runtime/app.md)), what happens to
-the sound differs per host — none has a background-audio mode or lock-screen controls:
+the sound differs per host — an `AudioPlayer` has no background-audio mode and no lock-screen controls
+(a record that must play on is [`BackgroundAudio`](https://le.codes/docs/api/plugins/background-audio.md)'s):
 
 - **iOS** stops the sound once the app is in the background or the screen locks.
 - **Android** keeps the players playing, but the app's code is paused: `completed` — and the next

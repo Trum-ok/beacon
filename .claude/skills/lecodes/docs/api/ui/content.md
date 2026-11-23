@@ -8,17 +8,20 @@ in a style. Typed text is `UIInput` ([interactive.md](https://le.codes/docs/api/
 
 - show a label or a paragraph and change it when a value changes
 - make text bigger, bold, colored or centered
+- make one word of a sentence bold or colored, or put a tappable link inside a sentence
 - cut a long description after a few lines with "…"
 - keep a label on one line, or balance a two-line headline
 - show a photo from a URL or from the project, with rounded corners
+- load a screen's pictures before showing it, so they do not pop in
+- show a small picture at once and the full photo when it arrives (`preview`)
+- show something else when a picture fails to load, or read a picture's size (`onLoad` / `onError`)
 - show an icon in a button and color it (`assetIcon`)
 - play the frames of a sprite sheet inside the UI
 - play a video inside a screen
 - show a video full screen
 
 **Platforms:** iOS, Android, desktop, the web and the web player, with no guard to check; a video
-shows on desktop only on Windows and macOS, a full-screen video is not on desktop or in the web
-player, a `Scene2D` image source is not on the web or in the web player, and headless tests
+shows on desktop only on Windows and macOS, a `Scene2D` image source is not on the web or in the web player, and headless tests
 (`lecodes render` / `lecodes test`) draw neither ([video](#play-a-video-in-a-screen-uivideo),
 [image sources](#where-the-picture-comes-from-image-sources)).
 
@@ -172,6 +175,108 @@ UIScreen(
 `balance` and `pretty` wrap greedily on a paragraph a `lineClamp` cuts, so the ellipsis lands on a
 full line.
 
+### Runs: text inside text — a bold word, a link in a sentence
+
+A `UIText` inside a `UIText` is a **run**: it is drawn inline, as a part of the outer text's
+paragraph, with its own style and its own `onClick` — a bold word in a sentence, a link the user
+taps, a price that follows a signal. A string among the parts is a run in the paragraph's style, a
+`UIImage` an icon in the line (below).
+
+```ts
+UIText(...parts: (UITextPart | UITextPart[])[]): UIText     // UITextPart = string | UIText | UIImage | null | undefined | false
+UIText(parts: UITextPart[] | (() => string | UITextPart[])): UIText   // a function = reactive parts
+```
+
+A sentence with a link, and a total whose number follows a signal:
+
+```ts
+const total = signal(1290)
+
+UIScreen(
+  UIText(
+    "By continuing you accept the ",
+    UIText("terms").style({ color: "#5B8CFF", textDecoration: "underline", $pressed: { opacity: 0.5 } })
+      .onClick(() => console.log("open the terms")),
+    ".",
+  ).style({ fontSize: 15, lineHeight: "1.4em", color: "white" }),
+  UIText("Total: ", UIText(() => `${total.value} ₽`).style({ fontWeight: 700 }))   // a reactive run
+    .style({ fontSize: 18, color: "white" }),
+  UIButton("Add 10").style({ bgColor: "white", color: "black", px: 16, py: 8, borderRadius: 8 })
+    .onClick(() => { total.value += 10 }),
+).style({ bgColor: "black", p: 16, pt: "safe-top", gap: 12, alignItems: "flex-start" }).open()
+```
+
+- **Runs nest.** A run inside a run takes both styles: `UIText("Hello ", UIText("big ",
+  UIText("red").style({ color: "#FF3B30" })).style({ fontWeight: 700 }))`. Only the innermost texts
+  hold strings; a text with runs has no string of its own.
+- **What a run styles.** A run takes the paragraph's text style and changes what it sets itself:
+  `color`, `fontSize`, `fontWeight`, `fontStyle`, `fontFamily`, `letterSpacing`, `textDecoration`
+  and `backgroundColor` (a highlight behind its letters). The paragraph's own props — `lineHeight`,
+  `textAlign`, `lineClamp`, `textOverflow`, `textWrap` — and every box prop (padding, border, size)
+  belong to the outer text; set on a run, they are ignored.
+- **One line, one baseline.** Every line is the paragraph's `lineHeight` tall and every run on it
+  sits on one baseline; a run with a larger `fontSize` shares it and may stick out of the line, as a
+  large font does. Lines wrap at spaces across runs (a word may change style in the middle), a `\n`
+  in any run breaks the line, `lineClamp` counts the paragraph's lines and the "…" is drawn in the
+  font of the run it cuts. An underline or a line-through is the run's own, in its color.
+- **Taps.** A run with `onClick` is a touch target: a tap on its letters goes to it (to the
+  innermost run with a listener), a tap elsewhere in the paragraph to the paragraph. Its
+  `$pressed` / `$hovered` blocks work as on a button. A run has no box of its own, so no `onLayout`.
+- **The paragraph's text.** `el.text` of the outer text reads the strings of its runs in order —
+  `"By continuing you accept the terms."` above, the same string a test flow's text target and
+  `expect` match. Assigning `el.text = "…"` replaces the runs with that one string.
+- **Reactive parts.** `UIText(() => [...])` re-renders the parts when a signal it read changes: a
+  string at the same place is updated in place, a `UIText` run still in the list stays mounted. The
+  function may return a string instead — the text is then a plain string again.
+- **Strings among a box's children are texts too.** `UIButton("Pay")` and `UIColumn("Title",
+  UIText("Subtitle"))` make each string a `UIText` with no style of its own (it takes the text props
+  of the containers above it). In a text a string is a run; in a box it is a block, so two strings
+  in a column are two lines. Pieces that flow in one line are one text: `UIButton(UIText("Buy ",
+  UIText("now").style({ fontWeight: 700 })))`.
+
+#### Icons in a line
+
+A `UIImage` among the parts is an **icon in the line**: it flows with the words, wraps with them and
+takes a tap like a run.
+
+```ts
+UIScreen(
+  UIText("Pay ", UIImage(assetIcon("lucide:credit-card")).style({ width: 16, height: 16, tintColor: "white" }), " by card")
+    .style({ fontSize: 16, color: "white" }),
+  UIText("Tap ", UIImage(assetIcon("lucide:info")).style({ tintColor: "#5B8CFF" })   // no size: a 1em square
+    .onClick(() => console.log("about")), " for details")
+    .style({ fontSize: 24, color: "white" }),
+).style({ bgColor: "black", p: 16, pt: "safe-top", gap: 12, alignItems: "flex-start" }).open()
+```
+
+- **Size.** The icon's `width` and `height` in px. With one of them, the other follows the
+  picture's proportions (a square until the picture has loaded); with neither, it is a square as
+  tall as the paragraph's `fontSize` (`1em`). A percent or `"auto"` counts as not set.
+- **Place in the line.** The icon is centred on the middle of the paragraph's lowercase letters
+  (CSS `vertical-align: middle`). A tall icon shares the line's baseline as a run with a larger
+  font does and sticks out of the line box; the line stays the paragraph's `lineHeight` tall. It
+  advances exactly its width (`letterSpacing` does not apply) and never breaks — a space on either
+  side is where a line may break.
+- **Style.** Its own `tintColor`, `opacity` and `borderRadius` (an avatar in a line); the picture
+  covers its box (`objectFit: "cover"`). Padding, margin and border are ignored, as on a text run;
+  the text color does not tint it — set `tintColor`. The source is a picture (a URL, a project
+  file, an SVG); a `Canvas` or a `Scene2D` source is not drawn in a line.
+- **Taps and text.** `onClick` on the icon makes it a touch target, like a run. It adds no
+  characters: `el.text` of the paragraph is `"Pay  by card"`, and a test flow reaches the icon by
+  its `name`, not by text.
+
+Only strings, numbers (read as their string), `UIText` and `UIImage` are parts: a box inside a text
+is reported in the log and skipped.
+
+::: note Note
+runs — icons in a line too — draw on every host — iOS, Android, desktop, the web
+player, headless tests and the web (Web Lite) — on one model: the paragraph's `lineHeight` is the line box, every run of a
+line sits on one baseline, a larger run overflows the line visibly, words wrap across run
+boundaries, and the ellipsis of a clamped paragraph takes the style of the first hidden run. On
+the web the browser breaks the lines and styles the ellipsis as the paragraph, and a larger run
+grows its line; the other hosts break lines themselves.
+:::
+
 ## Show an image: `UIImage`
 
 A photo, a picture or an icon is a `UIImage`: give it a URL or a project file (or a downloaded or
@@ -181,6 +286,10 @@ picked file, an SVG, a canvas, a 2D scene), a size, and swap the picture later t
 UIImage(src: ImageSource): UIImage
 
 img.src            // get the (resolved) source / set a new one — the picture changes in place
+img.onClick(fn)    // a tap on the image (its `$pressed` / `$hovered` scope at it, as a button's)
+img.preview(src)   // a picture shown in the box until the one of `src` is there
+img.onLoad(fn)     // the picture is there: ({ width, height }) — its own pixels
+img.onError(fn)    // the picture will not be there: (error)
 ```
 
 A photo from a URL with rounded corners, and a button that shows the next one:
@@ -242,6 +351,113 @@ borderRadius: number                         // px (a number only on UIImage)
 `stroke` colors in the SVG — it's for monochrome icons, not multicolored artwork. (The desktop
 host tints a raster image too, into a flat silhouette; the phones and headless renders don't —
 don't rely on it.)
+:::
+
+### Load a picture before it is shown: `preloadImage`
+
+A picture from a URL arrives after its element is on screen: the box is empty first and fills in.
+`preloadImage` loads the picture ahead, so the element that shows it later draws it at once — the
+pictures of a first screen behind the launch screen, the next slide of a story, the photo of a
+page about to be pushed.
+
+```ts
+preloadImage(url: string, size?: { width?: number, height?: number }): Promise<void>
+```
+
+```ts
+const cover = "https://example.com/photos/harbor.jpg"
+
+const openPhoto = async () => {
+  await preloadImage(cover, { width: 360, height: 240 }).catch(() => {})   // a picture that fails is an empty box, as always
+  Router.push(UIScreen(
+    UIImage(cover).style({ width: 360, height: 240, borderRadius: 16, objectFit: "cover" }),
+  ).style({ bgColor: "black", p: 16, pt: "safe-top" }))
+}
+
+UIScreen(
+  UIButton(UIText("Open the photo")).onClick(openPhoto),
+).style({ p: 16, pt: "safe-top" }).open()
+```
+
+It is the same load a `UIImage` of that address makes: one request, whichever of the two asks
+first, and the picture stays in the app's image cache for every element that shows it afterwards.
+Several pictures at once: `await Promise.allSettled(urls.map((url) => preloadImage(url, size)))`.
+
+`size` is the box the picture will be shown in, in logical px. With it the picture is also
+prepared at that size, and the element shows it in its first frame. Without it only the file is
+brought: the element still has to decode it, which shows as an empty box for a moment on a large
+photo — pass the size whenever it is known.
+
+The promise rejects when the picture cannot be loaded (no network, a 404, a file that is not an
+image); the message names the address. A source that is not a URL — a project file, an SVG, a
+picked file — is in the app already and resolves at once.
+
+::: note Note
+preparing the picture at the box's size is iOS and Android. On desktop, the web and
+the web player `size` is not needed (the picture is kept whole); in headless tests and on a
+host older than this function the promise resolves at once, without loading anything.
+:::
+
+### Show a small picture until the photo is there: `preview`
+
+A list shows a small copy of each photo; the page behind a row shows the full one, which takes a
+moment to arrive. `preview` puts the small copy in the box meanwhile — it is on the device already,
+so it is there in the first frame — and the photo takes its place the moment it can be drawn.
+
+```ts
+img.preview(src: string | FetchResponse | File | null): UIImage   // null takes it away
+```
+
+```ts
+const photo = { src: "https://example.com/photos/harbor.jpg", thumb: "https://example.com/photos/harbor-256.jpg" }
+
+UIScreen(
+  UIImage(photo.src).preview(photo.thumb)
+    .style({ width: "100%", aspectRatio: 1.5, borderRadius: 16, objectFit: "cover", bgColor: "#e6e6e6" }),
+).style({ p: 16, pt: "safe-top" }).open()
+```
+
+The preview is drawn as the photo will be — the same `objectFit` and corners — and it never sizes
+the element: give the image a width and a height, or an `aspectRatio`. It stays in the box when the
+photo fails to load. A preview that cannot be loaded itself is no preview: the box shows its
+`bgColor`, and nothing is reported. It is kept for the sources set later, so when the photo changes
+set the two together: `img.preview(next.thumb); img.src = next.src`. With `.cache(mode)` the preview
+is kept on the device in the same mode.
+
+### Know that a picture loaded or failed: `onLoad`, `onError`
+
+```ts
+img.onLoad((size: { width: number, height: number }) => void): UIImage   // its own pixels (an SVG: its document's size)
+img.onError((error: Error) => void): UIImage                             // the message names the address
+```
+
+One of the two is called once for every source the image is given — again after `img.src = …`. A
+picture that is in the app's image cache already is reported too, right after the element is shown.
+A photo whose proportions are not known ahead takes them from `onLoad`; a picture that fails is
+replaced by what stands for it:
+
+```ts
+const url = "https://example.com/photos/harbor.jpg"
+const ratio = signal(1.5), failed = signal(false)
+
+UIScreen(
+  UIImage(url)
+    .style({ width: "100%", aspectRatio: () => ratio.value, display: () => failed.value ? "none" : "flex" })
+    .onLoad(({ width, height }) => { ratio.value = width / height })
+    .onError(() => { failed.value = true }),
+  UIText("The photo could not be loaded").style({ display: () => failed.value ? "flex" : "none" }),
+).style({ p: 16, pt: "safe-top", gap: 12 }).open()
+```
+
+A picture is loaded when its element is first laid out or drawn, so an image that was never on
+screen reports nothing yet. A `Canvas` and a `Scene2D` source are live — there is nothing to load,
+and neither function is called. Without `onError` a picture that fails is an empty box with its
+`bgColor`, as always.
+
+::: note Note
+on iOS and Android `onLoad` is called when the file is read as a picture and its size is
+known — before its pixels are decoded for the box. On desktop and the web it is called once the
+picture is decoded. A photo from a camera reports its size as it is shown, turned upright.
 :::
 
 ### Add an icon to a button or a list row: `assetIcon("pack:name")`
@@ -331,19 +547,22 @@ macOS. Linux desktop keeps a placeholder box, and headless tests lay out an empt
 plays there.
 :::
 
-### Play a video full screen: `Router.push(video)` or `open()`
+### Play a video full screen: a screen holding it
 
-To play a video full screen, push its `UIVideo`: it is a destination, like a screen.
-`Router.push(video)` shows it over everything, and back — Android's back button, the iOS swipe, `Router.pop()` — returns it to its place in the
-screen, with the same player. Its widgets (`video.widgets(...)`) float over it while it is full
-screen — a close button, a HUD:
+A `UIVideo` is a part of a screen, never a destination — there is no `video.open()`. To play a
+video full screen, push a screen that holds a `UIVideo` of the SAME player at `flex: 1`: playback
+lives on the player, so it plays on as the screen comes in, and back — Android's back button, the
+iOS swipe, `Router.pop()` — returns to the screen under it, the player still going. The controls
+over it are that screen's widgets — a close button, a HUD:
 
 ```ts
 const movie = new VideoPlayer("https://example.com/videos/trailer.mp4")
 const video = UIVideo(movie).style({ width: "100%", height: 200, objectFit: "contain" })
 
-// what floats over the video while it is full screen
-video.widgets(
+// full screen: a screen of its own around a second UIVideo of the same player
+const fullScreen = () => UIScreen(
+  UIVideo(movie).style({ flex: 1, objectFit: "contain" }),
+).style({ bgColor: "black" }).widgets(
   UIWidget(UIButton(UIText("Close").style({ color: "white" })).onClick(() => Router.pop()))
     .style({ top: "safe-top", right: 16, bgColor: "#00000080", px: 12, py: 6, borderRadius: 8 }),
 )
@@ -352,30 +571,22 @@ const details = UIScreen(
   video,
   UIButton(UIText("Full screen").style({ color: "black" }))
     .style({ bgColor: "white", px: 16, py: 8, borderRadius: 8 })
-    .onClick(() => Router.push(video)),   // the same player moves full screen; back brings it back here
+    .onClick(() => Router.push(fullScreen(), { transition: "fade" })),   // the same player, on a screen of its own
 ).style({ bgColor: "black", p: 16, pt: "safe-top", gap: 12, alignItems: "flex-start" })
 
 Router.init(details)
 movie.play()
 ```
 
-```ts
-video.open(options?: PresentOptions): void      // show it without the Router (suspends it until Router.restore())
-video.close(options?: DismissOptions): void     // dismiss it if it is the one shown
-video.onOpen(cb: () => void): this              // became the visible destination
-video.onClose(cb: () => void): this             // stopped being visible
-video.onBack(cb: () => void): this              // hardware / system back while it is shown
-```
-
-The screen it covers gets its `onClose` — a screen that stops its player in `onClose` (the example
-above) stops the full-screen video too; stop it where the user leaves instead. A transition
-(`{ transition }`) defaults to `"none"` for `open()`; see [Screens & Router](https://le.codes/docs/api/ui/screen-router.md) for
-transitions, `Router.restore()` and `Presentable.current`.
+The screen it covers gets its `onClose` — a screen that stops its player in `onClose` (the
+[example above](#play-a-video-in-a-screen-uivideo)) stops the full-screen video too; stop it where
+the user leaves instead (the full-screen screen's own `onClose` fires on the way back as well).
 
 ::: note Note
-full screen works on iOS, Android and the web. Desktop drops the video destination
-(with a log line) and the web player draws nothing for it. Push a `UIVideo` that is in a screen:
-Android shows nothing for one that was never on screen.
+a player shows in every `UIVideo` made for it. On iOS and desktop each of them draws
+the picture; on Android, the web and the web player a player has one picture at a time, and it
+is in the newest of its videos that is on screen — the full-screen one while it is pushed, the
+box again after the pop.
 :::
 
 ## Pitfalls
@@ -387,6 +598,12 @@ const img = UIImage(firstUrl)            // ✓ the source at construction… im
 UIBox().style({ width: 64, height: 64, bgImage: avatarUrl })   // ✗ a picture as an empty box's background
 UIImage(avatarUrl).style({ width: 64, height: 64 })            // ✓ content is a UIImage (fit, tint, crop)
 
+UIImage(photo).preview(thumb)                                   // ✗ no size: a preview never sizes the element
+UIImage(photo).preview(thumb).style({ width: "100%", aspectRatio: 1.5 })   // ✓
+
+await preloadImage(url)                  // ✗ on a phone the element still decodes a large photo: an empty box for a moment
+await preloadImage(url, { width: 360, height: 240 })   // ✓ the size it is shown in: there in the first frame
+
 import photo from './photo.jpg'          // ✗ bundles, but the type check fails
 const photo = asset('./photo.jpg')       // ✓ or the path as a string: UIImage("./photo.jpg")
 ```
@@ -397,5 +614,6 @@ const photo = asset('./photo.jpg')       // ✓ or the path as a string: UIImage
 - [Styling](https://le.codes/docs/api/ui/styling.md) — common styles, units, `em` resolution, `bgImage` behind children
 - [Theme](https://le.codes/docs/api/ui/theme.md) — the default text color and font of the whole app
 - [Fonts](https://le.codes/docs/api/ui/fonts.md) — the `font()` macro and `registerFont` for custom `fontFamily`
+- [App lifecycle](https://le.codes/docs/api/runtime/app.md#splash) — `app.splash`: keep the launch screen until the first screen's pictures are loaded
 - [Media players](https://le.codes/docs/api/runtime/media.md) — `VideoPlayer` control surface
 - [Interactive elements](https://le.codes/docs/api/ui/interactive.md) — `UIInput` / `UITextArea` for editable text

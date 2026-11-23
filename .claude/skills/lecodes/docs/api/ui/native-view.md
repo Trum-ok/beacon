@@ -2,14 +2,16 @@
 # NativeView
 
 A live platform view the host registers — a map, a camera preview, a scanner, a web page, a view
-of your own shell. A view that fills the screen is a destination of its own: `Router.push(view)`,
-its controls in `view.widgets(...)`; it goes among a screen's children only as a part of that
-screen (a map preview in a card). For a map, a camera, a QR scanner or a web page use its typed
-wrapper — [MapView](https://le.codes/docs/api/plugins/map-view.md), [CameraView](https://le.codes/docs/api/plugins/camera-view.md),
+of your own shell — shown full screen: a destination of its own, `Router.push(view)`, its controls
+in `view.widgets(...)`. It is never a child of a screen: a live view that is a part of a screen (a
+map preview in a card) is the plugin's node — [`UIMapNode`](https://le.codes/docs/api/plugins/map-view.md),
+[`UICameraNode`](https://le.codes/docs/api/plugins/camera-view.md), [`UIWebViewNode`](https://le.codes/docs/api/plugins/browser.md),
+[`UIRTCVideoNode`](https://le.codes/docs/api/plugins/webrtc.md). For a map, a camera, a QR scanner or a web page full
+screen use its typed wrapper — [MapView](https://le.codes/docs/api/plugins/map-view.md), [CameraView](https://le.codes/docs/api/plugins/camera-view.md),
 [QRScanner](https://le.codes/docs/api/plugins/qrscanner.md), [WebView](https://le.codes/docs/api/plugins/browser.md) — built on this channel.
 
 - show a map, a camera or a web page full screen with buttons over it
-- put a small live view inside a card on a screen
+- put a small live view inside a card on a screen (the plugin's node)
 - close a full-screen view with a button or the system back
 - check that the device has the view before offering the feature
 - call a method of the view and get its result
@@ -19,7 +21,7 @@ wrapper — [MapView](https://le.codes/docs/api/plugins/map-view.md), [CameraVie
 **Platforms:** iOS and Android; the web and the web player for the first-party plugins' views (each
 has a web half); not on the desktop (only a host built with a view plugin, full screen). A view of
 the app's own exists only in a shell built from the project (`lecodes app`) — not in the le.codes
-viewer app or on the web — check `NativeView.isSupported(name)`.
+viewer app or on the web — check `NativeView.supported(name)`.
 
 ## At a glance
 
@@ -42,7 +44,7 @@ panorama.onOpen(() => {                                           // shown: call
 })
 
 Router.init(UIScreen(
-  NativeView.isSupported("panorama")
+  NativeView.supported("panorama")
     ? UIButton(UIText("Open the panorama")).onClick(() => Router.push(panorama))
     : UIText("No panorama viewer on this device"),
 ).style({ p: 24, pt: "safe-top" }))
@@ -54,9 +56,7 @@ To show a map, a camera preview, a scanner or a web page full screen with your o
 it, push the view itself: it is a destination of its own, like a screen. `Router.push(view)` shows
 it over the current screen and `Router.pop()` comes back; everything over it — a close button, a
 search bar, a card that slides up — is one of its [widgets](https://le.codes/docs/api/ui/widget.md), laid out in the view's box
-and shown while it is presented, and a touch outside a widget reaches the view. Don't build a
-screen around a full-screen view (the view among its children, absolute panels over it): embed a
-view only when it is a part of a screen.
+and shown while it is presented, and a touch outside a widget reaches the view.
 
 ```ts
 const viewer = NativeView("panorama", { url: "https://example.com/hall.jpg" })   // your shell's view
@@ -82,7 +82,9 @@ view.onBack(cb)                       // the system back while it is shown, in p
 
 ::: note Note
 the way back. Android's back button and gesture and the browser's Back on the web pop
-a pushed view (`onBack` takes the press instead). iOS starts no back swipe while a native view is
+a pushed view (`onBack` takes the press instead; a persistent sheet among its widgets —
+`dismissible(false)`, no scrim — lets it through: [widget.md](https://le.codes/docs/api/ui/widget.md#back-button-and-touches-on-a-widget)).
+iOS starts no back swipe while a native view is
 the destination, and the desktop, the web player and headless tests have no back input — a view
 that fills the screen needs a close button among its widgets.
 :::
@@ -92,35 +94,25 @@ a native view never moves in a transition: the screen next to it plays its side,
 it ([transitions](https://le.codes/docs/api/ui/screen-router.md#transitions)).
 :::
 
-## A view as part of a screen: embed it
+## A view inside a screen: the plugin's node
 
-To put a small live view inside a screen — a map preview in a card, a camera box in a form, a
-chart between texts — place it among the screen's children: it is sized and placed by its styles
-like any element (`width`, `height`, `flex`, margins; `animateTo`, classes and `onLayout` too).
+A `NativeView` is a destination, never a node of a layout: it has no styles and no place among a
+screen's children — handed to one as a child it is reported (`console.error`) and skipped. A live
+view that is a part of a screen — a map preview in a card, a camera box in a form, a web page
+under a header, a call's video tiles — is the plugin's HOST NODE, a box of the layout sized by its
+styles like any element:
 
 ```ts
-// "chart": a view this app's shell registers, here a part of the screen
-const chart = NativeView("chart", { theme: "light", series: [3, 1, 4, 1, 5] })   // its data at creation
-  .style({ height: 180 })                                          // sized by its styles, like a box
-  .on("pointTap", point => toast(`value ${point.value}`))
-
-UIScreen(
-  UIColumn(
-    UIText("Steps this week").style({ fontSize: 18, fontWeight: "600" }),
-    NativeView.isSupported("chart") ? chart : UIText("No chart on this device"),
-  ).style({ p: 16, gap: 12, borderRadius: 16, bgColor: "white" }),
-  UIText("Keep walking"),
-).style({ p: 16, pt: "safe-top", gap: 16, bgColor: "#f2f2f7" }).open()
+const preview = UIMapNode({ center: [37.62, 55.75], zoom: 12 }).style({ height: 180, borderRadius: 16 })
+const viewfinder = UICameraNode().style({ height: 300 })
+const terms = UIWebViewNode({ url: "https://example.com/terms" }).style({ flex: 1 })
 ```
 
-One instance lives in one place at a time: pushing a view that is embedded moves the same live
-view full screen, its state intact (promotion).
-
-::: note Note
-an embedded view the host does not have draws a labelled placeholder on iOS and
-Android, an error box on the desktop (which shows views full screen only) and nothing on the web
-— guard it with `NativeView.isSupported(name)` and show something else.
-:::
+[`UIMapNode`](https://le.codes/docs/api/plugins/map-view.md), [`UICameraNode`](https://le.codes/docs/api/plugins/camera-view.md),
+[`UIWebViewNode`](https://le.codes/docs/api/plugins/browser.md), [`UIRTCVideoNode`](https://le.codes/docs/api/plugins/webrtc.md) are the
+first-party ones (iOS and Android; an empty box elsewhere — check their `supported`). A view of
+your own shell that must sit in a layout is a host node of your own plugin
+([cookbook § Native plugins](https://le.codes/docs/api/cookbook/native-plugins.md), step 7).
 
 ## Create a view: `NativeView(name, params)`
 
@@ -131,25 +123,24 @@ view.params       // the creation params
 ```
 
 `params` reach the host's factory once, when the platform view is made: put there what the view
-needs to start (a URL, the first data); everything after goes through `call`. Style it with the
-chained `.style()`.
+needs to start (a URL, the first data); everything after goes through `call`. A view has no
+styles: it fills the screen.
 
 ::: note Note
-the platform view is made the first time the view is shown — presented, or laid out
-among a screen's children (on the web, when it is created). Call it once it is shown — from `onOpen`, an event of the view or a
-tap: before that, a `call` rejects on iOS, Android and the web player (the host has no view
-yet). Closing or popping keeps it: shown again, the same live view comes back as it was left,
+the platform view is made the first time the view is presented. Call it once it is
+shown — from `onOpen`, an event of the view or a tap: before that, a `call` rejects (the host has
+no view yet). Closing or popping keeps it: shown again, the same live view comes back as it was left,
 and one that holds the camera or a stream still holds it — stop that from `onClose` with a
 method of its own.
 :::
 
-## Check that the device has the view: `NativeView.isSupported`
+## Check that the device has the view: `NativeView.supported`
 
 A view exists only where a host registered it, so ask before offering a feature that needs one
 (the guard of the At a glance):
 
 ```ts
-NativeView.isSupported(name: string): boolean   // this host registered a view under `name`
+NativeView.supported(name: string): boolean   // this host registered a view under `name`
 NativeView.version(name: string): number        // its contract version: 0 = none, 1 = one written by hand
 ```
 
@@ -162,8 +153,8 @@ NativeView.version(name: string): number        // its contract version: 0 = non
   it full screen only.
 - headless tests: the views a run names with `--native-view` (below).
 
-Without the view, `open()` throws; a pushed or an embedded one draws a labelled placeholder on iOS
-and Android and nothing on the web.
+Without the view, `open()` throws; a pushed one draws a labelled placeholder on iOS and Android
+and nothing on the web.
 
 ## Talk to the view: `call` and events
 
@@ -178,9 +169,8 @@ view.off(event, callback)
 ```
 
 ```ts
-// "signature": a drawing pad this app's shell registers
+// "signature": a drawing pad this app's shell registers, full screen
 const pad = NativeView("signature", { strokeColor: "#1a73e8" })
-  .style({ height: 240, bgColor: "white" })
   .on("strokeEnd", () => console.log("stroke ended"))               // an event with no payload
 
 const save = UIButton(UIText("Save")).onClick(async () => {
@@ -191,8 +181,9 @@ const save = UIButton(UIText("Save")).onClick(async () => {
     console.log("export failed:", err.message)   // no such view or method, or the view's own error
   }
 })
+pad.widgets(UIWidget(save).style({ bottom: "safe-bottom", left: 16, right: 16 }))
 
-UIScreen(pad, save).style({ p: 16, pt: "safe-top", gap: 12, bgColor: "#f2f2f7" }).open()
+Router.push(pad)
 ```
 
 `call` rejects when the host has no such view or method, when the view has not been shown yet (iOS,
@@ -220,7 +211,7 @@ plugins.
 To test a screen with a map or a camera headless (`lecodes render`, `lecodes test`) or show it on
 a design board, name its views with `--native-view`: the headless host has no maps and no
 cameras, and each named view stands as a placeholder — a muted box with its label — where the
-real one would. Presented, it fills the screen under its widgets; embedded, it fills its own box.
+real one would: it fills the screen under its widgets.
 
 ```sh
 lecodes render --native-view panorama=Panorama --script tests/panorama.flow.json
@@ -234,16 +225,17 @@ lecodes test --native-view map=Map,camera         # a bare name is its own label
 ] }
 ```
 
-A named view is supported there (`NativeView.isSupported` is true, `open()` works) and is in the
+A named view is supported there (`NativeView.supported` is true, `open()` works) and is in the
 JSON as `{ "type": "native", "view": "map", "rect": … }`; every `call` rejects at once
 (`headless draws native views only: map.flyTo`) and no event comes from it — a wrapper that waits
 for its view's `ready` (MapView) keeps waiting, silently. A view the run does not name is
 unsupported, as on a host without the plugin: the At a glance shows its "No panorama viewer" text
-there. In code: `createSession(js, { nativeViews: { map: "Map" } })`.
+there. A flow file can name its views itself — `"nativeViews": { "map": "Map" }` in its envelope, the
+flag adding to it — so a plain `lecodes test` runs it. In code: `createSession(js, { nativeViews: { map: "Map" } })`.
 
 ## See also
 
-- [MapView](https://le.codes/docs/api/plugins/map-view.md) / [CameraView](https://le.codes/docs/api/plugins/camera-view.md) / [QRScanner](https://le.codes/docs/api/plugins/qrscanner.md) / [Browser & WebView](https://le.codes/docs/api/plugins/browser.md) — the shipped wrappers
+- [MapView](https://le.codes/docs/api/plugins/map-view.md) / [CameraView](https://le.codes/docs/api/plugins/camera-view.md) / [QRScanner](https://le.codes/docs/api/plugins/qrscanner.md) / [Browser & WebView](https://le.codes/docs/api/plugins/browser.md) — the shipped wrappers, and their nodes for a view inside a screen
 - [UIWidget](https://le.codes/docs/api/ui/widget.md) — what floats over a destination
 - [Screens & Router](https://le.codes/docs/api/ui/screen-router.md) — destinations, the back press and transitions
 - [Service](https://le.codes/docs/api/plugins/service.md) — the headless (service-channel) sibling

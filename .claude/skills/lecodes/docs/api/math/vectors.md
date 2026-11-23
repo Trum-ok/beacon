@@ -116,22 +116,11 @@ a.toArray(): [number, number]           // Vec3: [number, number, number]
 const [x, y] = a; [...a]                // iterable
 ```
 
-## Compiler output — `__compWrite` / `__compOp`
+## Updating a vector component
 
-`node.position.x = 3` spelled literally would write into the fresh copy the getter returns and
-change nothing. chisel's `comp_write` pass rewrites that exact shape — `<owner>.<prop>.<x|y|z|w>`
-with `=`, `+=`, `-=`, `*=` or `/=` — into these helpers, which have the owner apply the write:
+Direct assignment such as `node.position.x = 3` updates the owning node. This also works with `+=`, `-=`, `*=` and `/=`. A value stored in a separate variable is still a copy: changing it does not update the owner.
 
-```ts
-node.position.x = 3        // →  __compWrite(node, "position", "x", 3)
-node.position.y += 1       // →  __compOp(node, "position", "y", 0, 1)    op: 0 +=, 1 -=, 2 *=, 3 /=
-```
-
-The owners: `Node`, `Node2D` and `Camera2D` (`position`), `Physics` (`velocity`,
-`angularVelocity`), `CharacterController` and `CharacterController2D` (`velocity`); any other
-object gets the plain write as spelled. Only the direct spelling is covered — a copy stored in a
-variable first is still a copy. They are compiler output — **never call them by hand**; write
-the component assignment.
+This applies to `Node`, `Node2D` and `Camera2D` positions, `Physics` velocity and angular velocity, and `CharacterController` / `CharacterController2D` velocity. Use direct assignment or set the updated vector on the owner.
 
 ## Pitfalls
 

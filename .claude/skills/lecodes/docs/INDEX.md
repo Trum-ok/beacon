@@ -5,12 +5,14 @@
 
 - api/2d/camera2d.md — Camera2D
 - api/2d/node2d.md — Node2D
+- api/2d/path2d.md — Path2D
 - api/2d/physics2d.md — 2D physics
 - api/2d/scene-files.md — 2D scenes (`.scene2d.ts`)
 - api/2d/scene2d.md — Scene2D
 - api/2d/sprite-animation.md — SpriteAnimation
 - api/2d/sprite-sheets.md — Sprite sheets (`.sprite.ts`)
 - api/2d/sprite.md — Sprite
+- api/2d/text2d.md — Text2D
 - api/2d/texture2d.md — Texture2D
 - api/2d/tilemap.md — Tilemap
 - api/2d/tilesets.md — Tilesets (`.tiles.ts`) and `Autotile2D`
@@ -71,6 +73,7 @@
 - api/math/quat.md — Quat
 - api/math/vectors.md — Vec2 & Vec3
 - api/plugins/audio-recorder.md — AudioRecorder
+- api/plugins/background-audio.md — BackgroundAudio
 - api/plugins/browser.md — Browser & WebView
 - api/plugins/camera-view.md — CameraView
 - api/plugins/geolocation.md — Geolocation
@@ -79,7 +82,9 @@
 - api/plugins/qrscanner.md — QRScanner
 - api/plugins/service.md — Service
 - api/plugins/speech.md — SpeechRecognizer
+- api/plugins/torch.md — Torch
 - api/plugins/webrtc.md — WebRTC
+- api/runtime/ai.md — AI: the language model (LLM) in server code (`ai`)
 - api/runtime/app.md — App lifecycle, clipboard & openURL
 - api/runtime/audio.md — Game audio — Sound, voices, buses
 - api/runtime/database.md — Database
@@ -87,10 +92,12 @@
 - api/runtime/device.md — Device
 - api/runtime/files-share.md — Files & share
 - api/runtime/input.md — Input
+- api/runtime/keys.md — Keys (env)
 - api/runtime/media.md — Media
 - api/runtime/misc.md — Toast & SvgSource
 - api/runtime/multiplayer.md — Multiplayer
 - api/runtime/network.md — Networking
+- api/runtime/notifications.md — Notifications
 - api/runtime/permissions.md — Permissions
 - api/runtime/server-functions.md — Server functions
 - api/runtime/sign-in.md — Sign-in

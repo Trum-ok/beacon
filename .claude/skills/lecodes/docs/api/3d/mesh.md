@@ -231,7 +231,7 @@ options) or keep your own flag.
 mesh.renderPriority = 7      // write-only; coarse draw order 0 (first) … 7 (last), default 4
 ```
 
-`renderPriority` is Filament's renderable priority: inside one priority opaque draws sort
+`renderPriority` controls the object’s rendering priority: inside one priority opaque draws sort
 front-to-back and blended ones back-to-front, the priorities draw in order. Its use is an overlay —
 a gizmo, a marker — whose material has `depthTest: false` (see [material.md](https://le.codes/docs/api/3d/material.md)): in
 priority 7 nothing drawn later can cover it. Also a factory option (`Mesh.box({ renderPriority: 7 })`).

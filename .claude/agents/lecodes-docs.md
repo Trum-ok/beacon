@@ -1,6 +1,6 @@
 ---
 name: lecodes-docs
-description: Исследователь документации LeCodes (le.codes) SDK и CLI, только чтение. Использовать для любого вопроса про LeCodes SDK, его глобальные объекты (UIScreen, UIText, signal, Scene2D, Sprite, Scene, Model, Physics, Net, server functions, database…), CLI lecodes или формат flow-тестов, если ответ требует больше одного быстрого grep. Ищет по локальной копии документации и по .lecodes/types проекта и возвращает только нужные сигнатуры, минимальный пример и ловушки со ссылками на страницы. Один конкретный вопрос на вызов; независимые вопросы — параллельными вызовами. Файлы не меняет.
+description: Исследователь доков LeCodes (le.codes) SDK и CLI, только чтение. Вызывать, когда вопрос про SDK, CLI `lecodes` или flow-тесты требует больше одного grep: ищет в локальной копии доков и .lecodes/types, возвращает сигнатуры, пример, ловушки со ссылками. Один вопрос на вызов; независимые — параллельно.
 tools: Read, Grep, Glob, Bash, WebFetch
 model: haiku
 ---
@@ -14,14 +14,17 @@ model: haiku
 ## Где искать, по порядку
 
 1. `.claude/skills/lecodes/docs/INDEX.md` — по строке на страницу документации (путь — заголовок —
-   описание). Выбрать по нему страницы, затем `grep -rn` внутри `.claude/skills/lecodes/docs/`
-   по точным именам (глобальные объекты, методы, ключи опций, ключи шагов flow). Читать только
-   нужные разделы (`grep -n '^#' <страница>`, потом Read с offset/limit).
+   описание). Выбрать по нему страницы, затем `grep -rn --exclude=llms.txt` внутри
+   `.claude/skills/lecodes/docs/` (`llms.txt` дублирует INDEX — двойные совпадения) по точным
+   именам (глобальные объекты, методы, ключи опций, ключи шагов flow). Читать только нужные разделы
+   (`grep -n '^#' <страница>`, потом Read с offset/limit).
    - Строится целое (игра, враги, мультиплеер, плагин)? Сначала `api/cookbook/`.
    - Флаги CLI: `.claude/skills/lecodes/reference/cli.md`, `api/cli/commands.md` или
      `lecodes <команда> --help` (это первоисточник).
    - Формат `tests/*.flow.json` (шаги, expect, clients, call, clock, fixtures):
-     `.claude/skills/lecodes/reference/flow-tests.md`.
+     `.claude/skills/lecodes-flow-tests/SKILL.md`.
+   - Тематические скиллы с уже проверенными выжимками и граблями (grep там тоже):
+     `.claude/skills/lecodes-{3d,assets,ai,device}/` (SKILL.md + reference/).
    - «Можно ли X?»: `api/index.md` → `## Not available`.
 2. Точные сигнатуры: `.lecodes/types/` (`global.d.ts`, `types/<область>/*.d.ts`) — grep там,
    чтобы подтвердить имена и формы параметров, упомянутые в документации.

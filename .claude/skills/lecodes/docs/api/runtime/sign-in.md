@@ -104,6 +104,9 @@ const db = defineDb({ User, Note }).withAuth({ model: "User" })
   - it keeps the built-in `id`.
 - Nothing secret is in the user's row. Logins, emails and password hashes are kept by the
   platform, apart from your models.
+- `withAuth` adds two models of the platform's own: `Session` (one per device) and `Identity` (what
+  a user signs in by). Don't declare them — a model of yours by either name is refused; yours may
+  point at a session, `t.one("Session")` ([Guests](#guests)).
 
 ## Who is calling
 
@@ -254,7 +257,8 @@ that needs one runs the provider's flow itself and ends it with `db.auth.signIn(
 ## Guests
 
 Every device has a session from its first call, before any sign-in. `db.auth.sessionId` is its
-id, and a model may point at it — data of a device, not of an account:
+id, and a model may point at it with `t.one("Session")` — the platform's model that `withAuth`
+adds — for data of a device, not of an account:
 
 ```ts
 const CartItem = model({

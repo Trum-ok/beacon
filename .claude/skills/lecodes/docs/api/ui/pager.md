@@ -14,6 +14,7 @@ slides inside a screen is a snapping `UIScrollable` ([containers.md](https://le.
 - go back inside a tab — the system back, a back button (`UIPager.pop`)
 - keep a header on screen while the screens under it change
 - build your own tab bar over a pager
+- use the system's own tab bar — iOS 26's Liquid Glass bar (`UITabs(defs, { bar: "system" })`)
 - draw the tab bar in design mockups (`defineTabs`)
 
 **Platforms:** every host; swiping between tabs, the slide of `select(i, true)` and the back press
@@ -50,7 +51,7 @@ sync, the active highlight, the safe-area padding and badges built in. Keys are 
 order; the buttons are named `tab-<id>` and the bar `tabbar` (flow tests tap them by name):
 
 ```ts
-UITabs(tabs: Record<string, { label: string, icon?: ImageSource, screen: UIScreen }>): UITabs
+UITabs(tabs: Record<string, { label: string, icon?: ImageSource, screen: UIScreen }>, options?: { bar?: "own" | "system" }): UITabs
 
 Router.init(tabs)                 // UITabs IS a UIScreen / Presentable
 
@@ -59,7 +60,7 @@ tabs.tab                          // active tab id (getter)
 tabs.onSelect((id, i) => console.log(id, i))   // bar tap, swipe, or select()
 tabs.badge("home", 3)             // count pill; `true` = dot; false/null/0/"" clears
 tabs.pager                        // the pager underneath (push/pop/depth)
-tabs.bar                          // the bar row
+tabs.bar                          // the bar row (with the system bar: its node)
 
 UITabs.current                    // the tabs whose page is visible, or null — from any screen, no reference threading
 UITabs.select("profile")          // UITabs.current.select(id); warns when no tabs are on screen
@@ -99,6 +100,51 @@ way). With no theme the bar is dark. To give ONE bar other colors, scope it:
 also carries the `active` style class (cascades to its content). `tabs.bar.style({...})` restyles
 the bar's box; for a fully custom bar, drop down to `UIPager` + your own row
 ([below](#your-own-tab-bar-over-uipager)).
+
+### The system tab bar: `bar: "system"`
+
+`UITabs(defs, { bar: "system" })` shows the platform's own tab bar — iOS 26's Liquid Glass
+capsule, drawn by UIKit — where the host draws one, and the drawn bar everywhere else (Android, the
+web, the desktop, iOS before 26), with no warning: the fallback is the declared behaviour. The
+choice is made once, at construction (`UIGlassTabBarNode.supported`); the app needs the native UI
+plugin, `"plugins": { "native-ui": "*" }` in `app.json`. The default, `bar: "own"`, is the drawn bar
+on every host.
+
+With the system bar the pager fills the whole screen and the bar FLOATS over its bottom (16 px from
+the sides, `comfort-bottom` + 8 over the bottom edge), so the content scrolls under the glass.
+Everything else is the same: the labels and icons come from the same defs, `select`, `onSelect`
+(a tap, a swipe, `select()`), `badge`, `UITabs.current` and the `tabbar` name work as with the drawn
+bar. A tap switches the tab at once, the tab-bar convention.
+
+The content inset is the tabs': inside a tab the bottom edge is the BAR's. `safe-bottom` is what
+the bar covers of the pager (its margin plus its height under the system bar; 0 over the drawn bar,
+which takes layout space of its own) and `comfort-bottom` is that plus the comfort knob — the
+tabs declare it on their pager ([a scope's own edges](https://le.codes/docs/api/ui/styling.md#an-areas-own-edges)). So a screen
+ends its scrollable with `pb: "comfort-bottom"` and is right as a tab under either bar, and on its
+own:
+
+```ts
+const rows = Array.from({ length: 30 }, (_, i) => UIText(`Post ${i + 1}`).style({ color: "white", p: 16 }))
+const list = UIScrollable(...rows).style({ flexGrow: 1, pt: "safe-top", pb: "comfort-bottom" })
+const feed = UIScreen(list)
+const profile = UIScreen(UIText("Profile").style({ color: "white" })).style({ p: 24, pt: "safe-top" })
+
+const tabs = UITabs({
+  feed:    { label: "Feed",    icon: assetIcon("lucide:house"), screen: feed },
+  profile: { label: "Profile", icon: assetIcon("lucide:user"),  screen: profile },
+}, { bar: "system" })
+Router.init(tabs)
+```
+
+The system bar is measured at its first layout: until then a tab reads the device's inset.
+
+With the system bar, `tabs.bar` is the [`UIGlassTabBarNode`](#the-system-tab-bar): `.style({...})`
+restyles its box and its colors — `tintColor` the selected tab, `color` the others, by default the
+theme's `accent` / `textMuted` like the drawn bar's; the system draws its own glass, so
+`backgroundColor` is not painted — its light or dark look is
+[`colorScheme`](https://le.codes/docs/api/ui/styling.md#light-or-dark-system-controls-colorscheme-all-elements) (the theme's,
+or `tabs.bar.style({ colorScheme: "dark" })`; not set, it follows the device). `tabs.bar.theme({...})` is the drawn bar's: recolor the system
+bar with `tabs.bar.style({ tintColor, color })`.
 
 ## Open a screen inside a tab: `UIPager.push`
 
@@ -324,6 +370,15 @@ pager.onSelect(i => buttons.forEach((b, j) => { b.class.active = i === j }))   /
 Router.init(UIScreen(pager.style({ flexGrow: 1 }), UIRow(buttons)))
 ```
 
+## The system tab bar
+
+The platform's own tab bar — iOS 26's Liquid Glass capsule, drawn by UIKit — is not an SDK element
+but the native UI plugin's host node `UIGlassTabBarNode` (`"plugins": { "native-ui": "*" }` in
+`app.json`). `UITabs` places and wires it for you with
+[`bar: "system"`](#the-system-tab-bar-bar-system); over a raw pager, place it yourself and switch the
+pager as the bar of your own above does; what a host node gives an app:
+[native-plugins.md](https://le.codes/docs/api/cookbook/native-plugins.md#step-7-ios-android-and-the-web-a-contract).
+
 ## Tab bar for design mockups: `defineTabs`
 
 `defineTabs` declares the tab bar without screens — the design-stage twin of `UITabs` (the same
@@ -356,8 +411,8 @@ on the theme's `bg`.
 
 ## `UIPager` vs `Router`
 
-`Router` navigates whole-screen destinations and cross-type moves (screen ↔ scene ↔ native view ↔
-video) at the app root; `UIPager` is a navigation region inside a screen. They coexist, and the
+`Router` navigates whole-screen destinations and cross-type moves (screen ↔ scene ↔ native view)
+at the app root; `UIPager` is a navigation region inside a screen. They coexist, and the
 verb decides: `UIPager.push` opens **within** the region (the bars stay), `Router.push` opens **on
 top** of everything (it covers the screen the pager lives in). `UIPager` is not itself a
 destination — you don't `open()` it or `Router.push` it; embed it in a screen.
@@ -366,4 +421,4 @@ destination — you don't `open()` it or `Router.push` it; embed it in a screen.
 
 - [Screens & Router](https://le.codes/docs/api/ui/screen-router.md) — the app's stack of screens, transitions, the back chain
 - [Containers § Carousel](https://le.codes/docs/api/ui/containers.md#carousel-that-snaps-to-each-card-snap) — slides that swipe inside a screen
-- [Theme](https://le.codes/docs/api/ui/theme.md) — the roles the tab bar reads
+- [Theme](https://le.codes/docs/api/ui/theme.md) — the roles the tab bars read

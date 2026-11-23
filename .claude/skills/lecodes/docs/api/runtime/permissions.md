@@ -1,10 +1,10 @@
 <!-- https://le.codes/docs/api/runtime/permissions.md -->
 # Permissions
 
-`permissions` asks the user for the camera, the microphone, the location or speech recognition,
-says what they answered, and opens the app's settings page after a refusal. The camera views and
-the plugins ask on their own; use it to ask earlier or to handle a no. Notifications are asked by
-`Push.register()` ([push.md](https://le.codes/docs/api/plugins/push.md)); picking a photo (`openFilePicker`) needs none.
+`permissions` asks the user for the camera, the microphone, the location, speech recognition or
+notifications, says what they answered, and opens the app's settings page after a refusal. The
+camera views, `notifications.schedule`, `Push.register()` and the plugins ask on their own; use it
+to ask earlier or to handle a no. Picking a photo (`openFilePicker`) needs none.
 
 - ask for the camera or the microphone before a feature needs it (`permissions.request`)
 - check whether a permission is already granted, without a dialog (`permissions.query`)
@@ -42,14 +42,14 @@ UIScreen(UIButton(UIText('Record')).onClick(record), hint).open()
 ```ts
 permissions.request(kind): Promise<PermissionState>   // the dialog when never asked; the state after
 
-type PermissionKind = 'camera' | 'microphone' | 'location' | 'speech'
+type PermissionKind = 'camera' | 'microphone' | 'location' | 'speech' | 'notifications'
 type PermissionState = 'granted' | 'denied' | 'prompt'
 ```
 
-`request` asks the user for the camera, the microphone, the location or speech recognition: it
-shows the OS dialog when they were never asked and resolves with their answer. Asked again, it
-resolves with the state as it stands, or the OS shows its dialog once more — that is the OS's
-call ([below](#what-each-platform-answers-ios-android-the-web)). Ask where the user expects it —
+`request` asks the user for the camera, the microphone, the location, speech recognition or
+notifications: it shows the OS dialog when they were never asked and resolves with their answer.
+Asked again, it resolves with the state as it stands, or the OS shows its dialog once more — that
+is the OS's call ([below](#what-each-platform-answers-ios-android-the-web)). Ask where the user expects it —
 the first tap on the record button, the first "share my location" — not at the app's start: a
 dialog nobody understands is a `"denied"` that stays.
 
@@ -70,10 +70,14 @@ UIScreen(UIButton(UIText('Start a video call')).onClick(startCall)).open()
 - `camera` and `microphone` are the device's. `location` is while the app is in use; there is no
   background location. `speech` is speech recognition's own permission: a dialog of its own on
   iOS, the microphone's on Android and the web. The `speech` plugin asks for `speech` and
-  `microphone` both.
+  `microphone` both. `notifications` is the one switch behind local notifications
+  ([notifications.md](https://le.codes/docs/api/runtime/notifications.md)) and remote push ([push.md](https://le.codes/docs/api/plugins/push.md)): iOS and
+  Android 13+ show a dialog, Android before 13 has none (the state is the app's notification
+  switch); on the desktop and the web it answers `"granted"` while the feature itself is absent.
 - The camera views and the plugins ask by themselves: `Router.push(view)` and `view.open()` of
   `CameraView`, `QRScanner` and `ARScene` ask before the view shows and reject with `The camera
-  permission was denied`; `AudioRecorder.start()`, `Geolocation` and the `speech` plugin reject
+  permission was denied` — a `UICameraNode` asks when its preview starts and sends that message to
+  `onError`; `AudioRecorder.start()`, `Geolocation` and the `speech` plugin reject
   with `e.message === 'denied'`. A `request` before them only moves the dialog to a better moment.
 - `request` and `query` reject (an error, not a state) for a kind the host does not ask for:
   `speech` on an iOS build without the `speech` plugin.
@@ -90,9 +94,9 @@ answers.
 permissions.query(kind): Promise<PermissionState>   // the state now, never a dialog
 ```
 
-`query` checks whether the camera, the microphone or the location is already granted, without a
-dialog: `"granted"`, `"denied"` (refused, or blocked by the device's policy) or `"prompt"` (never
-asked: `request` will show the dialog). Use it to choose what a screen shows — the feature, a
+`query` checks whether the camera, the microphone, the location, speech recognition or
+notifications are already granted, without a dialog: `"granted"`, `"denied"` (refused, or blocked
+by the device's policy) or `"prompt"` (never asked: `request` will show the dialog). Use it to choose what a screen shows — the feature, a
 button that asks, or the way to the settings.
 
 ```ts
@@ -204,7 +208,7 @@ dialog back after every answer.
 
 - The desktop and headless tests (`lecodes render` / `lecodes test`) have no dialog: `query` and
   `request` answer `"granted"` for every kind, and `openSettings` does nothing. Whether the feature
-  exists there is the feature's own answer (`CameraView.isSupported`, `Geolocation.isSupported`,
+  exists there is the feature's own answer (`CameraView.supported`, `Geolocation.supported`,
   a rejection of the call).
 - On Android, location granted as "approximate" counts as `"granted"`.
 - On the web a page served neither over https nor from localhost has no camera and no microphone:
@@ -249,7 +253,7 @@ rejects with `denied` when it was refused — the plugin's own code never shows 
 - [geolocation.md](https://le.codes/docs/api/plugins/geolocation.md) — `location`
 - [audio-recorder.md](https://le.codes/docs/api/plugins/audio-recorder.md), [speech.md](https://le.codes/docs/api/plugins/speech.md) — the
   microphone and `speech`
-- [push.md](https://le.codes/docs/api/plugins/push.md) — the notification permission
+- [notifications.md](https://le.codes/docs/api/runtime/notifications.md), [push.md](https://le.codes/docs/api/plugins/push.md) — the `notifications` permission
 - [files-share.md](https://le.codes/docs/api/runtime/files-share.md) — `openFilePicker`: the system's photo and file picker, no
   permission asked
 - [app.md](https://le.codes/docs/api/runtime/app.md) — `"pause"` / `"resume"`

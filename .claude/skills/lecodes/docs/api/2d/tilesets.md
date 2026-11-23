@@ -14,9 +14,9 @@ A map of plain atlas indices needs none of this: that is a [`Tilemap`](https://l
 - reuse one tile turned or mirrored instead of drawing a new one
 - generate a level in code with the same autotile rules
 
-**Platforms:** iOS, Android, desktop, the web player and the le.codes viewer app; not on the web
-(Web Lite), which has no `Tilemap` to draw the result — `defineTileset`, `Tileset.derive` and the
-tile helpers are plain TS and run there too; headless tests derive the tiles but never draw them.
+**Platforms:** iOS, Android, desktop, the web (Web Lite), the web player and the le.codes viewer
+app — `defineTileset`, `Tileset.derive` and the tile helpers are plain TS and run wherever the
+bundle does; headless tests derive the tiles but never draw them.
 
 ## At a glance
 
@@ -179,8 +179,11 @@ fence: {
   straights: [379, rot90(379)],                          // one straight, turned for the other axis
   ends: [187, rot90(187), rot180(187), rot270(187)],     // one end cap, all four ways
   corners: [57, rot90(57), rot180(57), rot270(57)],
-}
-edges: [652, flipX(rot270(652)), rot180(652), rot270(652)]  // a mirror when turning looks wrong
+},
+dirt: {
+  id: 2, kind: 'patch', fill: 135,
+  over: { '*': { edges: [652, flipX(rot270(652)), rot180(652), rot270(652)] } },   // a mirror when turning looks wrong
+},
 ```
 
 - `rot90 / rot180 / rot270` turn clockwise, `flipX` mirrors horizontally; they **compose** (group
@@ -238,5 +241,5 @@ main()
 ## Layering and seeds
 
 A map is either materials (carries `Autotile2D`) or raw — never mixed; put transparent path
-materials (fences) on their own tilemap node above the ground so the grass stays visible under the
-rails; `seed` reshuffles scatter variants (same seed → same map).
+materials (fences) on their own tilemap node above the ground (a higher `z`, see
+[draw order](https://le.codes/docs/api/2d/scene2d.md#draw-order)) so the grass stays visible under the rails; `seed` reshuffles scatter variants (same seed → same map).

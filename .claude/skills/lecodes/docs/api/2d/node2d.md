@@ -1,7 +1,8 @@
 <!-- https://le.codes/docs/api/2d/node2d.md -->
 # Node2D
 
-The base 2D scene node — a transform that draws nothing. [`Sprite`](https://le.codes/docs/api/2d/sprite.md) (an image) and
+The base 2D scene node — a transform that draws nothing. [`Sprite`](https://le.codes/docs/api/2d/sprite.md) (an image),
+[`Text2D`](https://le.codes/docs/api/2d/text2d.md) (text), [`Path2D`](https://le.codes/docs/api/2d/path2d.md) (lines and shapes) and
 [`Tilemap`](https://le.codes/docs/api/2d/tilemap.md) extend it, so everything here works on them too. A bare `Node2D` is a
 grouping parent, a marker or spawn point, or an invisible physics / trigger object.
 
@@ -14,8 +15,9 @@ grouping parent, a marker or spawn point, or an invisible physics / trigger obje
 - react to taps, collisions and finished animations on a node
 - remove a node and its children for good
 
-**Platforms:** iOS, Android, desktop, the web player, the le.codes viewer app; not on the web (Web
-Lite, `lecodes web`), where `new Node2D()` throws. Headless tests move nodes but draw nothing.
+**Platforms:** iOS, Android, desktop, the web (Web Lite), the web player, the le.codes viewer app;
+not in a `3d` / `core` engine variant of an app built with `lecodes app`, where `new Node2D()`
+throws. Headless tests move nodes but draw nothing.
 
 ## At a glance
 
@@ -35,26 +37,27 @@ async function main() {
   const wheelB = new Sprite({ texture: wheel, position: [10, 0] })
   cart.add(wheelA, wheelB)                  // children move with the cart
   cart.x += 40
-  scene.add(door, cart, wheelA, wheelB)     // the draw set is per node — children too
+  scene.add(door, cart)                     // the cart brings its wheels: a scene draws subtrees
   scene.open()
 }
 main()
 ```
 
-## Move, rotate and scale a node: position, rotation, scale, layer
+## Move, rotate and scale a node: position, rotation, scale, draw order
 
 Position, rotation and scale are local to the parent, **Y-up**; 1 unit = 1 logical px at camera
-zoom 1. `layer` / `z` set the draw order, `visible` hides the node. See
-[conventions](https://le.codes/docs/api/conventions.md).
+zoom 1. `renderPriority` / `z` set the draw order (with the scene's `ySort`, see
+[which draws on top](https://le.codes/docs/api/2d/scene2d.md#draw-order)), `visible` hides the node and everything under it.
+See [conventions](https://le.codes/docs/api/conventions.md).
 
 ```ts
 node.x, node.y                     // single-axis setters
 node.position = [120, 64]          // Vec2Like; getter returns a fresh Vec2
 node.rotation = 45                 // degrees, CCW
 node.scale = 2                     // number (uniform) or Vec2Like
-node.layer = 1                     // draw layer (int); higher layers render on top
-node.z = 5                         // intra-layer depth on non-Y-sorted layers (higher = on top)
-node.visible = false
+node.renderPriority = 6            // coarse draw order 0..7 (default 4); higher draws on top
+node.z = 5                         // order within one renderPriority (higher = on top); default 0
+node.visible = false               // hides the node and its whole subtree
 node.name = 'door'                 // optional plain-JS label (scene files stamp their node keys here)
 node.id                            // native entity id (readonly; 0 once destroyed)
 ```
@@ -131,9 +134,10 @@ on screen; pass `false` to keep the local values and snap to the new parent's fr
 descendant parents are rejected (no cycles).
 
 ::: note Note
-parenting does not add a child to the scene: a child is drawn once it is
-[in the draw set itself](https://le.codes/docs/api/2d/scene2d.md#nodes). And `parent` reads `null` while the parent is a loose
-root (not yet in a scene or under another node).
+a child goes where its parent is: parented under a node in a scene, it
+[joins that scene](https://le.codes/docs/api/2d/scene2d.md#nodes) and draws; under a node in no scene, it leaves it; detached
+(`setParent(null)`, `remove`), it stays in its scene as a root. A hidden parent hides it. And
+`parent` reads `null` while the parent is a loose root (not yet in a scene or under another node).
 :::
 
 ## A child's place in the world: `worldPosition`, `worldToLocal`, `localToWorld`
@@ -212,7 +216,7 @@ crate.physics.velocity = [0, 120]
 
 ## See also
 
-- [Scene2D](https://le.codes/docs/api/2d/scene2d.md) — adding nodes, layers, Y-sort
+- [Scene2D](https://le.codes/docs/api/2d/scene2d.md) — adding nodes, draw order, Y-sort
 - [Sprite](https://le.codes/docs/api/2d/sprite.md) — the textured node
 - [2D physics](https://le.codes/docs/api/2d/physics2d.md) — `Shape2D`, bodies, triggers, `enter`/`exit`
 - [Pointer events & gestures](https://le.codes/docs/api/runtime/touch.md) — `click`, `touchstart`, drags

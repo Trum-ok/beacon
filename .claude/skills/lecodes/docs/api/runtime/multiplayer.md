@@ -103,7 +103,10 @@ Net.isServer / Net.isClient / Net.supported: boolean
 
 - `Net.launch` reports the host's command-line flags. It never connects anything on its own.
   - `--server [--port N] [--max-clients N]` gives `{ role: "server", address: "", port, maxClients }`.
-  - `--connect ip:port` gives `{ role: "client", address, port: 40000, maxClients: 16 }`.
+  - `--connect ip:port` gives `{ role: "client", address: "ip:port", port: 40000, maxClients: 16 }`.
+    `address` is the flag's value whole, its port included — pass it to `Net.connect({ address })`
+    as is. `port` and `maxClients` are only the listen defaults (or `--port` / `--max-clients`),
+    and a client does not use them.
   - `lecodes serve` and `lecodes desktop run --server | --connect` pass these flags.
 - `Net.listen` options:
   - `port`: default 40000.
@@ -290,7 +293,8 @@ writes `state`, and the whole state goes out in every snapshot, 20 per second.
 node.replicated / node.get(Replicated)     // the aspect, same members on both sides:
 rep.state                  // server: write it · client, remote: interpolated · client, own: newest authoritative
 rep.netId / rep.isMine / rep.simulated / rep.ownerPlayer / rep.correction / rep.input(inp) / rep.hasInput
-rep.entity: NetEntity      // the record: netId, kind, ownerId (0 = the server's own), owner, state, node
+rep.entity: NetEntity      // the record client() receives: netId, kind, ownerId (0 = the server's own), owner,
+                           // state, node, and isMine / simulated / correction / input(inp) / hasInput as above
 rep.entity.on("state", (state) => …) / .off("state", cb)   // client: state was refreshed
 ```
 
@@ -299,6 +303,8 @@ rep.entity.on("state", (state) => …) / .off("state", cb)   // client: state wa
   `"pos+rot"` adds `state.rot`, a quaternion `[x, y, z, w]`. Declaring either without that field
   throws.
 - **`client(rep, scene)`** runs on a client when the server spawns an entity of this kind.
+  - `rep` is the entity's `NetEntity` record, not the aspect: `rep.isMine`, `rep.state`,
+    `rep.owner` (the aspect's `ownerPlayer`).
   - Return the node, and add it to the scene yourself: `scene` is the open `Scene` or `null`.
   - The SDK attaches `Replicated` to the node you return and destroys it on despawn.
   - The factory may be assigned later (`Kind.client = …`), from the client's own module.

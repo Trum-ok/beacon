@@ -1,7 +1,7 @@
 <!-- https://le.codes/docs/api/3d/physics.md -->
 # 3D physics
 
-Jolt-backed 3D physics as node [aspects](https://le.codes/docs/api/core/aspects.md): `Shape` is the collision geometry,
+3D physics as node [aspects](https://le.codes/docs/api/core/aspects.md): `Shape` is the collision geometry,
 plus `Physics` for a rigid body, `Trigger` for a sensor zone, `CharacterController` for a walking
 player. A car is a [`Vehicle`](https://le.codes/docs/api/3d/vehicle.md), a falling skeleton a [`Ragdoll`](https://le.codes/docs/api/3d/ragdoll.md); 2D games
 use [`Shape2D` / `Physics2D`](https://le.codes/docs/api/2d/physics2d.md).
@@ -57,17 +57,17 @@ variant from the bundle (a body, a character or a ray cast puts it on `full`), s
 when app.json forces `"ios": { "variant": "3d" }` / `"android": { "variant": "3d" }` — the sync
 warns.
 
-The engine is JoltPhysics (`creator-physics`). The native hosts link it — desktop, iOS, Android and
+The physics subsystem is available in the native hosts — desktop, iOS, Android and
 the windowless `lecodes-server` behind `lecodes render --sim` / `lecodes test --sim` — and the web
 player runs it compiled to wasm; Web Lite (`lecodes web`) fetches a wasm copy when the bundle names
 a physics call. The **headless renderer** (`lecodes render` / `lecodes test` without `--sim` or
-`--desktop`) runs a separately built wasm copy that lags the native engine:
+`--desktop`) runs a separately built wasm copy of it (the same copy as Web Lite):
 
 | on the headless renderer | |
 |---|---|
 | rigid bodies, impulses, friction, contact and trigger events, raycasts, mesh colliders, `CharacterController` | the same numbers as `--sim` |
-| [`Vehicle`](https://le.codes/docs/api/3d/vehicle.md) | the host refuses the car's settings — it never moves |
-| [`Ragdoll`](https://le.codes/docs/api/3d/ragdoll.md) | the host refuses the parts — `activate()` returns `false` |
+| [`Vehicle`](https://le.codes/docs/api/3d/vehicle.md) | the car drives — its numbers close to `--sim`, not equal (a few decimetres apart after 50 m) |
+| [`Ragdoll`](https://le.codes/docs/api/3d/ragdoll.md) | `activate()` returns `true`; the body falls and settles |
 | `shape.fit()` on a node without a mesh of its own (a `Model` root) | nothing to measure — it warns and changes nothing |
 
 Test physics with `--sim` (the real engine, no GPU, no window) or `--desktop`.
@@ -174,7 +174,7 @@ main()
   doesn't move under simulation. It works for `static` / `kinematic` bodies, `Trigger`s, the bare
   pick body (precise clicks) and as ground for a `CharacterController`. A **dynamic** body cannot be
   a triangle mesh (the engine has no mass model for one) — `Physics` throws; use `'convex'`.
-- `mesh: 'convex'` is the **convex hull** of the vertices (Jolt keeps ≤ 256 hull points) — works
+- `mesh: 'convex'` is the **convex hull** of the vertices (at most 256 hull points) — works
   for every motion type, the right choice for dynamic props that a box/sphere fits badly.
 - The triangles come from the node itself: a `Mesh`'s `geometry` or a `Model`'s GLB (every
   non-skinned triangle primitive, baked with its sub-node transforms — the **bind pose**; skinned
@@ -216,7 +216,7 @@ node.aspect(Physics, {
   friction?: number                             // surface friction; default 0.6 (see below)
 })
 
-node.physics.id                        // native Jolt body id; 0 = not attached / no physics support
+node.physics.id                        // physics body id; 0 = not attached / no physics support
 node.physics.friction                  // get / set at runtime — an ice patch that melts
 node.physics.velocity                  // Vec3, world units/s — get (fresh copy) / set
 node.physics.angularVelocity           // Vec3, DEGREES/s about each world axis — get / set
@@ -240,7 +240,7 @@ be a silent no-op (the next sync overwrote it); now it is the move.
 
 **`quaternion` / `eulerAngles` writes are routed the same way**, and so are the translation and
 rotation halves of a `matrix` / `worldMatrix` write. Two things are deliberately *not* routed: a
-node's `scale` (a Jolt shape is built at a fixed size — that is `Shape`'s job, via its dimensions or
+node's `scale` (a collision shape is built at a fixed size — that is `Shape`'s job, via its dimensions or
 `fit()`), and a **`CharacterController`'s rotation**, which stays node-side because a capsule is
 symmetric about its up axis and the engine never simulates its yaw.
 
@@ -293,7 +293,7 @@ surprise people:
 - **The two bodies COMBINE** as `sqrt(a × b)`, so the *lower* value wins the argument — a grippy
   crate on a slippery floor still slides.
 - **The default `0.6` is a neutral solid surface**, not a real one. It is deliberately higher than
-  the raw Jolt default of 0.2, which is ice by game standards — a 0.2 floor caps everything standing
+  the underlying default of 0.2, which is ice by game standards — a 0.2 floor caps everything standing
   on it, and a [`Vehicle`](https://le.codes/docs/api/3d/vehicle.md)'s tires (which read the GROUND body's friction) would deliver
   only `sqrt(1.2 × 0.2) ≈ 0.49` at the road tire's peak, half a g of cornering. Still **name the
   surface** where it matters: tarmac a car should really corner on is `1`.
@@ -335,7 +335,7 @@ goal.addEventListener('enter', other => console.log(`${other.name} scored`))
 
 ## Player character movement: `CharacterController`
 
-Jolt `CharacterVirtual` — a collide-and-slide controller, **not** a rigid body: no bouncing or
+The character uses a collide-and-slide controller, **not** a rigid body: no bouncing or
 tipping, crisp control, built-in stair stepping and slope handling. Requires a `Shape` (a capsule
 is recommended; `mesh: true` throws) and does not use `Physics`.
 
@@ -409,7 +409,7 @@ scene.add(hero).system(HeroControls)
 
 For a swimmer, a flyer or a drone the vertical is muscle-driven too, so the whole velocity becomes a
 per-frame command and `move()` takes three components. Zero gravity also turns off **stick-to-floor**
-and **stair stepping** — otherwise Jolt would keep snapping a flying character down to the floor it
+and **stair stepping** — otherwise the controller would keep snapping a flying character down to the floor it
 passes over.
 
 ```ts
@@ -498,7 +498,40 @@ write again, and that retry *is* the headroom test. It is exact, because it trie
 hand-rolled raycast can only approximate it (a ray is an infinitely thin line, a capsule has girth).
 
 The **feet stay planted** across a resize: the character shifts by the change in the collider's lower
-bound, so it neither hovers after crouching nor sinks after standing.
+bound, so it neither hovers after crouching nor sinks after standing. The node is the capsule's
+*centre*, so it has **already moved by that difference when the write returns** — `hero.position.y`
+read on the next line holds the new height, before any physics step.
+
+**A first-person camera hangs off the feet, not the node.** The capsule swaps in one step; the eye
+should glide. Keep the two apart:
+
+```ts
+const feetOf = (c: { halfHeight: number, radius: number }) => c.halfHeight + c.radius   // centre → ground
+let worn = STANDING, eyeHeight = 1.62
+
+// `worn` = the capsule the body is ACTUALLY wearing: the new one after a write that took, the old
+// one while `resizing` says the stand-up was refused
+hero.shape.capsule = wantCrouch ? CROUCHED : STANDING
+if (!hero.controller.resizing) worn = wantCrouch ? CROUCHED : STANDING
+
+const ground = hero.position.y - feetOf(worn)                                        // continuous across the swap
+eyeHeight = Mathf.moveTowards(eyeHeight, worn === CROUCHED ? 1.15 : 1.62, 3 * dt)   // the glide
+camera.position = [hero.position.x, ground + eyeHeight, hero.position.z]
+```
+
+`ground` does not move at the swap — the node and `feetOf(worn)` change by the same amount in the same
+call — so the only motion the eye sees is `eyeHeight` easing. Get either half wrong and the camera pops
+by the feet difference: it jumps **up** at the crouch and **down** at the stand-up, then eases back.
+That signature means `worn` switched and the body did not, i.e. the write never reached the character.
+
+**Write the property; don't re-attach.** `hero.aspect(Shape, { capsule: CROUCHED })` is not a resize:
+`aspect()` always builds a fresh instance. A fresh Shape on a character node is handed to the
+character too, so the stance still changes, but it is a rebuild per stance and it strands any
+`hero.shape` you held. The resize is `hero.shape.capsule = …`.
+
+For a third-person character the model under the node rises by the feet difference when the capsule
+shrinks (the node dropped; the mesh is its child). Parent the visuals to a child held at
+`-feetOf(worn)` below the node — the feet — and let the stance animation do the rest.
 
 ::: note Note
 the controller collides with solid bodies but **passes through triggers**, and (v1) it

@@ -10,16 +10,16 @@ draws nothing: to show the position on a map, pass `[pos.longitude, pos.latitude
 - track the user's location as they move, and stop when the screen closes
 - get a precise GPS fix, or give up when none arrives in time
 - ask for the location permission at the right moment and handle a refusal
-- turn location on for the app and check the device has it (`Geolocation.isSupported`)
+- turn location on for the app and check the device has it (`Geolocation.supported`)
 - measure the distance from the user to a place
 
-**Platforms:** iOS, Android, the web and the web player; not on desktop or in headless tests — check `Geolocation.isSupported`.
+**Platforms:** iOS, Android, the web and the web player; not on desktop; in headless tests only when the flow sets a location ([below](#test-a-screen-that-uses-the-location-the-flows-location)) — check `Geolocation.supported`.
 
 ## At a glance
 
 ```ts
 // app.json: "plugins": { "geolocation": "*" }
-if (Geolocation.isSupported) {
+if (Geolocation.supported) {
   Geolocation.getCurrent()                                     // one fix; the OS asks for the permission the first time
     .then(pos => console.log(pos.latitude, pos.longitude, '±' + pos.accuracy + ' m'))
     .catch(e => console.log('no fix:', e.message))             // "denied" | "unavailable" | "timeout"
@@ -32,12 +32,12 @@ if (Geolocation.isSupported) {
 }
 ```
 
-## Add location to the app: `app.json` and `isSupported`
+## Add location to the app: `app.json` and `supported`
 
 Location comes from the `geolocation` plugin: list it in the project's `app.json` —
 `"plugins": { "geolocation": "*" }` (a project without an `app.json` can start one with just that
-key) — and guard the feature with `Geolocation.isSupported`, which is `false` on desktop, in
-headless tests and wherever the app does not list the plugin. There, `getCurrent` and `watch`
+key) — and guard the feature with `Geolocation.supported`, which is `false` on desktop, in a
+headless test that sets no location and wherever the app does not list the plugin. There, `getCurrent` and `watch`
 reject at once with an error that says so, before any permission prompt.
 
 The list is one for every platform (the bundle's `// plugins:` header): a plugin it does not name
@@ -53,7 +53,7 @@ const findNearby = () => Geolocation.getCurrent()
   .catch(e => { near.value = 'No location: ' + e.message })
 
 UIScreen(
-  Geolocation.isSupported
+  Geolocation.supported
     ? UIButton(UIText('Stores near me')).onClick(findNearby)
     : UIText('Location is not available here: type a city instead'),
   UIText(() => near.value),
@@ -147,7 +147,10 @@ provider, the browser its default); `true` asks for the best the device has (iOS
 Android's GPS provider, the browser's high-accuracy mode) — a slower first fix, more battery, and
 indoors maybe none at all. `timeout` makes `getCurrent` reject with `"timeout"` after that many
 milliseconds; without it the call waits as long as the platform takes. `watch` reads
-`highAccuracy` only, and while a watch runs a second one's options are ignored.
+`highAccuracy` only, and while a watch runs a second one's options are ignored. A precise `watch`
+does not wait for the satellites: on Android the first fixes come from the network within a second
+or two (an accuracy of tens of meters), GPS fixes replace them once they arrive, and the network
+takes over again when GPS is lost for 10 s (indoors) — draw `accuracy` so the user sees which it is.
 
 ```ts
 const main = async () => {
@@ -238,10 +241,40 @@ Geolocation.getCurrent()
   .catch(e => console.log('no location:', e.message))
 ```
 
+## Test a screen that uses the location: the flow's `location`
+
+A headless run (`lecodes test`, `lecodes render --script`) has no receiver: the flow says where the
+device is. `"location"` in the flow's envelope gives the app the geolocation service, answered
+from that position; a step `{ "location": … }` then moves the device.
+
+```json
+{
+  "location": { "latitude": 58.0105, "longitude": 56.2415, "accuracy": 15 },
+  "steps": [
+    { "tap": "Where am I?", "expect": { "text": "58.01050, 56.24150 (±15 m)" } },
+    { "location": { "latitude": 58.0200, "longitude": 56.2500 }, "expect": { "text": "58.02000" } },
+    { "location": "denied" }
+  ]
+}
+```
+
+| `location` | the app sees |
+| --- | --- |
+| `{ "latitude", "longitude" }` | a fix there: `getCurrent` answers it, a live `watch` gets it each time a step sets another. `accuracy` (meters, default 10), `heading`, `speed`, `altitude` are optional — the last three `null` when left out |
+| `"none"` | location allowed, no fix yet: a `watch` starts and stays quiet, `getCurrent` waits for the next position (or rejects with `"timeout"` after its `timeout` of the flow's clock) |
+| `"denied"` | the person refused: `getCurrent` and `watch` reject with `"denied"`, `permissions.query("location")` answers `"denied"` |
+
+Without the key there is no service at all — `Geolocation.supported` is `false`, the branch for a
+device without location. A watch that is already live is not told of a later `"denied"`, as on a
+phone. In a flow of several `clients`, each may have a `location` of its own in its envelope entry,
+and a `location` step names its client like any other step. A screen that also shows a map names
+the view too: `"nativeViews": { "map": "Map" }` ([NativeView](https://le.codes/docs/api/ui/native-view.md)). In code:
+`createSession(js, { location })`, then `session.location(next)`.
+
 ## See also
 
 - [MapView](https://le.codes/docs/api/plugins/map-view.md) — `setUserLocation` draws the position on a map
 - [Permissions](https://le.codes/docs/api/runtime/permissions.md) — `permissions.query / request('location')`, `openSettings()`
 - [App](https://le.codes/docs/api/runtime/app.md) — `pause` / `resume`, when the app leaves the foreground
 - [Conventions — host gating](https://le.codes/docs/api/conventions.md#host-gating-features-that-can-be-absent) —
-  `isSupported` guards (`Physics.supported`, `QRScanner.isSupported`)
+  `supported` guards (`Physics.supported`, `QRScanner.supported`)

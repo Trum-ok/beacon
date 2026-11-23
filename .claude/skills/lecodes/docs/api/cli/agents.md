@@ -56,6 +56,9 @@ Run `lecodes test` before calling anything done.
   no account needed for `dev`, `render`, `test`, `compile`, `desktop run`.
 - **`--entry <file>`** picks the entry point on `compile`, `dev`, `render`, `test`, `desktop run`,
   `desktop build`, `navmesh bake`, `lightmap bake` and `app build desktop` (default `main.ts`).
+  Without it the entry is the file nothing imports; when several files qualify and none is
+  `main.ts`, `render` and `test` stop with an error naming them (`compile` / `dev` only warn), so a
+  stray unimported `.ts` never runs as the app by mistake.
   `asset()` calls are collected from the entry's import graph: an entry ships only what it imports,
   and a missing `asset()` file is a compile error.
 - **`.env` next to `app.json`** holds the CLI's knobs — `LECODES_*` and `CREATOR_*` keys only, a

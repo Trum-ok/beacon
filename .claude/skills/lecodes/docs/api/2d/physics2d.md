@@ -1,7 +1,7 @@
 <!-- https://le.codes/docs/api/2d/physics2d.md -->
 # 2D physics
 
-Box2D-backed physics as aspects on [`Node2D`](https://le.codes/docs/api/2d/node2d.md). Five pieces:
+2D physics as aspects on [`Node2D`](https://le.codes/docs/api/2d/node2d.md). Five pieces:
 
 - **`Shape2D`** — pure geometry (accessor `node.shape`). Does nothing alone; the others turn it into
   a fixture.
@@ -56,7 +56,7 @@ No `Physics2D.configure()` anywhere: the world builds itself on the first body.
 ```ts
 Physics2D.configure(config?: {
   gravity?: Vec2Like        // world units/s², Y-up (down = negative Y); default [0, -980]
-  pixelsPerMeter?: number   // tunes Box2D's internal tolerances; you author in world units; default 64
+  pixelsPerMeter?: number   // tunes the physics subsystem’s internal tolerances; you author in world units; default 64
   subSteps?: number         // solver sub-steps per fixed step; default 4
 })
 
@@ -93,8 +93,8 @@ with many bodies, at the cost of stutter between steps.
 
 On a build without physics support the whole family is **silently inert**: bodies get `id` 0, every
 call no-ops, no events fire. Guard gameplay that depends on physics with `Physics2D.supported`,
-which is false (never a throw) where there is no 2D engine at all — the web (Web Lite), a `3d` /
-`core` engine variant.
+which is false (never a throw) where there is no 2D engine at all — a `3d` / `core` engine
+variant of an app built with `lecodes app`.
 
 ## `Shape2D` — geometry
 
@@ -150,7 +150,7 @@ points, concave, and **seam-free**, because its segments know their neighbours a
 normal from an internal vertex. (Splitting one flat surface into a row of boxes does — a body sliding
 over the joint catches on an edge that isn't visually there.)
 
-Pass only the points that should be solid; the tangent points Box2D needs at the ends are synthesised
+Pass only the points that should be solid; the tangent points needed at the ends are synthesised
 for you.
 
 ::: note Note
@@ -404,7 +404,7 @@ Every surface the mover pushed out of during the last step (at most 8), with the
 at the character. Wall jumps and box pushing are written against this.
 
 ::: note Note
-solid contacts do **not** arrive as `enter` events — the mover is not a Box2D body.
+solid contacts do **not** arrive as `enter` events — the mover is not a rigid body.
 Sensor overlaps do.
 :::
 
@@ -479,7 +479,7 @@ Physics2D.overlapCapsule(from, to, radius, q?): Node2D[]
 ```
 
 Queries see sensors and characters as well as solid bodies. `ignore` is the "don't hit myself" case
-— a ray fired from inside its own body needs it, and Box2D's closest-ray API cannot express it.
+— a ray fired from inside its own body needs it, and the closest-ray query cannot express it.
 
 `overlapCapsule` is the shape a **directed** question has: a beam with width, a sword arc, "does my
 radius fit through this gap" — none of which an axis-aligned box can express. It is also the

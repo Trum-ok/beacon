@@ -14,8 +14,8 @@ writes these files; hand edits are preserved. For a sheet driven from code, atta
 - preload a sprite sheet's image
 - put a collider on a sprite made from a sheet
 
-**Platforms:** iOS, Android, desktop and the web player; not on the web (Web Lite); headless tests
-load and animate it but draw nothing.
+**Platforms:** iOS, Android, desktop, the web (Web Lite) and the web player; headless tests load
+and animate it but draw nothing.
 
 ## At a glance
 
@@ -56,10 +56,10 @@ export default defineSpriteSheet({
 import hero from './hero.sprite'
 import props from './props.sprite'
 
-const scene = new Scene2D()
-scene.add(props.make('tree', { position: [80, 144], layer: 1 }))
-scene.add(props.make('water', { position: [0, 0] }))    // sliced, no clips → loops on its own
-const player = hero.make('hero', { clip: 'idle', layer: 1 })
+const scene = new Scene2D({ ySort: true })               // the tree and the hero sort by their feet
+scene.add(props.make('tree', { position: [80, 144] }))
+scene.add(props.make('water', { position: [0, 0], z: -1 }))   // sliced, no clips → loops on its own; under the rest
+const player = hero.make('hero', { clip: 'idle' })
 scene.add(player)
 player.anim.play('walk', [1, 0])                          // walk, facing east
 scene.open()
@@ -103,7 +103,7 @@ clips — each tier opt-in:
 ```ts
 sheet.make(name, opts & { clip: string }): Sprite & { anim: SpriteAnimation }  // starts a clip
 sheet.make(name, opts?): Sprite
-// opts: { position?, layer?, anchor?, clip?, direction? }
+// opts: { position?, renderPriority?, z?, anchor?, clip?, direction? }
 ```
 
 `make()` assembles the node's ART: frame, world size, anchor, animation. An unknown name throws.

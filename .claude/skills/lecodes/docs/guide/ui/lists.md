@@ -34,20 +34,20 @@ const screen = UIScreen(
       const n = habits.value.length
       habits.value = [...habits.value, { id: n, title: `Habit ${n + 1}`, time: "21:00" }]
     }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)", pb: "max(safe-bottom, 20px)" })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top", pb: "comfort-bottom" })
 
 screen.open()
 ```
 
 Scroll the list in the phone: the header and the button stay put, only the middle moves. What matters here:
 
-- `flexGrow: 1` gives the scroll all the space between the chrome and the button. `UIScrollable` is the only container with `flexShrink: 1` by default, so it **shrinks and scrolls** instead of pushing the button off-screen. If a wrapper `UIColumn` appears between it and the screen, that wrapper needs `flexShrink: 1` by hand.
+- `flexGrow: 1` gives the scroll all the space between the chrome and the button. `UIScrollable` defaults to `flexShrink: 1` (so do `UIVirtualizedList` and `UIPager`), so it **shrinks and scrolls** instead of pushing the button off-screen. A wrapper `UIColumn` between it and the screen shrinks too as long as it has `flexGrow` (`flexGrow > 0` implies `flexShrink: 1`); only a wrapper with neither a size nor `flexGrow` needs `flexShrink: 1` by hand.
 - Function children work here too: `UIScrollable(() => habits.value.map(HabitRow))` is the same reactive list as in the state step. No more `UISpacer`: the scroll takes the remainder itself.
 - `gap` and padding are properties of the scroll itself; `showScrollbar: false` hides the bar.
 - Pull-to-refresh — `.onRefresh(async () => …)` — lives on the scroll as well (it's a no-op in the web simulator, real on a phone). The `.onScroll(pos => …)` event reports the position in logical px.
 
 :::caution
-`UIScrollable` has no `scrollTo` — its position can't be set from code. When you need programmatic scrolling (to a row, to the end), use the `UIVirtualizedList` from the section below.
+The position can be set from code too — `scrollTo(px)`, `scrollToEnd()`, `scrollToElement(el)` — and read back from `scrollPosition` / `scrollMax`. Only after the first layout, though: before it `scrollMax` is 0, so an early `scrollToEnd()` goes nowhere, and `scrollToElement` returns `false` — call it again from `onLayout`.
 :::
 
 ## A horizontal strip
@@ -82,7 +82,7 @@ const screen = UIScreen(
 
   UIText(() => days[selected.value].format("dddd, D MMMM"))
     .style({ color: MUTED, fontSize: 15, px: 20 }),
-).style({ bgColor: "#0e0e12", pt: "max(safe-top, 24px)" })
+).style({ bgColor: "#0e0e12", pt: "comfort-top" })
 
 screen.open()
 ```
@@ -96,7 +96,7 @@ screen.open()
 
 Function children and `UIScrollable` create **all** rows up front. For a dozen cards that's right; for a year of check-in history it's not: hundreds of elements in the tree cost memory and startup time. `UIVirtualizedList` mounts only the rows near the visible area (plus a small buffer) and recycles them as you scroll.
 
-Data is fed **imperatively**: the list is created once, then `setData` / `append` / `update`. Three required config fields: a stable row key, a height estimate and a render function:
+The rows come one of two ways. Here it's `data: () => entries.value` — a function over signals, the same idea as function children: write the signal and the list follows, matching rows by key. The other way is by hand, through `setData` / `append` / `update`. Either way the list is created once and never rebuilt. Besides `data`, three config fields are required: a stable row key, a height estimate and a render function:
 
 ```ts
 const MUTED = "#8a8a93"
@@ -109,9 +109,13 @@ const makeEntries = (from: number, count: number): Entry[] =>
     return { id: i, day: date().subtract(Math.floor(i / 4), "day").format("D MMMM"), title: TITLES[i % 4], done: i % 3 !== 0 }
   })
 
-const total = signal(200)
+const entries = signal(makeEntries(0, 200))
+const toggle = (e: Entry) => {
+  entries.value = entries.value.map((x) => (x.id === e.id ? { ...x, done: !x.done } : x))
+}
 
 const list = UIVirtualizedList<Entry>({
+  data: () => entries.value,                     // the rows: write the signal, the list follows
   keyOf: (e) => String(e.id),                    // a stable key — not the index
   estimatedHeight: 56,                           // a guess until the first measurement
   render: (e) =>                                 // a pure function of the data item
@@ -123,35 +127,33 @@ const list = UIVirtualizedList<Entry>({
       ).style({ flexGrow: 1, gap: 2 }),
     )
       .style({ px: 20, height: 56, gap: 12, $pressed: { opacity: 0.6 } })
-      .onClick(() => list.update({ ...e, done: !e.done })),   // change a row — through update
+      .onClick(() => toggle(e)),                 // a new object under the same key — the row re-renders
 })
   .style({ flexGrow: 1 })
   .onEndReached(600, () => {                     // load more near the bottom edge
-    list.append(...makeEntries(total.value, 100))
-    total.value += 100
+    entries.value = [...entries.value, ...makeEntries(entries.value.length, 100)]
   })
-
-list.setData(makeEntries(0, 200))
 
 const screen = UIScreen(
   UIRow(
     UIText("History").style({ color: "white", fontSize: 32, fontWeight: 800, flexGrow: 1 }),
-    UIText(() => `${total.value} entries`).style({ color: MUTED, fontSize: 13 }),
+    UIText(() => `${entries.value.length} entries`).style({ color: MUTED, fontSize: 13 }),
   ).style({ px: 20, pb: 12, alignItems: "flex-end" }),
   list,
-).style({ bgColor: "#0e0e12", pt: "max(safe-top, 24px)" })
+).style({ bgColor: "#0e0e12", pt: "comfort-top" })
 
 screen.open()
 ```
 
-Scroll down — near the end the list tops itself up with another hundred rows and the counter in the header updates. Tap a row — the check mark flips through `update`. The rules at work here:
+Scroll down — near the end the list tops itself up with another hundred rows and the counter in the header updates. Tap a row — the check mark flips: `toggle` writes a new object under the same key, and only that row re-renders. The rules at work here:
 
-- **`keyOf` is a stable id**, not an index: the list matches rows by key across `setData`, `update` and `removeByKey`.
-- **`render` is a pure function of the item.** A row can be unmounted and rebuilt at any moment as it leaves and re-enters the window — so it must not read outside mutable state. To change a mounted row, change the data and call `.update(item)`.
+- **`keyOf` is a stable id**, not an index: on every write the list matches rows by key — that's how it tells an append from an insert or a removal and leaves the other rows alone.
+- **`render` is a pure function of the item.** A row can be unmounted and rebuilt at any moment as it leaves and re-enters the window — so it must not read outside mutable state. To change a mounted row, put a new item object under the same key — that's what `toggle` does.
 - `estimatedHeight` matters only until the first measurement; a closer guess just reduces scroll jitter.
 - **The list has no intrinsic height** — without `flexGrow: 1` (or a `height`) it collapses to zero and shows nothing.
 - `onEndReached(threshold, cb)` — the px threshold comes **first**; the callback fires once on entering the zone and again only after the user has scrolled back out of it. Keep your own "loading" / "exhausted" flags.
-- There's also `prepend` (chat history — no scroll jump), `inverted: true` (chat: first row at the bottom), `scrollTo` / `scrollToKey` / `scrollToEnd` — the things `UIScrollable` lacks.
+- Leave `data` out and you feed the list by hand: `setData` / `append` / `prepend` / `update` / `removeByKey`. The two never mix on one list.
+- For a chat there's `inverted: true`: the first layout starts scrolled to the end, and rows appended while the list sits at the bottom scroll into view. Older rows written above the visible ones cause no scroll jump. Like `UIScrollable`, the list scrolls from code (`scrollTo`, `scrollToEnd`) and adds its own `scrollToKey(key)` — straight to a row by its key.
 
 ## The whole screen
 
@@ -159,7 +161,7 @@ The tracker's "Today" screen in its new layout: a fixed header and day strip, a 
 
 ```ts
 const colors = theme({ bg: "#0e0e12", card: "#1a1a20", muted: "#8a8a93", accent: "#FF4032" })
-theme({ color: "#ffffff" })
+theme({ text: "#ffffff" })
 const type = {
   h1: { fontSize: 32, fontWeight: 800 } as Style<UIText>,
   body: { fontSize: 16, fontWeight: 600 } as Style<UIText>,
@@ -216,7 +218,7 @@ const screen = UIScreen(
 
   UIButton(UIText("+ New habit").style({ ...type.body, fontWeight: 700, color: "#ffffff" }))
     .style({ bgColor: colors.accent, borderRadius: 16, p: 16, mx: 20, $pressed: { opacity: 0.8 } }),
-).style({ bgColor: colors.bg, pt: "max(safe-top, 24px)", pb: "max(safe-bottom, 20px)" })
+).style({ bgColor: colors.bg, pt: "comfort-top", pb: "comfort-bottom" })
 
 screen.open()
 ```
@@ -225,10 +227,10 @@ The horizontal padding moved from the screen onto the elements (`px: 20`, `mx: 2
 
 ## What you learned
 
-- The screen doesn't scroll: chrome + one `UIScrollable` body with `flexGrow: 1`; it's the only element that shrinks on its own (`flexShrink: 1`).
+- The screen doesn't scroll: chrome + one `UIScrollable` body with `flexGrow: 1`; scrolls, virtualized lists and pagers shrink on their own (`flexShrink: 1`), and so does anything with `flexGrow`.
 - A horizontal strip is the same scroll with `scrollDirection: "horizontal"`; padding goes on it, `flexShrink: 0` protects its height, `snap` makes a pager.
-- `UIVirtualizedList` is for long and growing data: a stable `keyOf`, a pure `render`, `estimatedHeight`, a mandatory size; data via `setData` / `append` / `update`; paging via `onEndReached(threshold, cb)`.
-- Programmatic scrolling exists only on the virtualized list.
+- `UIVirtualizedList` is for long and growing data: a stable `keyOf`, a pure `render`, `estimatedHeight`, a mandatory size; rows from `data: () => signal.value` (or by hand via `setData` / `append` / `update`); paging via `onEndReached(threshold, cb)`.
+- Both scroll from code: `scrollTo` / `scrollToEnd`, plus `scrollToElement` on `UIScrollable` and `scrollToKey` on the list.
 
 Reference: [Containers](https://le.codes/docs/api/ui/containers.md) · [Virtualized lists](https://le.codes/docs/api/ui/virtualized-list.md) · [Screens & Router](https://le.codes/docs/api/ui/screen-router.md) · [Dates](https://le.codes/docs/api/runtime/datetime.md).
 

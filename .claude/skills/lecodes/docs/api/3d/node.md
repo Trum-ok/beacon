@@ -36,12 +36,10 @@ node.scale = 2                    // uniform, or [sx, sy, sz]
 node.matrix = Mat4.compose([0, 1, 0], Quat.identity, 1)   // full local TRS
 ```
 
-Getters return fresh `Vec3` / `Quat` / `Mat4` **copies** — mutating one never touches the node. One
-exception is compiled in: the direct spelling `node.position.x = 3` is rewritten to `node.x = 3` (the
-chisel `comp_write` pass), so it works — but a copy you STORED first is still a copy:
+Getters return fresh `Vec3` / `Quat` / `Mat4` **copies** — mutating a stored copy does not update the node. Direct assignment such as `node.position.x = 3` updates the node; a value stored in a separate variable remains a copy:
 
 ```ts
-node.position.x = 3                                    // ✓ compiled to node.x = 3 (direct spelling only)
+node.position.x = 3                                    // ✓ updates the node directly
 node.x = 3                                             // ✓ single-axis setter
 const p = node.position; p.x = 3                       // ✗ silent no-op — a stored copy
 const p = node.position; p.y += 1; node.position = p   // ✓ mutate a local, assign back
@@ -129,8 +127,10 @@ Runs natively on the game clock — it pauses with the game; `clock: 'ui'` runs 
 JS per frame; `duration` is in **milliseconds**. `eulerAngles` interpolate per axis without
 shortest-arc, so `[0, 720, 0]` spins twice. The props every target animates:
 [Timeline](https://le.codes/docs/api/animate/timeline.md#what-each-target-animates);
-the handle it returns: [animate](https://le.codes/docs/api/animate/animate.md#the-animation-handle). A node a physics body
-or a character owns is not routed through it — see [physics](https://le.codes/docs/api/3d/physics.md).
+the handle it returns: [animate](https://le.codes/docs/api/animate/animate.md#the-animation-handle). A tween moves the node
+only, never the engine object behind it: on a node a physics body or a `CharacterController` owns,
+the collider stays where it was (a `position` write moves both) — tween a plain node, or move the
+body yourself ([physics](https://le.codes/docs/api/3d/physics.md#teleport-or-reset-a-body-nodeposition)).
 
 ## Materials of a renderable
 

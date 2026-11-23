@@ -193,7 +193,7 @@ empty quads — nothing visible changes. It reads PNG/JPEG base colour, so run i
 
 - A model with `foliage: true` whose materials read as standard-shaded in the host log (`[glb]
   material … -> ubershader`) took the standard shader: either a material the tier declines (the
-  rules of [lightmap.md](https://le.codes/docs/api/3d/lightmap.md) "Which materials" — a `[lightmap] …` line names what it
+  rules of [materials and meshes a bake accepts](https://le.codes/docs/api/3d/lightmap.md#materials-and-meshes-a-bake-accepts) — a `[lightmap] …` line names what it
   lacks) or a host without the tier. It is not a scene-file mistake.
 - `Foliage.bend` on the hero's **model** rather than its controller capsule follows the visual
   root, which may lag or lead the capsule; register the node that physics moves.

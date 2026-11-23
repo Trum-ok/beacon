@@ -14,7 +14,7 @@ game mode, a spawner, the HUD) is a [System](https://le.codes/docs/api/core/syst
 - find every live instance of a behaviour
 - keep a pause menu animating while the game is paused
 
-**Platforms:** iOS, Android, desktop, the web player, headless tests; the web (Web Lite) on 3D nodes only — it has no 2D.
+**Platforms:** iOS, Android, desktop, the web (Web Lite), the web player, headless tests.
 
 ## At a glance
 

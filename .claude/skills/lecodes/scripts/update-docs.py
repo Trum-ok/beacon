@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Локальная копия документации le.codes: по файлу markdown на страницу + INDEX.md.
 
-Скачивает https://le.codes/llms-full.txt (все страницы подряд, каждая начинается с
-`<!-- https://le.codes/docs/<путь> -->`) и https://le.codes/llms.txt (карта с однострочными
-описаниями), затем пишет:
+Список страниц — https://le.codes/llms-full.txt (страницы подряд, каждая с
+`<!-- https://le.codes/docs/<путь> -->`) ∪ https://le.codes/sitemap.xml; текст каждой — её
+свежий `<url>.md` (llms-full отстаёт и служит только запасом); описания — https://le.codes/llms.txt
+и `summary:` из шапки страницы. Пишет:
 
   <skill>/docs/<путь>.md     например docs/api/ui/styling.md, docs/guide/cli.md
   <skill>/docs/INDEX.md      путь — заголовок — описание, строка на страницу
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 BASE = "https://le.codes"
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,6 +66,54 @@ def main() -> int:
     if len(pages) < 20:
         print(f"! разобрано только {len(pages)} страниц — формат поменялся? docs не тронуты", file=sys.stderr)
         return 1
+
+    # llms-full.txt на сайте отстаёт (на 2026-11-24 — от 9 ноября), а отдельные страницы
+    # <url>.md свежие, и часть страниц (ai, keys, notifications, …) есть только в sitemap.
+    # Поэтому список = llms-full ∪ sitemap, а текст каждой страницы берётся из её .md;
+    # llms-full — запасной текст, если .md не скачался.
+    known = {url: lines for url, lines in pages}
+    try:
+        sitemap = fetch(f"{BASE}/sitemap.xml")
+    except Exception as e:
+        print(f"! sitemap.xml не скачан ({e}) — только llms-full.txt", file=sys.stderr)
+        sitemap = ""
+    for rel in set(re.findall(r"https://le\.codes/docs/((?:api|guide)(?:/[a-z0-9_-]+)*)/?<", sitemap)):
+        url = f"{BASE}/docs/{rel}"
+        if rel in ("api", "guide"):
+            url += "/index"
+        known.setdefault(url, None)
+
+    def one(url):
+        try:
+            text = fetch(url + ".md")
+        except Exception as e:
+            return url, None, str(e)
+        meta = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
+        summary = ""
+        if meta:
+            sm = re.search(r"^summary:\s*(.+)$", meta.group(1), re.M)
+            summary = sm.group(1).strip() if sm else ""
+            text = text[meta.end():]
+        text = re.sub(r"\]\(/docs/", f"]({BASE}/docs/", text)   # ссылки — абсолютные
+        return url, (text.splitlines(), summary), None
+
+    fresh, stale, missing = 0, [], []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for url, got, err in ex.map(one, sorted(known)):
+            if got:
+                known[url] = got[0]
+                fresh += 1
+                if got[1] and not summaries.get(url, ("", ""))[1]:
+                    summaries[url] = ("", got[1])
+            elif known[url] is not None:
+                stale.append(url.removeprefix(f"{BASE}/docs/"))
+            else:
+                missing.append(url.removeprefix(f"{BASE}/docs/"))
+                del known[url]
+    pages = sorted(known.items())
+    print(f"· {fresh} страниц из .md" + (f"; из llms-full (старые): {', '.join(stale)}" if stale else ""))
+    if missing:
+        print(f"! не скачаны: {', '.join(missing)}", file=sys.stderr)
 
     tmp = DOCS + ".tmp"
     shutil.rmtree(tmp, ignore_errors=True)

@@ -3,7 +3,7 @@
 
 Characters that find their own way: a **navigation mesh** (baked once from the level's static
 colliders) says where an agent can walk, and **agents** (`NavAgent`) walk it — pathfinding, steering
-and avoiding each other run natively (Recast/Detour); the game decides where everyone goes. A player
+and avoiding each other run in the runtime; the game decides where everyone goes. A player
 steered by hand is a [`CharacterController`](https://le.codes/docs/api/3d/physics.md) (or an agent's `move()`).
 
 - make enemies walk to the player around walls
@@ -51,7 +51,7 @@ The bake runs the app in the desktop host up to the point where the level is com
 the mesh in the CLI (tiled, for the agent size in `agent`). The file is named after the scene file
 that declares `navmesh:` (`--name` overrides, `--entry` picks the file that builds the level);
 `--obj` also writes the polygons as a `.obj` for a look in any viewer. `lecodes navmesh bake --help`
-lists the Recast knobs (`--cell`, `--cell-height`, `--tile`, …).
+lists the navigation-mesh build options (`--cell`, `--cell-height`, `--tile`, …).
 
 **Bake before the first run:** an `asset()` whose file does not exist fails the compile. The bake
 writes a placeholder before it compiles and replaces it with the mesh; a placeholder (a bake that

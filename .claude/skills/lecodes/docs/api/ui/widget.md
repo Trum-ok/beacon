@@ -14,6 +14,8 @@ floating element inside a box is an absolute child (`position: "absolute"`), not
 - show a loading overlay above every screen
 - slide a dialog up from the bottom instead of fading it in (`transition`)
 - close a panel with the Android back button (`onBack`)
+- bring floating buttons back above a sheet that appeared later (`show()`)
+- keep a panel over a map that the back button passes by (`dismissible(false)`, no scrim)
 
 ## At a glance
 
@@ -23,21 +25,22 @@ const dialog = UIModal(
   UIButton(UIText("Delete").style({ color: "white" }))
     .style({ bgColor: "#FF4032", borderRadius: 8, height: 40, justifyContent: "center" })
     .onClick(() => { console.log("deleted"); dialog.hide() }),
-).style({ display: "none", left: 24, right: 24, top: "40%", p: 16, gap: 12, borderRadius: 16, bgColor: "white" })
+).style({ left: 24, right: 24, p: 16, gap: 12, borderRadius: 16, bgColor: "white" })   // no top / bottom: centred vertically
 
 UIScreen(
   UIButton(UIText("Delete…").style({ color: "white" }))
     .style({ height: 44, bgColor: "#333", borderRadius: 8 })
     .onClick(() => dialog.show()),
 )
-  .widgets(dialog)                                     // the screen's dialog, hidden until a tap
+  .widgets(dialog)                                     // the screen's dialog: a modal is hidden until shown
   .style({ bgColor: "black", p: 24, pt: "safe-top" }).open()
 ```
 
 ## Widgets belong to a screen or a scene: `widgets(...)`
 
-An overlay is given to the destination it floats over — a `UIScreen`, a `Scene`, a `Scene2D`, a
-`NativeView` (a map, a camera preview) or a `UIVideo` — through that destination's `widgets`.
+An overlay is given to the destination it floats over — a `UIScreen`, a `Scene`, a `Scene2D` or a
+`NativeView` (a map, a camera preview) — through that destination's `widgets`. A full-screen video
+is a screen holding a `UIVideo`: its controls are that screen's widgets.
 
 ```ts
 UIWidget(...children): UIWidget                    // same argument forms as UIColumn
@@ -52,8 +55,9 @@ x.widgets.list                                     // UIWidget[], bottom to top 
   contains it, absolutely positioned there, above everything else in it. A dialog declared on a tab
   page covers the tab bar and rides the shell's push and pop.
 - Position it with `top` / `left` / `right` / `bottom` / `width` / `height` in that box (safe-area
-  values like `"safe-top"` and `"safe-bottom"` work). A widget with no position of its own is
-  centred.
+  values like `"safe-top"` and `"safe-bottom"` work). An axis with no position of its own is
+  **centred**: a dialog is `left: 24, right: 24` and nothing vertical — it sits in the middle of
+  the screen whatever its height. A `top: "40%"` pins its top edge instead, so it is never centred.
 - `children` is the content, `widgets` is what floats over it: a screen's widgets are never among
   its `children`, and `setContent` / `append` on the screen leave them alone. `parent` of a widget
   is its screen.
@@ -66,20 +70,44 @@ x.widgets.list                                     // UIWidget[], bottom to top 
 
 ## Show and hide a widget: `show()` / `hide()`
 
-A widget shows with its screen unless its style says `display: "none"`; `show()` and `hide()` flip
-that display.
+A plain widget (a HUD, a banner) shows with its screen unless its style says `display: "none"`;
+`show()` and `hide()` flip that display. A `UIModal`, a `UIBottomSheet` and a `UIPopover` are
+**hidden until shown**, and their `display` is not theirs to set (deprecated): `show()` / `hide()`,
+or [`bindShow`](#a-dialog-the-data-shows-bindshow-ondismiss) when the data decides.
 
 ```ts
-widget.show(): void        // display: "flex", and on top of the other widgets
+widget.show(): void        // display: "flex", and on top of the other widgets (a shown one: to the front)
 widget.hide(): void        // display: "none" — it stays where it is, ready for the next show()
 widget.isShown: boolean    // getter — shown by its own display?
 ```
 
 - `show()` moves the widget to the end of `widgets.list`: a dialog opened later covers an earlier
   one and a HUD declared after it.
-- A state block flips the display from a class too: `UIWidget(...).style({ display: "none",
-  $offline: { display: "flex" } })` shows when `screen.class.offline = true` (a class on the screen
-  reaches its widgets). A state block keeps the declared order.
+- `show()` on a widget that is already shown brings it to the front and does nothing else: the
+  floating buttons over a map go back above a sheet that appeared later, with nothing hidden, no
+  animation played again and no `onOpen`. The topmost one stays as it is. It is drawn and touched
+  above the others of its place, and its scrim comes with it. A `bindShow` that runs again when
+  its data changes moves nothing; `show()` on a bound modal that is shown brings it to the front.
+
+```ts
+const buttons = UIWidget(UIButton(UIText("Locate").style({ color: "white" })).style({ p: 12, bgColor: "#333", borderRadius: 8 }))
+  .style({ top: "safe-top", right: 16 })
+const sheet = UIBottomSheet(UIText("Café Lumen").style({ color: "black", p: 16 }))
+  .style({ bgColor: "white", overlayColor: null })
+  .onOpen(() => buttons.show())                  // shown later, it covered the buttons: they come back on top
+
+UIScreen(
+  UIButton(UIText("Show the place").style({ color: "white" })).onClick(() => sheet.show()),
+)
+  .widgets(buttons, sheet)
+  .style({ p: 24, pt: "safe-top" }).open()
+```
+
+- A widget given in the same `widgets(...)` call is in its place before any of them opens: an
+  `onOpen` that shows a widget listed after it finds it in that place.
+- A state block flips a plain widget's display from a class too: `UIWidget(...).style({ display:
+  "none", $offline: { display: "flex" } })` shows when `screen.class.offline = true` (a class on
+  the screen reaches its widgets). A state block keeps the declared order.
 - `isShown` is the widget's **own** display. A widget hidden *with* its page (another tab is
   current) or its covered screen still reads `true`: that is its place's visibility, not the
   widget's.
@@ -135,9 +163,10 @@ const hud = UIWidget(UIRow(
   button("Pause", () => setPaused(true)),
 ).style({ justifyContent: "space-between", alignItems: "center" }))
   .style({ top: "safe-top", left: 16, right: 16 })
-const pauseMenu = UIModal(button("Resume", () => setPaused(false))).dismissible(false)
+const pauseMenu = UIModal(button("Resume", () => setPaused(false)))
+  .bindShow(() => paused.value)                        // shown while paused; no onDismiss: a tap outside does nothing
 
-scene.widgets(() => [hud, paused.value && pauseMenu])   // the menu is there only while paused
+scene.widgets(hud, pauseMenu)
 scene.open()
 ```
 
@@ -151,26 +180,68 @@ A dialog that asks the user to confirm before an action — delete, discard, sig
 [At a glance](#at-a-glance) block is a complete one. On top of a plain widget it:
 
 - comes with a **scrim** — `overlayColor: "rgba(0, 0, 0, 0.5)"` unless you override it;
-- **animates** on `show()` / `hide()` and on a state block flipping its display — a 200 ms fade
-  by default, played by the runtime as tracks that never touch the style (swap it with
-  `transition()`);
-- **closes itself** on a scrim tap or a back press (`dismissible(false)` turns both off —
-  forced-choice dialogs).
+- is **hidden until shown**, and **animates** every show and hide — a 200 ms fade by default,
+  played by the runtime as tracks that never touch the style (swap it with `transition()`);
+- treats a scrim tap, a back press and a sheet's swipe as **one request to close**, `onDismiss` —
+  by default it hides (`dismissible(false)` turns the gestures off — forced-choice dialogs; what
+  the back press does then: [Back button](#back-button-and-touches-on-a-widget)).
 
 ```ts
 UIModal(...children): UIModal
 
-modal.show(): void                 // show + entrance animation (no-op while open)
-modal.hide(): void                 // exit animation, then hidden (no-op while closed)
-modal.isOpen: boolean              // true from show() until hide() starts
-modal.onOpen(cb): this             // after show(), or a state block showing it
-modal.onClose(cb): this            // when closing starts — scrim tap, back, hide(), a state block
-modal.dismissible(enabled): this   // default true
+modal.show(): void                 // show + entrance animation (while shown: to the front, nothing played)
+modal.hide(): void                 // exit animation, then hidden (no-op while hidden)
+modal.isShown: boolean             // true from show() until hide() starts
+modal.bindShow(fn | signal): this  // the data shows and hides it (below)
+modal.onDismiss(cb): this          // the user asked to close: scrim tap, back, a sheet's swipe — replaces the default hide
+modal.onOpen(cb): this             // shown — by show(), or the data
+modal.onClose(cb): this            // hiding starts — cb("hidden") by hide(), a dismissal or the data; cb("freed") when the modal went with its screen
+modal.dismissible(enabled): this   // default true; false = the gestures do nothing (back: kept behind a scrim, passed on without one)
 modal.transition(hidden): this     // the off-screen pose (below)
 ```
 
-A dialog whose display is bound to data (a state block lit by a signal) is `dismissible(false)` and
-routes `onOverlayTap` / `onBack` into the data's dismiss, so the data stays what the screen shows.
+### A dialog the data shows: `bindShow` + `onDismiss`
+
+When the dialog's existence is a fact of the data — "a cancellation is pending", "the order went
+through" — the data shows it, not a `show()` call: `bindShow` binds the shown state to a function
+of the data. `show()` / `hide()` are then errors; the one way out the host offers (the tap outside,
+the back press, a sheet's swipe) is `onDismiss`, where you call the action that changes the data.
+Nothing else closes it — so a bound dialog without `onDismiss` is a forced choice.
+
+```ts
+const bookings = signal<{ id: string, cancelId: string | null }>({ id: "b1", cancelId: null })
+const keep = () => { bookings.value = { ...bookings.value, cancelId: null } }
+
+const dialog = UIModal(
+  UIText("Cancel the booking?").style({ color: "black", fontSize: 18 }),
+  UIButton(UIText("Keep").style({ color: "white" })).style({ height: 44, bgColor: "#333", borderRadius: 8 }).onClick(keep),
+)
+  .bindShow(() => bookings.value.cancelId !== null)   // the data is the truth
+  .onDismiss(keep)                                     // a tap outside is the same as "Keep"
+  .style({ left: 24, right: 24, p: 20, gap: 12, bgColor: "white", borderRadius: 16 })
+
+UIScreen(
+  UIButton(UIText("Cancel booking").style({ color: "white" }))
+    .style({ height: 44, bgColor: "#333", borderRadius: 8 })
+    .onClick(() => { bookings.value = { ...bookings.value, cancelId: bookings.value.id } }),
+)
+  .widgets(dialog)
+  .style({ p: 24, pt: "safe-top" }).open()
+```
+
+`bindShow(signal)` with a `Signal<boolean>` is the short form for a plain flag: the modal reads it,
+a dismissal writes `false` into it, and `show()` / `hide()` write it too — no `onDismiss` needed.
+
+```ts
+const confirmOpen = signal(false)
+const confirm = UIModal(UIText("Sure?").style({ color: "black" })).bindShow(confirmOpen)
+// confirmOpen.value = true shows it; a tap outside sets it back to false
+```
+
+`display` is not a modal's switch. (A display binding would not survive a dismissal: the hide
+writes a static `display: "none"` over it.) For a transition period `.style({ display })` on a
+modal is still accepted with a warning — a function is read as `bindShow(() => fn() !== "none")`,
+a value as `show()` / `hide()` — and it will throw again; write `bindShow` (+ `onDismiss`).
 
 ### Slide a dialog up instead of fading: `transition(hidden)`
 
@@ -186,7 +257,7 @@ const saved = UIModal(
     .style({ height: 44, bgColor: "#333", borderRadius: 8 })
     .onClick(() => saved.hide()),
 )
-  .style({ display: "none", left: 0, right: 0, bottom: 0, p: 24, pb: "safe-bottom", gap: 12, bgColor: "white" })
+  .style({ left: 0, right: 0, bottom: 0, p: 24, pb: "safe-bottom", gap: 12, bgColor: "white" })
   .transition({ transform: "translateY(300px)", duration: 250 })   // slides up, no fade
 
 UIScreen(
@@ -238,10 +309,12 @@ UIScreen(UIColumn(more, row).style({ gap: 12 })).style({ p: 24, pt: "safe-top" }
 Placement is computed **once per show**: below the anchor's left edge (4 px gap), flipped above
 when there's no room, clamped 8 px inside the viewport (the flip and clamp are refined on the
 popover's first layout, inside the entrance fade — the correction is never seen). The popover goes
-**where its anchor is**: the anchor's screen, page or surface, found through the tree, so the menu
-lands where it was opened and goes with it. A popover shown from a point with no parent goes to the
-app layer, above every screen. Without an anchor, the popover shows where its own style puts it.
-An anchored popover doesn't follow its anchor afterwards.
+**where its anchor is**: the anchor's screen or page — or the scene or native view whose widget
+holds the anchor — found through the tree, so the menu lands where it was opened and goes with it.
+A `{ x, y }` point has no place: a popover shown from a point (or with no anchor) stays where it
+already is — in the `widgets` of the screen it was given to — and a popover that belongs to no
+place goes to the app layer, above every screen. Without an anchor, the popover shows where its own
+style puts it. An anchored popover doesn't follow its anchor afterwards.
 
 ## Dim the screen behind a popup: `overlayColor`
 
@@ -280,8 +353,8 @@ A panel or a dialog closes on the Android back button through `onBack`; a `UIMod
 ::: note Note
 a widget's `onBack` runs on Android and, on the web, on Escape (and on the browser's
 Back while the router is above its first screen). iOS has no back press for a widget — the
-system's back swipe is off while a scrim is on screen — and the desktop host and the web player
-have none: give a dialog a visible way to close.
+system's back swipe is off while a scrim, or a widget that takes the press (below), is on screen
+— and the desktop host and the web player have none: give a dialog a visible way to close.
 :::
 
 ```ts
@@ -306,8 +379,32 @@ UIScreen(
 A back press asks the widgets on screen first, in paint order from the top — the app layer's, then
 the destination's own and the ones hoisted from its pages — then the destination; a widget without
 `onBack` is passed over, one with it takes the press
-([the chain](https://le.codes/docs/api/ui/screen-router.md#back-button-and-back-swipe-on-a-screen-onback)). Widgets are one of
-the three touch-receiving elements, with `UIButton` and `UIScreen` — see
+([the chain](https://le.codes/docs/api/ui/screen-router.md#back-button-and-back-swipe-on-a-screen-onback)). A `UIModal`, a
+`UIBottomSheet` and a `UIPopover` answer it themselves:
+
+- one that may be dismissed takes the press as a dismissal (`onDismiss`, or the hide);
+- one that may not — `dismissible(false)`, or bound to a function with no `onDismiss` — keeps the
+  press while it has a scrim: nothing happens, a mandatory dialog is not escaped by back;
+- without a scrim (`overlayColor: null` — the persistent panel over a map) it is passed over: back
+  goes on to the screen, the pager, the router, as if the panel were not there;
+- an `onBack` of its own takes the press in every case, in place of all of the above.
+
+```ts
+const places = UIBottomSheet(UIText("Places").style({ color: "black", p: 16 }))
+  .style({ bgColor: "white", overlayColor: null })
+  .detents([0.25, 0.6])
+  .dismissible(false)                      // stays; back leaves the map as if it were not there
+
+const map = NativeView("map", { center: [37.62, 55.75] })
+map.widgets(places)
+map.onOpen(() => places.show())
+
+Router.init(UIScreen(
+  UIButton(UIText("Map").style({ color: "white" })).onClick(() => Router.push(map)),
+).style({ p: 24, pt: "safe-top" }))
+```
+
+Widgets are one of the three touch-receiving elements, with `UIButton` and `UIScreen` — see
 [Pointer events](https://le.codes/docs/api/runtime/touch.md).
 
 ## A bottom sheet with snap heights: `UIBottomSheet`
@@ -315,8 +412,9 @@ the three touch-receiving elements, with `UIButton` and `UIScreen` — see
 A panel pinned to the bottom edge that the user drags up and down — an action sheet, the results
 over a map — is a `UIBottomSheet`. It is **content-sized by default**: as tall as its children
 (capped at the screen), one position, drag down to dismiss. `detents()` adds snap heights the user
-drags between. The scrim, `onOpen` / `onClose`, scrim-tap and back-press dismissal and
-`dismissible(false)` work as on `UIModal`.
+drags between. The scrim, `bindShow` / `onDismiss`, `onOpen` / `onClose` and `dismissible(false)`
+work as on `UIModal`; the drag below the lowest detent is the sheet's third dismissal gesture,
+routed into the same `onDismiss`.
 
 ::: note Note
 the drag runs on iOS and Android. On the web a drag settles on the nearest detent (no
@@ -334,16 +432,16 @@ sheet.detent: number                              // the current detent index (g
 sheet.onDetent(cb: (index: number) => void): this // every settle: a drag or setDetent()
 sheet.show(): void                                // slides in to the current detent (0 at first)
 sheet.hide(): void                                // slides out, the scrim fades
-// + isOpen, onOpen / onClose, dismissible — as on UIModal
+// + isShown, bindShow, onDismiss, onOpen / onClose, dismissible — as on UIModal
 ```
 
 An action sheet is just children:
 
 ```ts
-const actions = UIBottomSheet(                 // content-sized: as tall as its rows
+const actions = UIBottomSheet(                 // content-sized: as tall as its rows; hidden until shown
   UIButton(UIText("Share").style({ color: "black" })).style({ p: 16 }).onClick(() => actions.hide()),
   UIButton(UIText("Delete").style({ color: "#FF4032" })).style({ p: 16 }).onClick(() => actions.hide()),
-).style({ display: "none", bgColor: "white", borderRadius: 20, pb: "safe-bottom" })
+).style({ bgColor: "white", borderRadius: 20, pb: "safe-bottom" })
 
 UIScreen(
   UIButton(UIText("Options").style({ color: "white" }))
@@ -366,7 +464,7 @@ const sheet = UIBottomSheet(
 )
   .style({ bgColor: "white", borderRadius: 20, overlayColor: null })   // no scrim: the screen stays tappable
   .detents([0.25, 0.5, 0.9])                 // fractions of the screen height
-  .dismissible(false)                        // a drag down stops at the lowest detent
+  .dismissible(false)                        // a drag down stops at the lowest detent; back is the screen's
   .onDetent(i => console.log("detent", i))   // every settle: a drag or setDetent()
 
 UIScreen(
@@ -374,8 +472,20 @@ UIScreen(
     .style({ height: 44, bgColor: "#333", borderRadius: 8 })
     .onClick(() => sheet.setDetent(2)),      // animated; clamped to the detents
 )
-  .widgets(sheet)                            // shown with the screen, at detent 0
+  .widgets(sheet)
   .style({ p: 24, pt: "safe-top" }).open()
+sheet.show()                                 // placed, then shown: on screen at detent 0 from the start
+```
+
+A place card over a map that the data shows — a marker was tapped — is a bound sheet, and its
+swipe down is the same request as a tap outside:
+
+```ts
+const pick = signal<string | null>(null)
+const card = UIBottomSheet(UIText(() => pick.value ?? "").style({ color: "white", fontSize: 18 }))
+  .bindShow(() => pick.value !== null)
+  .onDismiss(() => { pick.value = null })    // the swipe down, the back press: the data closes it
+  .style({ overlayColor: null, bgColor: "#1c1c1e", p: 24 })
 ```
 
 - **Sizing**: without `detents()` the sheet's box is its content (`maxHeight: "100%"`; put a
@@ -390,9 +500,12 @@ UIScreen(
   the sheet stops hard at the top detent (no rubber-band). The scroll hand-off: a `UIScrollable`
   inside scrolls normally at the top detent, and pulling down from its top hands the gesture to
   the sheet.
-- **Dismissal**: dragging below the lowest detent closes the sheet (fires `onClose`);
-  `dismissible(false)` makes it drag with resistance there and settle back on the lowest detent —
-  the persistent map-style sheet.
+- **Dismissal**: dragging below the lowest detent is a dismissal — `onDismiss`, or the default
+  hide (fires `onClose`); `dismissible(false)` makes it drag with resistance there and settle
+  back on the lowest detent — the persistent map-style sheet. A bound sheet (`bindShow(fn)`)
+  without `onDismiss` resists the same way; one whose `onDismiss` leaves the data as it was slides
+  back to its detent. A persistent sheet without a scrim does not take the back press: back goes
+  to what is under it ([Back button](#back-button-and-touches-on-a-widget)).
 - A persistent sheet on a tab page is laid out over the tab bar, like every widget; it stays while
   the page's tab is current and comes back with it.
 
@@ -410,10 +523,21 @@ UIScreen(content, UIModal(...))               // throws: a screen's children are
 UIScreen(content).widgets(UIModal(...))
 UIColumn(UIBox(...).style({ position: "absolute", bottom: 16, right: 16 }))
 
-// ✗ expecting a dialog given to a screen to stay hidden
-UIScreen(content).widgets(UIModal(...))       // shown with the screen — a widget shows by default
-// ✓ hidden until a tap
-UIScreen(content).widgets(UIModal(...).style({ display: "none" }))
+// ✗ expecting a plain widget given to a screen to stay hidden
+UIScreen(content).widgets(UIWidget(...))      // shown with the screen — a plain widget shows by default
+// ✓ hidden until a tap: say so, or use a UIModal (hidden until shown; its display is not yours)
+UIScreen(content).widgets(UIWidget(...).style({ display: "none" }))
+UIScreen(content).widgets(UIModal(...))
+
+// ✗ a percent `top` to "centre" a dialog: it pins the top edge, the dialog sits off-centre
+UIModal(...).style({ left: 24, right: 24, top: "40%" })
+// ✓ no top / bottom: the dialog is centred vertically, whatever its height
+UIModal(...).style({ left: 24, right: 24 })
+
+// ✗ hide() + show() to put a shown widget back on top: it flashes, its animation plays again
+sheet.onOpen(() => { buttons.hide(); buttons.show() })
+// ✓ show() on a shown widget brings it to the front
+sheet.onOpen(() => buttons.show())
 
 // ✗ re-creating the widget per show
 const openSheet = () => UIWidget(...).show()  // a new widget above everything every call

@@ -12,7 +12,7 @@ with their feature checks. The host globals (`setTimeout`, `asset()`, `DEG2RAD`)
 - degrees or radians, and which way Y points in 2D, 3D and the UI
 - change one axis of a node's position, scale or rotation
 - know which platforms an app runs on: iOS, Android, desktop, the web, the web player, the le.codes viewer app
-- check that a feature exists on this device before offering it (`isSupported`, `supported`)
+- check that a feature exists on this device before offering it (`supported`)
 
 ## Imports: the project's own files only, no npm packages
 
@@ -206,12 +206,8 @@ one axis of its scale or rotation, change a copy and assign the whole vector bac
 never mutates its source. Each is interchangeable with a raw array — `[0, 1, 0]` works wherever a
 `Vec3` is accepted (16 numbers for a `Mat4`) — and `Vec2` / `Vec3` / `Quat` are iterable.
 
-Node transform getters return **fresh copies** (value semantics, like Unity). The direct spelling
-`node.position.x = 3` (or `+= 1`) is compiled to a single-axis write that the node applies like
-`node.x = 3` (chisel's `comp_write` pass — the same for a 2D camera's `position`, a 3D body's
-`velocity` / `angularVelocity` and a character's `velocity`; see [math/vectors.md](https://le.codes/docs/api/math/vectors.md)).
-Nothing else is rewritten: `node.scale.x = 2`, `node.eulerAngles.y = 90`, a 2D body's
-`velocity.x = 5` and a copy you stored first write to a copy and do nothing.
+Node transform getters return **fresh copies**. Direct position-component assignment such as `node.position.x = 3` (or `+= 1`) updates the node. The same behaviour applies to a 2D camera’s `position`, a 3D body’s `velocity` / `angularVelocity` and a character’s `velocity`; see [math/vectors.md](https://le.codes/docs/api/math/vectors.md).
+Assigning to `node.scale.x`, `node.eulerAngles.y`, a 2D body’s `velocity.x`, or a previously stored copy changes only that copy. Assign the updated vector back to its owner.
 
 ```ts
 const box = Mesh.box({ material: Material.lit({ color: '#e33' }) })
@@ -221,7 +217,7 @@ scene.open()
 box.position.x = 3                // ✓ position: one axis, written exactly like this
 box.y = 1                         // ✓ the x / y / z setters
 const p = box.position; p.z = -5  // ✗ does nothing: p is a copy
-box.scale.x = 2                   // ✗ does nothing: only position is rewritten
+box.scale.x = 2                   // ✗ does nothing: change a copy and assign it back
 console.log(`x=${box.x} y=${box.y} z=${box.z} sx=${box.scale.x.toFixed(1)}`)   // x=3 y=1 z=0 sx=1.0
 
 box.scale = [2, 1, 1]                                      // ✓ assign the whole vector
@@ -304,7 +300,7 @@ it does not, and the check — for example:
 
 ::: note Platforms
 iOS, Android, the web and the web player; not on desktop or in headless tests —
-check `Geolocation.isSupported`.
+check `Geolocation.supported`.
 :::
 
 A page without that line runs on every platform; a section that differs from its page says so in a
@@ -315,7 +311,7 @@ note.
 Not every feature is on every platform: where one can be missing, its page's **Platforms** line says
 so, and most such features have a check to read before offering them.
 
-### Check a feature before offering it: `isSupported`, `supported`
+### Check a feature before offering it: `supported`
 
 Read a feature's check before showing what needs it, and offer another way when it is false:
 
@@ -324,7 +320,7 @@ const where = UIText('')
 const screen = UIScreen(where).style({ padding: 24 })
 screen.open()
 
-if (Geolocation.isSupported) {
+if (Geolocation.supported) {
   where.text = 'Locating…'
   Geolocation.getCurrent().then(
     pos => { where.text = `${pos.latitude.toFixed(4)}, ${pos.longitude.toFixed(4)}` },
@@ -341,9 +337,9 @@ The engine's checks:
 |---|---|---|
 | `Physics.supported` | 3D physics: `Shape`, bodies, `Trigger`, `CharacterController`, `Ragdoll`, `Vehicle`, tapping a 3D node | the `3d` engine of an app built with `lecodes app` (below), wherever `Scene.supported` is false |
 | `Scene.supported` | the 3D engine: `Scene`, nodes, models | the `2d` / `core` engines of an app built with `lecodes app` — `new Scene()` throws there |
-| `Scene2D.supported` | the 2D engine: `Scene2D`, sprites, tilemaps | the web (Web Lite), the `3d` / `core` engines — `new Scene2D()` throws there |
+| `Scene2D.supported` | the 2D engine: `Scene2D`, sprites, tilemaps, paths, 2D text | the `3d` / `core` engines of an app built with `lecodes app` — `new Scene2D()` throws there |
 | `Physics2D.supported` | 2D physics | wherever `Scene2D.supported` is false — it reports the build, true wherever there is a 2D engine |
-| `Vehicle.supported`, `Ragdoll.supported` | a car, a ragdoll | wherever `Physics.supported` is false, and an older host; where true a host can still refuse the settings (`car.vehicle.id` 0, `ragdoll.activate()` false — the web and headless tests today) |
+| `Vehicle.supported`, `Ragdoll.supported` | a car, a ragdoll | wherever `Physics.supported` is false, and an older host; where true a host can still refuse the settings (`car.vehicle.id` 0, `ragdoll.activate()` false) |
 | `Locomotion.supported`, `DynamicBone.supported` | the locomotion selector, dynamic bones | the web (Web Lite), headless tests — the aspect attaches, warns once, the body stays idle / the chain stays empty |
 | `audio.supported` | game audio: `Sound`, `audio.play`, `AudioSource` | Android, the web, the web player, the iOS `3d` engine — sounds stay silent; an app's sounds play through `AudioPlayer` ([runtime/media.md](https://le.codes/docs/api/runtime/media.md)) |
 | `files.supported` | the app's own files: `files` | Android, the web, the web player, headless tests — every call rejects |
@@ -358,18 +354,19 @@ le.codes viewer app has them all but WebRTC):
 
 | Check | Feature | False on |
 |---|---|---|
-| `ARScene.isSupported` | AR | desktop, headless tests (the web's AR turns the camera, it does not move it) |
-| `AudioRecorder.isSupported` | recording the microphone | desktop, headless tests |
-| `Browser.isSupported` | the system browser sheet | desktop, headless tests |
-| `WebView.isSupported`, `WebView.supports(method)` | a web page inside the app; `supports` = the host's half has that method | desktop, headless tests |
-| `CameraView.isSupported` | the camera | desktop, headless tests |
-| `Geolocation.isSupported` | location | desktop, headless tests |
-| `MapView.isSupported` | a map | desktop, headless tests, the iOS App Clip |
-| `Push.isSupported` | push notifications | desktop, the web, the web player, headless tests |
-| `QRScanner.isSupported` | scanning QR codes | desktop, headless tests, Safari and Firefox |
-| `SpeechRecognizer.isSupported` | dictation | desktop, headless tests, Firefox |
-| `RTCPeerConnection.isSupported`, `mediaDevices.isSupported`, `RTCVideoView.isSupported` | WebRTC calls | desktop, headless tests, the le.codes viewer app |
-| `Service.isSupported(name)`, `NativeView.isSupported(name)` (`NativeView.version(name)`: 0) | a service or a view of the app's own native code | every host that registered none of that name |
+| `ARScene.supported` | AR | desktop, headless tests (the web's AR turns the camera, it does not move it) |
+| `AudioRecorder.supported` | recording the microphone | desktop, headless tests |
+| `BackgroundAudio.supported` | audio that plays on in the background and on the lock screen | desktop, headless tests — play it with `AudioPlayer` there |
+| `Browser.supported` | the system browser sheet | desktop, headless tests |
+| `WebView.supported`, `WebView.supports(method)` | a web page inside the app; `supports` = the host's half has that method | desktop, headless tests |
+| `CameraView.supported` | the camera | desktop, headless tests |
+| `Geolocation.supported` | location | desktop, headless tests |
+| `MapView.supported` | a map | desktop, headless tests, the iOS App Clip |
+| `Push.supported` | push notifications | desktop, the web, the web player, headless tests |
+| `QRScanner.supported` | scanning QR codes | desktop, headless tests, Safari and Firefox |
+| `SpeechRecognizer.supported` | dictation | desktop, headless tests, Firefox |
+| `RTCPeerConnection.supported`, `mediaDevices.supported`, `RTCVideoView.supported` | WebRTC calls | desktop, headless tests, the le.codes viewer app |
+| `Service.supported(name)`, `NativeView.supported(name)` (`NativeView.version(name)`: 0) | a service or a view of the app's own native code | every host that registered none of that name |
 
 Without the check a plugin fails loudly: its promise methods reject, a view's `open()` throws
 (`MapView`, `WebView`, `NativeView`) or rejects (`CameraView`, `QRScanner`, `ARScene`), and

@@ -95,7 +95,7 @@ if (surface.signedDistance(hero.position) < 0) {
 
 ## Smooth random values: `Noise`
 
-Native FastNoise Lite Perlin sampler, fractal (FBm) with more than one octave. Deterministic: the
+Native Perlin sampler, fractal (FBm) with more than one octave. Deterministic: the
 same coordinates always return the same value (a fixed seed), so animate by moving the sample point
 (e.g. use time as one axis). Values stay within about −1 … 1.
 

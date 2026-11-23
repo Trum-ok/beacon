@@ -171,7 +171,7 @@ pass them as plain strings.
 
 ### JSON data and SVG images: what `asset()` returns
 
-Two file kinds are not references, because one would be useless for them: a **`.json`** file
+Text files are not references, because one would be useless for them: a **`.json`** file
 yields its parsed data and a **`.svg`** file an `SvgSource` (for `UIImage` and `bgImage`) — both
 ship inside the bundle.
 
@@ -184,6 +184,9 @@ UIScreen(
   UIText(`${levels.length} levels, the first: ${levels[0].name}`),
 ).open()
 ```
+
+Other text formats — `.txt`, `.csv`, `.md`, `.xml`, `.yaml`, … — yield the file's text as a
+string (`const rows = asset('./levels.csv').split('\n')`); parse it yourself.
 
 A file in a binary format of your own is fetched — `await fetch(asset('./levels/1.bin'))` — and
 read with `res.bytes()` (a `Uint8Array`, synchronous — a `DataView` over it parses the format;
@@ -199,7 +202,7 @@ table of rows the screens draw and a seed stores names its pictures that way). T
 are in [conventions](https://le.codes/docs/api/conventions.md#images-sounds-and-other-files-of-the-project-paths-and-asset).
 
 A path with a `/` or a leading `./` that names NO file fails the compile with
-`file not found: images/hero.png (main.ts:1)` where the SDK takes a file — `UIImage`, `img.src`,
+`file not found: images/hero.png (main.ts:1)` where the SDK takes a file — `UIImage`, `img.src`, `preloadImage`,
 `bgImage` / `backgroundImage`, a tab's `icon`, `Texture.load`, `Texture2D.load`, `Model.load`,
 `AnimationClip.load`, `Sound.load`, `new AudioPlayer` / `new VideoPlayer`, `registerFont`'s url,
 `fetchLocal`, a scene's `model` / `texture` / `ibl` … — and stays a string anywhere else:
@@ -214,8 +217,6 @@ reference.
   of reaching the app as a broken reference.
 - Because it is a macro, `asset(someVariable)` fails the build too (`asset() expects a string
   literal, found a dynamic argument`). A call inside a comment or a string is text, not a macro.
-- Other text formats — `.txt`, `.csv`, `.md`, `.xml`, `.yaml`, … — yield the file's text as a
-  string (`const rows = asset('./levels.csv').split('\n')`); parse it yourself.
 
 The bundle runs as a plain script, so every `await` on this page sits in an async function — see
 [no top-level `await`](https://le.codes/docs/api/conventions.md#no-top-level-await).

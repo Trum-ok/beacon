@@ -3,7 +3,7 @@
 
 Speech recognition: the microphone to text, live — dictation into a field, voice commands. A
 *service* plugin, a typed wrapper over the host-registered `"speech"` service. **Host-optional**:
-guard with `SpeechRecognizer.isSupported` before showing a dictation button.
+guard with `SpeechRecognizer.supported` before showing a dictation button.
 
 A plugin of the app: list it in `app.json` — `"plugins": { "speech": "*" }` (one list for every
 platform; the LeCodes viewer registers every first-party plugin whatever the list says).
@@ -34,7 +34,7 @@ micButton.onPress(async () => {
 
 ```ts
 new SpeechRecognizer()                                   // nothing opens until start()
-SpeechRecognizer.isSupported: boolean                    // the host registered the service
+SpeechRecognizer.supported: boolean                    // the host registered the service
 SpeechRecognizer.supportedLanguages(): Promise<string[]> // BCP-47, sorted; [] where the host cannot say (the web)
 
 speech.start(options?: SpeechOptions): Promise<void>

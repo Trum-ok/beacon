@@ -377,7 +377,7 @@ sparks.color = colorCurve('#ffaa33').via(0.7, '#ffffff').to('#000000')          
 `colorCurve` multiplies the base, so its main use is fading brightness/alpha toward death. Keep
 stops few (max 8) and `t` strictly ascending within 0..1 — they bake into a short native curve,
 not an arbitrary spline. A literal chain that breaks the rule is a compile warning; at run time the
-engine rejects the curve (`[creator-particles] paramCurve: bad record` in the host log) and the
+engine rejects the curve (`paramCurve: bad record` in the host log) and the
 previous one stays.
 
 ## Change an emitter at runtime — live setters, `spawn()`
@@ -460,7 +460,7 @@ Texture.load(asset('./smoke.png')).then((smoke) => {
 
 A sprite is unlit: its colour is the picture. That is right for fire, sparks and magic, and wrong for
 dust, smoke and steam — a puff kicked up under an awning glows as if it stood in the sun. In a level
-with a baked light grid (`env.lightmap.volume`, see [Lightmap](https://le.codes/docs/api/3d/lightmap.md)) `lit: true` multiplies
+with a baked light grid (the bake's `.lgrid`, see [Lightmap](https://le.codes/docs/api/3d/lightmap.md)) `lit: true` multiplies
 every particle's colour by the light **where that particle is**, relative to the level's open ground:
 
 ```ts

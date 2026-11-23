@@ -13,22 +13,22 @@ Every UI app starts the same way: a `UIScreen`, children inside, `.open()` at th
 const screen = UIScreen(
   UIText("Today").style({ color: "white", fontSize: 32, fontWeight: 800 }),
   UIText(date().format("dddd, DD MMMM")).style({ color: "#8a8a93", fontSize: 15 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)", gap: 4 })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top", gap: 4 })
 
 screen.open()
 ```
 
 What to notice before we build on it:
 
-- A screen **always fills the device** — you don't size it, you style its padding, background and how children lay out. `pt: "max(safe-top, 24px)"` keeps the header clear of the notch on real phones and still gives 24 px in the browser.
+- A screen **always fills the device** — you don't size it, you style its padding, background and how children lay out. `pt: "comfort-top"` keeps the header clear of the notch and the status bar on real phones and still leaves a little room where there's neither (12 px by default) — the whole track uses it; [Polish](https://le.codes/docs/guide/ui/polish.md#safe) explains how it resolves.
 - A screen behaves as a **column**: children stack top to bottom, `gap` spaces them.
 - The subtitle isn't a string — it's a call to the SDK's [`date()`](https://le.codes/docs/api/runtime/datetime.md): `format("dddd, DD MMMM")` builds today's date in the device's language, English or Russian. That's why the phone next to you shows the real "today".
 - All sizes are **logical px** (like CSS px / iOS pt), and `.style()` **merges** — a later call only overrides the keys it mentions.
-- The default background is black and text has no default color — always set `bgColor` and text colors explicitly.
+- A screen has no background of its own — the host's backdrop shows through — and unstyled text takes the host's default color, which differs by host (white on phones, black in headless renders). Always set `bgColor` and text colors explicitly — or, from the [theme step](https://le.codes/docs/guide/ui/theme.md) on, `theme({ bg, text })`.
 
 ## Rows inside columns
 
-The stats strip is the classic flexbox move: a `UIRow` of three cards, each a small `UIColumn`. Two defaults matter here and differ from the web: **nothing grows or shrinks unless you say so** (`flexGrow` / `flexShrink` default to 0), and `alignItems` defaults to `stretch`.
+The stats strip is the classic flexbox move: a `UIRow` of three cards, each a small `UIColumn`. Two defaults matter here and differ from the web: **nothing grows or shrinks unless you say so** (`flexGrow` / `flexShrink` default to 0, and `flexGrow > 0` makes an element shrinkable too), and `alignItems` defaults to `stretch`.
 
 ```ts
 const screen = UIScreen(
@@ -49,7 +49,7 @@ const screen = UIScreen(
       UIText("this week").style({ color: "#8a8a93", fontSize: 13 }),
     ).style({ bgColor: "#1a1a20", borderRadius: 14, p: 12, gap: 2, flex: 1, alignItems: "center" }),
   ).style({ gap: 10, mt: 8 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)", gap: 4 })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top", gap: 4 })
 
 screen.open()
 ```
@@ -76,7 +76,7 @@ const screen = UIScreen(
     Stat("2", "left"),
     Stat("71%", "this week"),
   ).style({ gap: 10, mt: 8 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)", gap: 4 })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top", gap: 4 })
 
 screen.open()
 ```
@@ -108,7 +108,7 @@ const screen = UIScreen(
     Habit("Read 20 pages", "13:00", "#ff9f0a", true),
     Habit("Stretch", "20:30", "#af6bff", false),
   ).style({ gap: 10 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top" })
 
 screen.open()
 ```
@@ -184,7 +184,7 @@ const screen = UIScreen(
   UIButton(
     UIText("+ New habit").style({ color: "white", fontSize: 16, fontWeight: 700 }),
   ).style({ bgColor: ACCENT, borderRadius: 16, p: 16, alignItems: "center" }),
-).style({ bgColor: BG, p: 20, pt: "max(safe-top, 24px)", pb: "max(safe-bottom, 20px)", gap: 4 })
+).style({ bgColor: BG, p: 20, pt: "comfort-top", pb: "comfort-bottom", gap: 4 })
 
 screen.open()
 ```

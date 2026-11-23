@@ -3,15 +3,17 @@
 
 `localStorage` keeps small values on the device — a setting, the progress, a draft — as strings
 under keys, still there when the app opens again. Small values that must survive a restart go
-here or into a stored signal (`signal(x).stored(key)`, [signals](https://le.codes/docs/api/core/signals.md)); documents
-and binary files go to [`files`](https://le.codes/docs/api/runtime/files-share.md) (desktop and iOS); data shared between devices or
-users goes to the backend [database](https://le.codes/docs/api/runtime/database.md) (server code).
+here or into a stored signal (`signal(x).stored(key)`, [signals](https://le.codes/docs/api/core/signals.md)); a secret —
+a session token, a PIN — goes to [`secureStorage`](#keep-a-secret-securestorage), which the OS
+encrypts; documents and binary files go to [`files`](https://le.codes/docs/api/runtime/files-share.md) (desktop and iOS); data shared
+between devices or users goes to the backend [database](https://le.codes/docs/api/runtime/database.md) (server code).
 
 - remember a setting between launches (`signal(x).stored(key)`)
 - save game progress or a high score on the device
 - show the onboarding only on the first launch
 - keep a list or an object between launches (as JSON)
 - forget a saved value or reset the progress (`removeItem`)
+- keep a session token or a PIN encrypted (`secureStorage`)
 
 ## At a glance
 
@@ -154,9 +156,48 @@ comes back — and is lost if the OS closes the app in the background.
 ## Where it is kept: a plain file, not for secrets
 
 The store is a plain JSON file — in the app's own folder (its sandbox) on iOS and Android, under
-the user's data folder on desktop, in the browser's `localStorage` on the web — with no secure
-storage (Keychain / Keystore) for passwords, tokens or keys. Nothing syncs it: another device or
-another user does not see what this one keeps.
+the user's data folder on desktop, in the browser's `localStorage` on the web — not encrypted:
+passwords, tokens and keys go to [`secureStorage`](#keep-a-secret-securestorage). Nothing syncs
+it: another device or another user does not see what this one keeps.
+
+## Keep a secret: `secureStorage`
+
+A session token, a PIN, a key: `secureStorage` keeps strings under keys like `localStorage`, but
+the operating system keeps them encrypted — the Keychain on iOS, a Keystore key on Android. Every
+call is async and returns a promise.
+
+```ts
+secureStorage.set(key: string, value: string): Promise<void>      // store or overwrite
+secureStorage.get(key: string): Promise<string | null>             // null = nothing saved under the key
+secureStorage.remove(key: string): Promise<void>                   // delete; a key that is not there is fine
+```
+
+```ts
+const signIn = async (token: string) => {
+  await secureStorage.set('session', token)              // encrypted by the OS
+}
+
+const restore = async () => {
+  const token = await secureStorage.get('session')       // null: signed out, or a fresh install
+  console.log(token ? 'signed in' : 'signed out')
+}
+
+const signOut = () => secureStorage.remove('session')
+
+signIn('t-123').then(restore).then(signOut).then(restore)
+```
+
+- Only this app on this device reads it: it is not in a backup and does not move to a new phone.
+  After a reinstall it is empty, on iOS too (where the Keychain would otherwise outlive the app).
+- It is readable after the phone's first unlock since a restart — background code can read a token
+  while the screen is locked.
+- On desktop, on the web and in a test run it is the plain store (`localStorage`, under keys of its
+  own — `localStorage.getItem('session')` stays `null`), so the app runs the same in development:
+  there it is **not** encrypted.
+- Rarely the OS loses the encryption key (Android: a restored backup, a reset lock screen on some
+  devices): the saved secrets then read as `null` — treat it as signed out. A promise rejects only
+  when the OS store itself fails.
+- Keep it small — tokens and keys, not documents: each call is a trip to the OS.
 
 ::: note Note
 a test run (`lecodes render` / `lecodes test`, headless or on the desktop host) keeps
@@ -166,7 +207,7 @@ the store in memory for that run only — every run starts empty.
 ::: note Note
 projects opened in the le.codes viewer app from a link or a QR code share one store on
 that device — a key another project wrote can already be there. An app built on its own has its
-own store.
+own store. `secureStorage` is shared the same way.
 :::
 
 ## Pitfalls

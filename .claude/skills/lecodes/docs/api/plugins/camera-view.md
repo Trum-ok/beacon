@@ -2,9 +2,10 @@
 # CameraView
 
 The device camera inside the app: a live preview and still photos, each a JPEG
-[`File`](https://le.codes/docs/api/runtime/network.md#file). A photo taken in the app comes from `CameraView`; a photo
-the user already has in the library, from `openFilePicker({ accept: 'image/*' })`
-([Files & share](https://le.codes/docs/api/runtime/files-share.md)).
+[`File`](https://le.codes/docs/api/runtime/network.md#file). A camera that fills the screen is a `CameraView`, a
+destination with its controls over it; a preview that is a part of a screen — a viewfinder in a
+card — is a `UICameraNode`, a box of the screen's layout. A photo the user already has in the
+library comes from `openFilePicker({ accept: 'image/*' })` ([Files & share](https://le.codes/docs/api/runtime/files-share.md)).
 
 - take a photo with the camera
 - open a full-screen camera with a shutter and a close button
@@ -14,7 +15,7 @@ the user already has in the library, from `openFilePicker({ accept: 'image/*' })
 - offer the camera only on devices that have one
 - send the user to the settings when the camera permission was denied
 
-**Platforms:** iOS, Android, the web and the web player (https or localhost only); not on the desktop — check `CameraView.isSupported`.
+**Platforms:** iOS, Android, the web and the web player (https or localhost only); not on the desktop — check `CameraView.supported`. The preview inside a screen (`UICameraNode`): iOS, Android and the web (Web Lite, https or localhost); not in the web player — check `UICameraNode.supported`.
 
 ## At a glance
 
@@ -36,7 +37,7 @@ camera.widgets(                                               // the controls, o
 )
 
 Router.init(UIScreen(
-  CameraView.isSupported
+  CameraView.supported
     ? UIButton(UIText('Take a photo')).onClick(async () => {
         try { await Router.push(camera) }                     // asks for the permission, then shows it
         catch (e) { toast(e.message) }                        // denied, or another screen came first
@@ -49,7 +50,7 @@ Router.init(UIScreen(
 ## Add the camera to the app: `app.json`
 
 The camera is a plugin: list it in the project's `app.json`, or it is not there — in a shell
-built from the project, on the web and in the web player alike, where `CameraView.isSupported` is
+built from the project, on the web and in the web player alike, where `CameraView.supported` is
 then `false`. The compile warns about a camera the app uses and does not list.
 
 ```json
@@ -64,9 +65,8 @@ le.codes viewer app has the camera whatever the list says.
 
 A camera that fills the screen is a destination of its own, as a screen is: `CameraView()` with
 its controls — a shutter, a close button, a flip — in `.widgets(...)`, pushed with
-`Router.push(camera)`; the [At a glance](#at-a-glance) is the whole flow. A preview goes among a
-screen's children only when it is a part of that screen
-([inside a screen](#live-preview-inside-a-screen-or-a-card)).
+`Router.push(camera)`; the [At a glance](#at-a-glance) is the whole flow. A preview that is a part
+of a screen is a `UICameraNode` ([inside a screen](#camera-inside-a-screen-uicameranode)).
 
 ```ts
 CameraView(options?: { facingMode?: 'front' | 'back' }): CameraView   // default 'back'
@@ -89,34 +89,69 @@ camera.close(opts?: { transition }): void             // after open(): leaves no
   `camera.close()` then leaves nothing on screen, and `Router.restore()` brings the router's
   screen back. With the Router, go back with `Router.pop()`, never `close()`.
 
-## Live preview inside a screen or a card
+## Camera inside a screen: `UICameraNode`
 
-A preview that is a part of a screen — a viewfinder in a card, beside a form — is an element
-among the screen's children, sized by its styles like any other; its buttons are ordinary
-children next to it (its `widgets` show only while it is a destination, pushed or opened). It does not ask for the
-permission itself: ask first with `permissions.request('camera')` — without it, Android shows a
-black preview.
+A preview that is a part of a screen — a viewfinder in a card, beside a form — is a
+`UICameraNode`: a node of the screen's layout, a box among its children like a `UIImage`, with the
+live preview in it. Its buttons are ordinary children next to it. A camera that fills the screen
+with controls over it stays a `CameraView` pushed as a destination; the node has no `open`,
+`onBack` or `widgets`.
 
 ```ts
-const preview = CameraView().style({ height: 240, borderRadius: 16 })   // sized like any element
+// app.json: "plugins": { "camera": "*" }
+const viewfinder = UICameraNode().style({ height: 300, borderRadius: 16 })   // a box of the layout: its styles size it
 const shot = UIColumn()
 
-const main = async () => {
-  const allowed = CameraView.isSupported && (await permissions.request('camera')) === 'granted'
-  UIScreen(
-    allowed
-      ? UIColumn(
-          preview,                                            // the live viewfinder in the card
-          UIButton(UIText('Capture')).onClick(() => preview.takePhoto().then(
+UIScreen(
+  UICameraNode.supported
+    ? UIColumn(
+        viewfinder,                                           // the live preview, in the card
+        UIRow(
+          UIButton(UIText('Flip')).onClick(() => {
+            viewfinder.facingMode = viewfinder.facingMode === 'back' ? 'front' : 'back'   // switches the preview
+          }),
+          UIButton(UIText('Capture')).onClick(() => viewfinder.takePhoto().then(
             photo => shot.setContent([UIImage(photo).style({ height: 160, borderRadius: 8 })]),
             e => toast(e.message))),
-        ).style({ p: 12, gap: 8, borderRadius: 16, bgColor: '#1c1c1e' })
-      : UIText('Allow the camera to photograph the receipt'),
-    shot,
-  ).style({ p: 16, pt: 'safe-top', gap: 12 }).open()
-}
-main()
+        ).style({ gap: 8 }),
+      ).style({ p: 12, gap: 8, borderRadius: 16, bgColor: '#1c1c1e' })
+    : UIText('No camera on this device'),
+  shot,
+).style({ p: 16, pt: 'safe-top', gap: 12 }).open()
 ```
+
+```ts
+UICameraNode.supported: boolean                                  // static — iOS, Android, Web Lite; false in the web player, desktop, headless
+UICameraNode(options?: { facingMode?: 'front' | 'back' }): UICameraNode   // default 'back'
+
+node.facingMode = 'front'                                        // live: a write switches the preview
+node.setFacingMode(mode: 'front' | 'back'): Promise<void>        // the same write, settled once the host has it
+node.takePhoto(): Promise<File>                                  // a JPEG File; rejects with "failed" without a frame
+node.onError(cb: (e: { message: string }) => void)               // the permission denied, no camera of that facing, …
+```
+
+- The node asks for the camera permission itself, when its preview is about to start — right after
+  it is first shown, the system dialog over the screen. Denied, `onError` hears `The camera
+  permission was denied` (with no handler the message goes to `console.error`), the box shows no
+  picture and `takePhoto()` rejects. To ask at a moment of your choosing — the tap that leads to the
+  screen — call `permissions.request('camera')` before building the node: a granted permission
+  shows no dialog.
+- It is placed like any element: give it a `height`, or `flexGrow: 1` in a column, and
+  `borderRadius` rounds the preview (the node clips: `overflow: 'hidden'` is its default). The
+  preview fills the box, cropped, never stretched; a photo is the camera's whole frame, not the part
+  the box shows.
+- `facingMode` answers what was written last, `setFacingMode`'s included: nothing else switches
+  the camera.
+
+::: note Note
+on the web (Web Lite) the node is a `<video>` over `getUserMedia` in its box, the same
+preview as the fullscreen `CameraView`'s: the permission is the browser's own prompt when the
+preview starts, a refusal is `onError`, `takePhoto` is the current frame as a JPEG. In the web
+player, on desktop and in headless tests the node is an empty box of its size and
+`UICameraNode.supported` is `false` (building one there warns once) — branch on it as above. A
+`CameraView` is never a part of a screen: handed to one as a child it is reported and skipped — a
+preview in a screen is a `UICameraNode`.
+:::
 
 ## Front or back camera (selfie): `setFacingMode`
 
@@ -187,20 +222,21 @@ picks a video the user already has.
 :::
 
 ::: note Note
-there is no flash, flashlight (torch) or zoom control — a `CameraView` is the
-preview, `takePhoto()` and the facing mode.
+there is no flash or zoom control — a `CameraView` is the preview, `takePhoto()` and
+the facing mode. The phone's flashlight is [Torch](https://le.codes/docs/api/plugins/torch.md), apart from the camera; on Android
+an open camera holds it, and `Torch.set()` rejects `"busy"` meanwhile.
 :::
 
-## No camera or permission denied: `isSupported`
+## No camera or permission denied: `supported`
 
 Offer the camera only where there is one, and tell the user why it did not open.
 
 ```ts
-CameraView.isSupported: boolean                            // static — does this host have the camera view?
-camera.on('error', (e: { message: string }) => void)       // the browser's preview could not start
+CameraView.supported: boolean                            // static — does this host have the camera view?
+camera.on('error', (e: { message: string }) => void)       // the preview could not start or stopped
 ```
 
-- `isSupported` is `false` where the host has no camera view: on the desktop, on a web page that
+- `supported` is `false` where the host has no camera view: on the desktop, on a web page that
   is not https or localhost, in an app whose `app.json` does not list the plugin, and in headless
   tests (below).
 - `Router.push(camera)` and `camera.open()` reject, and nothing is shown, with the reason as the
@@ -210,9 +246,11 @@ camera.on('error', (e: { message: string }) => void)       // the browser's prev
 - After a denial `permissions.query('camera')` is `'denied'`, and `permissions.openSettings()`
   opens the app's page of the system settings, where the user turns the camera back on: iOS
   never asks twice, and the web has no such page ([Permissions](https://le.codes/docs/api/runtime/permissions.md)).
-- The `error` event comes from the browser only (the web and the web player): no camera, or the
-  browser refused the stream. iOS and Android send none.
-- Headless tests (`lecodes render` / `lecodes test`) have no camera: `isSupported` is `false`
+- The `error` event: the preview could not start or stopped — no camera of that facing, the camera
+  taken by another app (Android), the browser refused the stream (the web and the web player). A
+  `UICameraNode` also sends it when the permission is denied (`onError`), since nothing presents a
+  node.
+- Headless tests (`lecodes render` / `lecodes test`) have no camera: `supported` is `false`
   unless the run names the view, `--native-view camera`. The preview is then a labelled
   placeholder, `Router.push` works, and `takePhoto()` / `setFacingMode()` reject.
 
@@ -233,7 +271,7 @@ const openCamera = async () => {
 }
 
 Router.init(UIScreen(
-  CameraView.isSupported
+  CameraView.supported
     ? UIButton(UIText('Open the camera')).onClick(openCamera)
     : UIText('This device has no camera'),
 ))
@@ -241,28 +279,31 @@ Router.init(UIScreen(
 
 ## When the camera turns on and off
 
-The camera turns on when its preview is shown. On iOS and Android it turns off when the preview
-leaves the screen — popped, closed, covered by another screen, or gone with the screen that
-embeds it — and on again when the preview comes back: there is nothing to release by hand.
+The camera turns on when its preview is shown (a `UICameraNode`'s once the permission is granted).
+On iOS and Android it turns off when the preview leaves the screen — popped, closed, covered by
+another screen, or gone with the screen that holds it — and on again when the preview comes back;
+a freed `UICameraNode` turns it off for good: there is nothing to release by hand.
 
 ::: note Note
 on the web the camera, once on, stays on after the preview leaves — the browser's
 camera indicator stays lit — until the page is closed (in the web player: until the
-`CameraView` is freed).
+`CameraView` is freed; on Web Lite a freed `UICameraNode` turns it off).
 :::
 
 - Make one `CameraView()` and push it again each time: on the web every instance keeps its own
   camera stream.
-- The device lends its camera to one preview: show one `CameraView` at a time.
+- The device lends its camera to one preview: show one `CameraView` or `UICameraNode` at a time.
 
 ## Pitfalls
 
-- A full-screen preview among a screen's children, with buttons positioned absolutely over it, is
-  a web habit; the camera is a destination with its controls in its widgets:
+- A `CameraView` among a screen's children, with buttons positioned absolutely over it, is a web
+  habit — and a view is never a child (it is skipped, with an error); the camera full screen is a
+  destination with its controls in its widgets, a camera in a screen is a `UICameraNode`:
 
   ```ts
-  UIScreen(camera.style({ flexGrow: 1 }), shutter.style({ position: 'absolute', bottom: 40 })).open()  // ✗
-  Router.push(camera.widgets(UIWidget(shutter).style({ bottom: 'safe-bottom' })))                         // ✓
+  UIScreen(camera, shutter.style({ position: 'absolute', bottom: 40 })).open()   // ✗ the view is skipped
+  Router.push(camera.widgets(UIWidget(shutter).style({ bottom: 'safe-bottom' })))  // ✓ full screen
+  UIScreen(UICameraNode().style({ flexGrow: 1 }), shutter).open()                 // ✓ a part of the screen
   ```
 
 - `camera.close()` on a pushed camera leaves an empty screen; go back with `Router.pop()`:

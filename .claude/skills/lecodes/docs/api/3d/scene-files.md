@@ -27,7 +27,7 @@ everywhere — their sections say where — and the editor parts (`static fields
 import { Spinner } from './spinner'
 
 export default defineScene({
-  env: { skybox: '#10131a', bloom: true },
+  env: { skybox: '#10131a', postProcessing: { bloom: true } },
   nodes: {
     eye: {                                        // the camera: a place + its lens
       position: [0, 6, 12],
@@ -92,16 +92,17 @@ order — it follows build completion, not file order.
 |---|---|
 | `mesh` | `{ kind: 'box' \| 'sphere' \| 'cylinder' \| 'capsule' \| 'plane', …geometry options }` — `box` takes `size`, the rest their [`Mesh`](https://le.codes/docs/api/3d/mesh.md) factory's options |
 | `model` | GLB url — `asset('./hero.glb')`. Nodes naming the same GLB share one load (each is a clone) |
-| `light` | `{ kind: 'sun', …SunOptions }` ([light.md](https://le.codes/docs/api/3d/light.md)) |
+| `light` | `{ kind: 'sun', …SunOptions }`, `{ kind: 'point', …PointOptions }` or `{ kind: 'spot', …SpotOptions }` — `Light.sun` / `Light.point` / `Light.spot` with this node's transform ([light.md](https://le.codes/docs/api/3d/light.md)): a spot shines along the node's −Z (`direction` aims it, as a sun's does), a point light's `bakeArea` panel lies in the node's XZ plane and emits along its −Y, so `eulerAngles` tilts it |
 | `terrain` | A heightmap ground: a `.terrain` file or a fresh grid, its layers, stamps and holes — see [terrain.md](https://le.codes/docs/api/3d/terrain.md#the-terrain-file-and-the-scene-block) |
 | `make` | A code-built subtree — `make(factoryFn, { …literal args })` (below) |
 | `prefab` | Another scene file used as a reusable composition — its imported handle (below) |
 | `camera` | `{ fov?, near?, far? }` — this node IS the scene camera (the older form of [`CameraPlace`](#the-camera-cameraplace)) |
-| `material` | For a `mesh`: `{ lit: { color?, map?, roughness?, metallic? } }`, `{ unlit: { color?, map?, transparent? } }`, `{ shadow: color }`, `{ shader: asset('./x.mat'), params: { … } }` (a custom Filament shader + its parameter values), a **material asset** (`import gold from './materials/gold.material'` → `material: gold`), or a shared `Material` instance. `map` and sampler params take `asset('./x.png')`; a colour is a `'#rrggbb'` string, a vector an array. See [Material assets](#material-assets) |
+| `material` | For a `mesh`: `{ lit: { color?, map?, roughness?, metallic?, emissive?, emissiveNits?, emissiveBake? } }` (the glow and its bake switch: [Material › Glow](https://le.codes/docs/api/3d/material.md#emissive)), `{ unlit: { color?, map?, transparent? } }`, `{ shadow: color }`, `{ shader: asset('./x.mat'), params: { … } }` (a custom shader + its parameter values), a **material asset** (`import gold from './materials/gold.material'` → `material: gold`), or a shared `Material` instance. `map` and sampler params take `asset('./x.png')`; a colour is a `'#rrggbb'` string, a vector an array. See [Material assets](#material-assets) |
 | `position`, `eulerAngles`, `scale`, `visible` | Transform / visibility, local to the parent (`eulerAngles` in degrees, `scale` a number or `[x, y, z]`) |
 | `locked` | Editor-only: viewport manipulation won't target this node (fields still edit). No runtime effect |
 | `editor` | Editor-only, `model` nodes: `{ clip?, time? }` — the pose the scene editor shows (the clip looped, or frozen at `time` s), so attachments and sight lines are placed against the animated pose. Never applied when the scene runs |
 | `castShadows`, `receiveShadows` | Real-time shadow flags of a `mesh`, a `model` (every renderable of the GLB instance) or a `terrain` node |
+| `lodCulling` | A `model` node: the share of the viewport height under which it is not drawn (`0.01` = under 1 %; `0` = always drawn; unset = the scene's `setLodCulling`) — [Model](https://le.codes/docs/api/3d/model.md#stop-drawing-a-model-that-is-too-small-on-screen-modellodculling) |
 | `lightmap` | Baked lighting (a scene with `env.lightmap`): override the static verdict — by default a model/mesh/terrain node is static unless something moves it (below); `'cube'` = a static baked as ambient cubes instead of atlas texels ([lightmap.md](https://le.codes/docs/api/3d/lightmap.md)) |
 | `foliage` | A `model` node: vegetation — `true` loads it through the foliage tier (wind, touch bending, per-copy tint), `{ fade: [start, end] }` also thins it out over that distance range (m). The fade is per asset: every node of the same GLB shares it. See [foliage.md](https://le.codes/docs/api/3d/foliage.md) |
 | `nav`, `navArea` | Navigation (a scene with `env.navmesh`, below): `nav: false` leaves this static body out of the bake, `'unwalkable'` cuts its footprint out; `navArea` names the area (a key of `env.navmesh.areas`) its surface belongs to |
@@ -114,33 +115,43 @@ At most one source block per node — a second one rejects `load()` (`declares m
 source`). Every def node joins the scene's draw set (membership and parenting are separate — see
 [node.md](https://le.codes/docs/api/3d/node.md)).
 
-## Baked lighting (`env.lightmap`)
+## Baked lighting (`env.lightmap`) and lamps
 
 ```ts
-env: {
-  skybox: { texture: SKY },
-  lightmap: {
-    data: asset('../assets/lightmap/level.bake'),
-    light: asset('../assets/lightmap/level-light.ktx2'),     // one atlas page, or [page0, page1, …]
-    aux: asset('../assets/lightmap/level-aux.ktx2'),         // pages like `light`
-    probes: asset('../assets/lightmap/level-probes.ktx2'),   // optional: reflection probes
-    volume: asset('../assets/lightmap/level.lgrid'),         // optional: the light grid for movers
+export default defineScene({
+  env: {
+    skybox: { texture: SKY },
+    lightmap: bake('../assets/lightmap/level.bake', { emissiveBake: false }),
   },
-},
+  nodes: {
+    // a ceiling lamp: the bake lights from a 1.2 x 0.3 m panel facing down (the node's -Y)
+    lamp: { light: { kind: 'point', intensity: 4000, range: 8, bakeArea: [1.2, 0.3] }, position: [5, 3.8, -7] },
+    // a wall lamp: the same panel turned to face +Z
+    sconce: { light: { kind: 'point', intensity: 1500, range: 6, bakeArea: [0.4, 0.2] }, position: [0, 2.2, -9.8], eulerAngles: [-90, 0, 0] },
+  },
+})
 ```
 
-With `env.lightmap` set the level is a baked one ([lightmap.md](https://le.codes/docs/api/3d/lightmap.md) has every key and the
-bake) and the statics are **derived, not declared**: every `model` / `mesh` / `terrain` node is a
-lightmap static — a receiver and an occluder in the bake, no real-time shadow casting once the bake
+`bake()` names the level's bake: the `.bake` file `lecodes lightmap bake` writes, relative to this
+file. The `.bake` is a manifest of every file the bake wrote (the pages, the reflection probes, the
+light grid for movers, the packed lightmap uvs); the compiler reads it and stages them — the scene
+lists none of them, and before the first bake (no file yet) the level runs unbaked. The second
+argument is the level's bake options (`emissiveNits`, `emissiveBake`, `transmit`, `cube`,
+`lightScale`) — [lightmap.md](https://le.codes/docs/api/3d/lightmap.md) has every one and the bake.
+
+With `env.lightmap` set the level is a baked one and the statics are **derived, not declared**:
+every `model` / `mesh` / `terrain` node is a lightmap static — a receiver and an occluder in the bake, no real-time shadow casting once the bake
 applies — unless something moves it: a `Physics` aspect (`dynamic`, Physics' default, or
 `kinematic`) or a `CharacterController`. Children of a mover are movers too. A physics-less
 decoration is static; a barrel with `use(Physics, { motion: 'dynamic' })` keeps its real-time
 shadow. `lightmap: true | false` on a node overrides the rule for the exceptions (a code-animated
 prop without physics → `false`; a kinematic platform that never actually moves → `true`). Prefab
 subtrees inherit their wrapper's verdict; `make()` subtrees are code and register themselves with
-`Lightmap.add`. With a `volume`, the movers take their ambient light from the bake's light grid.
+`Lightmap.add`. When the bake wrote a light grid (`--volume`, on by default), the movers take their
+ambient light from it. A `light: { kind: 'point' }` node is a lamp of the bake (`baked: false` keeps
+it live and out of the bake); a spot is real time only.
 
-Keys in `lightmap.bake` are node paths (`perimeter/metalfence1`), so a rename or a move means a
+Keys in the `.bake` are node paths (`perimeter/metalfence1`), so a rename or a move means a
 rebake (`lecodes lightmap bake` — the bake runs where the runtime would apply it: when `load()`
 has built every node). Edit mode ignores the block (the editor renders real-time shadows); its
 inspector shows the verdict as a "Baked lighting" switch on model/mesh nodes and writes the
@@ -644,7 +655,7 @@ type GizmoStyle = { color?: ColorInput, alpha?: number, node?: Node }   // alpha
 Points are **world space** by default; `color` is any [ColorInput](https://le.codes/docs/api/math/color.md) (default a
 light gray; its alpha multiplies `alpha`). The lines are overlay drawings of the scene editor's
 viewport (lite engine) — not scene content: never outlined with the selection, absent from the
-Rendered (filament) view and from play mode, where every `Gizmos` call is a no-op.
+Rendered view and from play mode, where every `Gizmos` call is a no-op.
 
 **Anchored** gizmos — `{ node: this.node }` — take points in that node's **local** frame (its
 scale ignored) and behave as the node's own picture: they follow the node live through a gizmo

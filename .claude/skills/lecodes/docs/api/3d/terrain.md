@@ -231,11 +231,13 @@ t.restore(snapshot): this
 ```ts
 t.castShadows = true                           // default true
 t.receiveShadows = true                        // default true
-t.node.aspect(Shape, { heightfield: true }).aspect(Physics, { motion: 'static' })   // Jolt HeightField (see physics.md)
+t.node.aspect(Shape, { heightfield: true }).aspect(Physics, { motion: 'static' })   // heightfield collider (see physics.md)
 ```
 
-The collider is updated for the dirty rectangle on every `commit()` (rebuilt whole when the heights
-leave the range it was built for). Under a [lightmap](https://le.codes/docs/api/3d/lightmap.md) a scene-file terrain is the
+The collider is built from the heights the terrain has when the `Shape` attaches — so attaching it
+after `create()` and a `commit()`, as the At a glance does, picks the current ground up — and is updated for the
+dirty rectangle on every `commit()` after that (rebuilt whole when the heights leave the range it was
+built for). Under a [lightmap](https://le.codes/docs/api/3d/lightmap.md) a scene-file terrain is the
 natural receiver: a static `terrain:` node is built with the baked splat material
 (`Material.terrainLightmap()`) and takes one rect of the atlas on its UV1; plants take their baked
 light from it ([foliage.md](https://le.codes/docs/api/3d/foliage.md)).

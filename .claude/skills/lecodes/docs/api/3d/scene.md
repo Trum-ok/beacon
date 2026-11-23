@@ -16,9 +16,9 @@ headset [`VRScene`](#vrscene) (both subclasses).
 - stop the first frame from stuttering while shaders compile
 - react to a tap anywhere on the 3D scene
 
-**Platforms:** every host; on the web (Web Lite) fog, render scale, `setDepthEffects` /
-`setLodBias` and the warm-up do nothing, the sky is a flat colour and the ambient light the built-in
-probe; in headless tests nothing is drawn and `capture()` rejects; `VRScene` opens on no shipped host.
+**Platforms:** every host; on the web (Web Lite) fog, render scale, `setDepthEffects`,
+`setLodBias` and `setLodCulling` do nothing, the sky is a flat colour and the ambient light the
+built-in probe; in headless tests nothing is drawn and `capture()` rejects; `VRScene` opens on no shipped host.
 
 ## At a glance
 
@@ -176,6 +176,7 @@ scene.setRenderOptions(renderScale: number, dynamicResolution = false): void
 scene.setStencil(enabled: boolean): void
 scene.setDepthEffects(enabled: boolean): void              // engine-wide
 scene.setLodBias(bias: number): void                       // engine-wide
+scene.setLodCulling(size: number): void                    // engine-wide
 scene.setMaterialGlobalParameter(i, x, y, z, w): void      // scene-wide vec4 slot i, read by custom shaders
 scene.occlusionMaterial: Material                          // read-only
 ```
@@ -187,6 +188,9 @@ scene.occlusionMaterial: Material                          // read-only
 - `setLodBias(2)` makes every LOD level switch at half the distance (a model must look twice as big
   to keep its detail); `0.5` keeps full detail twice as far; 1 is the default. Only GLBs with
   `_LOD<n>` meshes have mesh levels to switch ([Model](https://le.codes/docs/api/3d/model.md#level-of-detail-less-detail-far-from-the-camera-modellod)).
+- `setLodCulling(0.01)` stops drawing every model that looks smaller than 1 % of the viewport height
+  and sets no size of its own; `0`, the default, draws them all
+  ([Model](https://le.codes/docs/api/3d/model.md#stop-drawing-a-model-that-is-too-small-on-screen-modellodculling)).
 - `occlusionMaterial` is one unlit [`Material`](https://le.codes/docs/api/3d/material.md) per scene, in the occluder blue, made on
   first read — set its uniforms like any other. It throws only on a host that carries no `unlit`
   material.
@@ -265,6 +269,32 @@ The composite of the scene's next frame — the scene, its overlays and its back
 to share or upload. It rejects when the scene is not the one on screen, or something else is shown
 before that frame.
 
+## Start the engine later: `prepare3D()`
+
+```ts
+prepare3D(): void
+```
+
+By default the 3D engine is up before the app's first line runs: an app that uses 3D anywhere pays
+the engine's start-up time and memory at launch. When 3D is one screen among many — an AR viewer
+inside a city guide — call `prepare3D()` where that screen opens:
+
+```ts
+const openGallery = () => {
+  prepare3D()                 // the engine starts here, the first time; later calls do nothing
+  const scene = new Scene()
+  scene.open()
+}
+```
+
+An app that calls it anywhere takes the start of the engine upon itself: nothing creates the engine
+at launch, so `prepare3D()` must have run before the first scene, node, model, texture or material
+is made — put it at the top of the function that opens the 3D screen, before anything is built. An
+app that never calls it has the engine from its first line, as before.
+
+It throws when the device refuses the engine, and does nothing on a host without one
+(`Scene.supported` is false there).
+
 ## Warm-up
 
 ```ts
@@ -279,8 +309,12 @@ shown. If the first visible frame hitches, `await scene.warmRender()` during a l
 `precompileShaders` compiles every variant the scene's materials can need — sun, shadows, fog,
 skinning and the dynamic-light key: without it the first point light (a muzzle flash, an explosion)
 rebuilds every lit shader in view on that frame. Call it once the sun and fog are set, typically
-under a loading screen; materials created later are queued in the background. Resolves at once on a
-host without it.
+under a loading screen — it settles without the scene being open; materials created later are
+queued in the background. Resolves at once on a host without it.
+
+On Web Lite neither draws a frame: both compile and link, ahead of the first frame, the programs that
+frame would build at its draw (in the browser's background where it can), and resolve once the
+browser has linked them. Textures still upload at the first frame.
 
 ## Scene-level pointer events
 

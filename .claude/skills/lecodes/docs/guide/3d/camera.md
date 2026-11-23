@@ -38,7 +38,6 @@ placeCamera()
 scene.addEventListener("touchstart", ev => {
   const yaw0 = yaw, pitch0 = pitch
   ev.track({
-    claim: true,
     onMove: p => {
       yaw = yaw0 - (p.clientX - ev.clientX) * 0.01
       pitch = Mathf.clamp(pitch0 + (p.clientY - ev.clientY) * 0.01, 0.1, 1.4)
@@ -55,16 +54,15 @@ const zoom = (label: string, step: number) =>
 const hud = UIWidget(
   UIText("Drag to orbit").style({ fontSize: 13, color: "#c7ccd6" }),
   UIRow(zoom("−", 1), zoom("+", -1)).style({ gap: 8 }),
-).style({ top: "max(safe-top, 16px)", left: 16, gap: 10 })
-hud.attachTo(scene)
+).style({ top: "comfort-top", left: 16, gap: 10 })
+scene.widgets(hud)
 scene.open()
-hud.show()
 ```
 
 - **The camera is a node, not a director.** `scene.camera.position` and `lookAt(point)` are all you need; there is no "camera controller" in the SDK and none is wanted. Set the position yourself — from an orbit, from the hero's position, from anything.
 - **Compute the position, don't spin the camera.** The temptation to write `camera.eulerAngles.y += …` ends in drift and gimbal lock. Keep the *state* in variables (yaw / pitch / radius) and recompute the position from scratch every time — easier to debug, and it saves to disk in one line.
 - **A drag is `touchstart` + `ev.track()`**, exactly as in UI. The angles captured at touch-down (`yaw0`, `pitch0`) plus the offset from the touch point (`p.clientX - ev.clientX`) — don't confuse that with `p.deltaX`, which is the shift **between consecutive events**, not since the gesture began.
-- **`claim: true`** says: this gesture is mine. In the guide the scene lives inside a page that also wants to scroll with a finger — without `claim` the scroller takes the pointer and you get `onCancel`.
+- **A scene has no one to fight over the finger.** Every pointer the UI over it didn't take is the scene's, so its `track()` needs no `claim` (that option is for drags inside scrolling UI, where a list wants the same finger) — the HUD buttons keep their taps, the rest of the screen orbits.
 - `Mathf.clamp(pitch, 0.1, 1.4)` keeps the camera from diving under the floor or flipping at the zenith — a clamp is almost always what you want over a "free" camera.
 - 3D touches arrive in **logical px** — the same coordinates as `ev.clientX` in UI. That matters one section down.
 
@@ -86,17 +84,16 @@ const picked = Material.lit({ color: "#FF4032", roughness: 0.8 })
 
 // Shape is what makes a node tangible to the finger — without it a tap goes straight through the mesh.
 // {} — a box the size of the mesh itself
-const crates = [[-1.4, 0.3], [0.2, -0.6], [1.5, 0.5]].map(([x, z], i) =>
+const crates: Mesh[] = [[-1.4, 0.3], [0.2, -0.6], [1.5, 0.5]].map(([x, z], i) =>
   Mesh.box({ material: wood, size: 0.8, position: [x, 0.4, z], eulerAngles: [0, x * 25, 0], castShadows: true, name: `crate ${i + 1}` })
     .aspect(Shape, {}),
 )
 scene.add(...crates)
 
 const label = UIText("Tap a crate").style({ fontSize: 13, color: "#c7ccd6" })
-const hud = UIWidget(label).style({ top: "max(safe-top, 16px)", left: 16, right: 16 })
-hud.attachTo(scene)
+const hud = UIWidget(label).style({ top: "comfort-top", left: 16, right: 16 })
+scene.widgets(hud)
 scene.open()
-hud.show()
 
 // A listener on the node — when the reaction belongs to the object itself
 const taps = crates.map(() => 0)
@@ -115,7 +112,7 @@ scene.addEventListener("click", ev => {
 
 - **No `Shape`, no hits.** This is the number-one reason "the click doesn't work": the node draws, but it has no pick body, so the tap falls through to the scene with `ev.target === null`.
 - **Two places to listen.** `node.addEventListener("click", …)` — the reaction belongs to the object; `scene.addEventListener("click", …)` — sees **every** tap, misses included, and knows what was hit (`ev.target`). A miss is only visible to the scene — that's the whole difference.
-- **A `Shape` without physics is a snapshot.** A bare `Shape` builds a static pick body at attach time: if the node moves later, the body stays put. A moving object needs a real body — [next step](https://le.codes/docs/guide/3d/physics.md).
+- **A bare `Shape` follows `position`, not the simulation.** Its pick body is static: a write to `node.position` moves it along, but motion applied any other way (a tween, physics) leaves it behind. An object the simulation moves needs a real body — [next step](https://le.codes/docs/guide/3d/physics.md).
 - **`{}` is a box from the mesh**, but you can be precise: `{ sphere: 0.4 }`, `{ capsule: { halfHeight: 0.5, radius: 0.3 } }`, `{ box: [0.4, 0.4, 0.4] }`. Boxes take **half**-extents: `box: [0.5, 0.5, 0.5]` around a 1×1×1 cube. And they're world units — the node's `scale` doesn't touch them.
 - `raycast: false` in `Shape` removes a node from picking while keeping its physical behavior — that's how decoration that shouldn't steal taps is marked.
 - `touchstart` works on nodes just the same and can `ev.track()` — that's "grab an object and drag it", ready-made.
@@ -133,10 +130,9 @@ scene.camera.lookAt([0, 0, -0.5])
 const wood = Material.lit({ color: "#b5854b", roughness: 0.8 })
 
 const label = UIText("Tap the ground to place a crate, tap a crate to remove it").style({ fontSize: 13, color: "#c7ccd6" })
-const hud = UIWidget(label).style({ top: "max(safe-top, 16px)", left: 16, right: 16 })
-hud.attachTo(scene)
+const hud = UIWidget(label).style({ top: "comfort-top", left: 16, right: 16 })
+scene.widgets(hud)
 scene.open()
-hud.show()
 
 // The floor is a mathematical plane at y = 0 (no body, no mesh): intersect the camera ray with it
 const ground = new Plane([0, 1, 0], [0, 0, 0])
@@ -199,33 +195,39 @@ const follow = signal(true)
 const chip = UIButton(UIText(() => follow.value ? "camera: following" : "camera: parked").style({ color: "#fff", fontSize: 13, fontWeight: 700 }))
   .style({ bgColor: "#ffffff22", borderRadius: 999, px: 12, py: 7, $pressed: { opacity: 0.6 } })
   .onClick(() => follow.value = !follow.value)
-const hud = UIWidget(chip).style({ top: "max(safe-top, 16px)", left: 16 })
-hud.attachTo(scene)
+const hud = UIWidget(chip).style({ top: "comfort-top", left: 16 })
+scene.widgets(hud)
 scene.open()
-hud.show()
+
+// The fox runs a circle of radius 3 — her own aspect
+class Run extends Aspect<"run"> {
+  t = 0
+  update(dt: number) {
+    this.t += dt * 0.7
+    this.node.position = [Math.cos(this.t) * 3, 0, Math.sin(this.t) * 3]
+    this.node.eulerAngles = [0, -this.t * RAD2DEG, 0]
+  }
+}
+
+// The camera's aspect: the desired point is behind the fox and above her. The camera doesn't jump there,
+// it chases — a fraction of the way per frame that doesn't depend on FPS. It runs after Run, every frame
+class Chase extends Aspect<"chase"> {
+  static after = [Run]
+  target: Node | null = null
+  update(dt: number) {
+    if (!follow.value || !this.target) return
+    const behind = this.target.position.add(this.target.forward.scale(3)).add([0, 2, 0])
+    this.node.position = this.node.position.lerp(behind, 1 - Math.pow(0.02, dt))
+    this.node.lookAt(this.target.position.add([0, 0.4, 0]))
+  }
+}
 
 async function main() {
-  const fox = await Model.load("https://cdn.le.codes/guide-assets/fox-anim.glb")
+  const fox = await Model.load("https://le.codes/guide-assets/fox-anim.glb")
   fox.castShadows = true
-  scene.add(fox)
-  fox.anim.play("run", { loop: true })
-
-  let camPos = scene.camera.position
-  let t = 0
-  setLoop(dt => {
-    // The fox runs a circle of radius 3
-    t += dt * 0.7
-    fox.position = [Math.cos(t) * 3, 0, Math.sin(t) * 3]
-    fox.eulerAngles = [0, -t * RAD2DEG, 0]
-    if (!follow.value) return
-
-    // The desired point is behind the fox and above it. The camera doesn't jump there, it chases:
-    // a fraction of the way per frame that doesn't depend on FPS
-    const behind = fox.position.add([Math.sin(t) * 3, 2, -Math.cos(t) * 3])
-    camPos = camPos.lerp(behind, 1 - Math.pow(0.02, dt))
-    scene.camera.position = camPos
-    scene.camera.lookAt(fox.position.add([0, 0.4, 0]))
-  })
+  scene.add(fox.aspect(Run))
+  fox.anim.playLoop("run")
+  scene.camera.aspect(Chase, { target: fox })
 }
 main()
 ```
@@ -233,7 +235,8 @@ main()
 - **`1 - Math.pow(k, dt)` is the frame-rate-correct `lerp`.** A naive `lerp(target, 0.1)` every frame moves at different speeds at 60 and 120 FPS; in this form `k` is the fraction of the *remaining* distance left after one second (0.02 ≈ "close the gap 50× per second"), and the result looks the same on any hardware.
 - **The position chases, the gaze doesn't.** `lookAt` is computed from the already-smoothed position — that's enough; smoothing the look-at point too is only worth it for slow cinematic cameras.
 - **Vectors are values.** `fox.position.add([...])` returns a **new** `Vec3` and leaves the original alone — which is why computing "position plus offset" inline is so convenient. A node only changes when you assign back (`node.position = …`) or set a scalar (`node.x = …`).
-- The `[sin, 2, -cos]` offset keeps the camera behind a fox running in a circle. In a real game you'd take it from the hero's facing: `hero.position.sub(hero.forward.scale(4)).add([0, 2, 0])` — every node already has `forward`.
+- **"Behind" comes from the fox's facing.** Every node has `forward`, its −Z axis in world space. Our fox model looks along its own +Z, so behind her is `position + forward × 3`; for a model that looks along −Z it's `position − forward × 3`. Check which way a model faces once, by eye.
+- **Two aspects, one order.** `Run` moves the fox, `Chase` reads where she is: `static after = [Run]` puts the camera after her in every frame, so it never trails a frame behind. Both use `update(dt)` — the late phase, right before the frame draws.
 - The same trick is the basis for "camera in a car", "over-the-shoulder camera" and "camera that eases back to its default once released".
 
 ## The whole screen
@@ -265,30 +268,49 @@ const Crate = (x: number, z: number) =>
 scene.add(Tree(-3.2, -1.4, 2), Tree(3, -2, 1.6), Tree(-2.6, 2.6, 1.3), Tree(3.2, 2.2, 2.2), Crate(2, 1), Crate(-2.5, -0.8), Crate(1, -2.5))
 
 const hint = UIText("Loading the fox…").style({ fontSize: 13, color: "#c7ccd6" })
-const hud = UIWidget(hint).style({ top: "max(safe-top, 16px)", left: 16, right: 16 })
-hud.attachTo(scene)
+const hud = UIWidget(hint).style({ top: "comfort-top", left: 16, right: 16 })
+scene.widgets(hud)
 
-// Orbit around a target; the target itself eases along after the fox
-let yaw = 0.6, pitch = 0.5
-let target = Vec3.from([0, 0.5, 0])
-function placeCamera() {
-  scene.camera.position = target.add([7 * Math.cos(pitch) * Math.sin(yaw), 7 * Math.sin(pitch), 7 * Math.cos(pitch) * Math.cos(yaw)])
-  scene.camera.lookAt(target)
+// The fox's aspect: run to the destination a tap on the ground set, then rest
+let goal: Vec3 | null = null
+class GoTo extends Aspect<"goTo", Model> {
+  running = false
+  update(dt: number) {
+    if (!goal) return
+    const to = goal.sub(this.node.position)
+    if (to.length() < 0.15) { goal = null; this.running = false; this.node.anim.playLoop("idle", { fade: 0.2 }); return }
+    if (!this.running) { this.running = true; this.node.anim.playLoop("run", { fade: 0.15 }) }
+    this.node.eulerAngles = [0, Math.atan2(to.x, to.z) * RAD2DEG, 0]   // the model faces along its own +Z
+    this.node.position = this.node.position.add(to.normalize().scale(3 * dt))
+  }
 }
+
+// The camera's aspect: an orbit around a target that eases along after the fox — after she moved
+class Orbit extends Aspect<"orbit"> {
+  static after = [GoTo]
+  yaw = 0.6
+  pitch = 0.5
+  target = Vec3.from([0, 0.5, 0])
+  follow: Node | null = null
+  update(dt: number) {
+    if (this.follow) this.target = this.target.lerp(this.follow.position.add([0, 0.5, 0]), 1 - Math.pow(0.01, dt))
+    this.node.position = this.target.add([7 * Math.cos(this.pitch) * Math.sin(this.yaw), 7 * Math.sin(this.pitch), 7 * Math.cos(this.pitch) * Math.cos(this.yaw)])
+    this.node.lookAt(this.target)
+  }
+}
+const camera = scene.camera.aspect(Orbit)
 scene.addEventListener("touchstart", ev => {
-  const yaw0 = yaw, pitch0 = pitch
-  ev.track({ claim: true, onMove: p => {
-    yaw = yaw0 - (p.clientX - ev.clientX) * 0.01
-    pitch = Mathf.clamp(pitch0 + (p.clientY - ev.clientY) * 0.01, 0.15, 1.4)
+  const yaw0 = camera.orbit.yaw, pitch0 = camera.orbit.pitch
+  ev.track({ onMove: p => {
+    camera.orbit.yaw = yaw0 - (p.clientX - ev.clientX) * 0.01
+    camera.orbit.pitch = Mathf.clamp(pitch0 + (p.clientY - ev.clientY) * 0.01, 0.15, 1.4)
   } })
 })
-placeCamera()
 scene.open()
-hud.show()
 
 // A tap: on a crate — select it, on the ground — a destination for the fox
 const ground = new Plane([0, 1, 0], [0, 0, 0])
-let goal: Vec3 | null = null, selected: Mesh | null = null
+let selected: Mesh | null = null
 scene.addEventListener("click", ev => {
   if (ev.target) { selected?.setMaterial(wood); selected = ev.target as Mesh; selected.setMaterial(picked); return }
   const ray = scene.camera.getRay(ev.clientX, ev.clientY)
@@ -297,42 +319,28 @@ scene.addEventListener("click", ev => {
 })
 
 async function main() {
-  const fox = await Model.load("https://cdn.le.codes/guide-assets/fox-anim.glb")
+  const fox = await Model.load("https://le.codes/guide-assets/fox-anim.glb")
   fox.castShadows = true
   fox.eulerAngles = [0, 90, 0]
-  scene.add(fox)
-  fox.anim.play("idle", { loop: true })
+  scene.add(fox.aspect(GoTo))
+  fox.anim.playLoop("idle")
+  camera.orbit.follow = fox
   hint.text = "Tap the ground and the fox runs. Drag to orbit"
-
-  let running = false
-  setLoop(dt => {
-    if (goal) {
-      const to = goal.sub(fox.position)
-      if (to.length() < 0.15) { goal = null; running = false; fox.anim.play("idle", { loop: true }) }
-      else {
-        if (!running) { running = true; fox.anim.play("run", { loop: true }) }
-        fox.eulerAngles = [0, Math.atan2(to.x, to.z) * RAD2DEG, 0]   // the model faces along its own +Z
-        fox.position = fox.position.add(to.normalize().scale(3 * dt))
-      }
-    }
-    target = target.lerp(fox.position.add([0, 0.5, 0]), 1 - Math.pow(0.01, dt))
-    placeCamera()
-  })
 }
 main()
 ```
 
-Three independent pieces of state — the orbit angles, the camera target and the fox's destination — and one `setLoop` that folds them into a frame. That's how 3D scenes grow: not one big update function, but several small pieces of state, each with its own rule.
+Three independent pieces of state — the orbit angles, the camera target and the fox's destination — each kept where it's used: the camera's `Orbit` holds the angles and the target, the fox's `GoTo` runs her to the destination, and `static after` puts the camera after the fox in every frame. The finger only writes `camera.orbit.yaw` / `pitch` — an aspect's fields are reachable through its accessor (`camera.orbit`), named after the class's first generic. That's how 3D scenes grow: not one big update function, but small behaviors on the nodes they move.
 
 The fox's facing comes from `Math.atan2(to.x, to.z)`: `atan2` returns **radians**, `RAD2DEG` converts to the degrees `eulerAngles` expects. The argument order depends on which axis the model treats as forward: ours faces +Z, hence `(x, z)`; a model facing +X would need `(-z, x)`. You check that once, by eye.
 
 ## What you learned
 
 - The camera is a node: `position` + `lookAt`; keep the state in variables (yaw / pitch / radius) and recompute the position instead of spinning the camera.
-- Dragging over a scene is `scene.addEventListener("touchstart")` + `ev.track({ claim: true })`; measure the offset from the touch point — `delta*` is between events.
+- Dragging over a scene is `scene.addEventListener("touchstart")` + `ev.track({ onMove })` — no `claim` on a scene; measure the offset from the touch point — `delta*` is between events.
 - Without a `Shape` aspect a node is invisible to the finger; a node listener is about that object, a scene listener is about every tap, misses included (`ev.target === null`).
 - `camera.getRay(x, y)` → `Physics.raycast(...)` for bodies, or `plane.intersectRay(ray)` + `ray.getPoint(t)` for a floor.
-- A smooth camera is a `lerp` with an FPS-independent fraction, `1 - Math.pow(k, dt)`.
+- A smooth camera is a `lerp` with an FPS-independent fraction, `1 - Math.pow(k, dt)` — in an aspect on the camera, ordered after what it follows with `static after = [Other]`.
 
 Reference: [Camera](https://le.codes/docs/api/3d/camera.md) · [Ray, Plane & Noise](https://le.codes/docs/api/3d/ray-plane-noise.md) · [3D physics & shapes](https://le.codes/docs/api/3d/physics.md) · [Pointer events](https://le.codes/docs/api/runtime/touch.md) · [Node](https://le.codes/docs/api/3d/node.md).
 

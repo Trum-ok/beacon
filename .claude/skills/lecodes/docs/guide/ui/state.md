@@ -7,7 +7,7 @@ As before, every example is a complete program: the phone next to you runs exact
 
 ## The first tap
 
-Exactly three things in le.codes are tappable: `UIButton`, `UIScreen` and `UIWidget`. Want a clickable card, a list row, an icon — wrap it in a `UIButton`. The handler chains on — `.onClick(...)` — and updating the screen is a plain mutation: elements are live objects, `UIText` has a `.text` property, and writing it repaints the element immediately. No virtual DOM, no "re-render".
+In le.codes a tap goes to one element only: `UIButton`, the only one with `onClick` (`UIScreen` and `UIWidget` hear just the touch-down, `onTouchStart`). Want a clickable card, a list row, an icon — wrap it in a `UIButton`. The handler chains on — `.onClick(...)` — and updating the screen is a plain mutation: elements are live objects, `UIText` has a `.text` property, and writing it repaints the element immediately. No virtual DOM, no "re-render".
 
 To keep a handle on a nested element, assign it to a variable right in the children list — the assignment both creates the element and remembers it:
 
@@ -23,7 +23,7 @@ const screen = UIScreen(
   )
     .style({ bgColor: "#FF4032", borderRadius: 16, p: 16, $pressed: { opacity: 0.7 } })
     .onClick(() => { label.text = `Taps: ${++taps}` }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)", gap: 16 })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top", gap: 16 })
 
 screen.open()
 ```
@@ -57,7 +57,7 @@ const screen = UIScreen(
   UIButton(UIText("Reset").style({ color: "#8a8a93", fontSize: 15 }))
     .style({ p: 8, $pressed: { opacity: 0.6 } })
     .onClick(() => { count.value = 0 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)", gap: 12 })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top", gap: 12 })
 
 screen.open()
 ```
@@ -120,7 +120,7 @@ const screen = UIScreen(
     .style({ color: "white", fontSize: 22, fontWeight: 800 }),
 
   UIColumn(() => habits.value.map(HabitRow)).style({ gap: 10, mt: 12 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top" })
 
 screen.open()
 ```
@@ -177,14 +177,14 @@ const HabitRow = (h: Habit) =>
 const screen = UIScreen(
   UIRow(Chip("All", "all"), Chip("Left", "todo"), Chip("Done", "done")).style({ gap: 8 }),
   UIColumn(() => visible.value.map(HabitRow)).style({ gap: 10, mt: 16 }),
-).style({ bgColor: "#0e0e12", p: 20, pt: "max(safe-top, 24px)" })
+).style({ bgColor: "#0e0e12", p: 20, pt: "comfort-top" })
 
 screen.open()
 ```
 
-`.class({ active: () => filter.value === value })` is the reactive form: the class tracks the signal like any binding. The manual form — `chip.class.active = true` — is the same mechanism; read your own state with `chip.class.active`. Two names are reserved and toggled by the system: `$pressed` (a finger on the element) and `$focused` (an input has focus) — they cascade too, so an icon inside a button can react to the button's press in its own way.
+`.class({ active: () => filter.value === value })` is the reactive form: the class tracks the signal like any binding. The manual form — `chip.class.active = true` — is the same mechanism; read your own state with `chip.class.active`. Five names are reserved and switched by the system: `$pressed` (a finger on the button), `$hovered` (a mouse cursor over it — desktop and the web, never a phone), `$focused` (an input has focus), `$landscape` and `$portrait` (the window's orientation, on every element at once). `el.class` can't write them. The interaction three cascade too — an icon inside a button can react to the button's press in its own way — but stop at a nested button, which starts its own scope.
 
-Precedence when states compete for one property: base style → `$classes` → `$pressed`/`$focused` → `onPressed`/`onFocused`. The full contract is in the [Style classes](https://le.codes/docs/api/ui/classes.md) reference.
+Precedence when states compete for one property, lowest to highest: base style → `$landscape` / `$portrait` → your `$classes` → `$hovered` → `$pressed` → `$focused`. So interaction feedback always beats your classes: a selected button still shows its press. The full contract is in the [Style classes](https://le.codes/docs/api/ui/classes.md) reference.
 
 ## The whole screen
 
@@ -266,7 +266,7 @@ const screen = UIScreen(
   UIButton(UIText("+ New habit").style({ color: "white", fontSize: 16, fontWeight: 700 }))
     .style({ bgColor: ACCENT, borderRadius: 16, p: 16, $pressed: { opacity: 0.8 } })
     .onClick(addHabit),
-).style({ bgColor: BG, p: 20, pt: "max(safe-top, 24px)", pb: "max(safe-bottom, 20px)", gap: 4 })
+).style({ bgColor: BG, p: 20, pt: "comfort-top", pb: "comfort-bottom", gap: 4 })
 
 screen.open()
 ```
@@ -275,7 +275,7 @@ Notice how the roles split: **state** is three lines at the top (`habits`, `filt
 
 ## What you learned
 
-- Only `UIButton`, `UIScreen` and `UIWidget` are tappable; a button draws nothing itself — background, radius and `$pressed` are yours to set.
+- Only `UIButton` has `onClick` (a screen or a widget hears just `onTouchStart`); a button draws nothing itself — background, radius and `$pressed` are yours to set.
 - A reference to a nested element is an assignment right in the children list; content changes through properties (`.text`, `.value`, `.src`), not styles.
 - `signal` / `computed` / `effect` hold app state; `() => value` in a text or style is a binding that updates itself.
 - A list from state is a function instead of a container's children; update arrays with a new reference, row identity is the object.

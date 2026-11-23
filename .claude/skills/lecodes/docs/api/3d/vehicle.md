@@ -2,7 +2,7 @@
 # Vehicle
 
 A drivable car in a 3D scene — a chassis on wheels with suspension, tires, an engine and steering,
-simulated by the physics engine (Jolt): `Vehicle` on the chassis node, a `Wheel` on each wheel's
+simulated by the physics subsystem: `Vehicle` on the chassis node, a `Wheel` on each wheel's
 node. A walking player is a `CharacterController` and a crate a plain `Physics` body
 ([physics.md](https://le.codes/docs/api/3d/physics.md)).
 
@@ -15,7 +15,7 @@ node. A walking player is a `CharacterController` and a crate a plain `Physics` 
 - flip a car back onto its wheels or respawn it
 - read the speed, rpm and drift angle for a HUD or tire marks
 
-**Platforms:** iOS and Android (the full engine variant), desktop, the web player and the le.codes viewer app; not on the web (Web Lite) or in headless tests — check `Vehicle.supported`, and `car.vehicle.id` (0 = the host refused the car).
+**Platforms:** desktop, the web (Web Lite), the web player, the le.codes viewer app, headless tests; iOS and Android in the full engine variant only (a shell's `-3d` variant has no physics) — check `Vehicle.supported`, and `car.vehicle.id` (0 = the host refused this car).
 
 ## At a glance
 
@@ -72,7 +72,7 @@ Each aspect goes on the node it describes:
 | [`Vehicle`](#the-car-as-a-whole-vehicle-options) | the chassis node | the car as a whole: mass, engine, steering, aero — and the pedals |
 | [`Wheel`](#one-wheel-wheel-options) | each wheel's node | that wheel: size, suspension, tire, its brake — and its readouts |
 
-The split follows the engine's own: Jolt keeps suspension and tire settings **per wheel**, so the SDK
+The split follows the engine's own: suspension and tire settings are stored **per wheel**, so the SDK
 does too. The chassis node needs a [`Shape`](https://le.codes/docs/api/3d/physics.md) (its collision body) and must **not** also
 carry a `Physics` aspect — `Vehicle` owns its rigid body (attaching it next to one throws), the way
 `CharacterController` owns its controller. Contacts still work: `car.addEventListener('enter', …)`
@@ -185,10 +185,11 @@ the redline — the engine's own clamp; a rev limiter's stutter is the game's. `
 engines feel different: points `{ x, y }` in **normalised** units — x a fraction of the redline, y a
 fraction of `torque`, x ascending. The example above is an ordinary petrol engine, peaking two thirds
 up and falling away to the redline; `[{ x: 0, y: 1 }, { x: 1, y: 1 }]` is flat, which is what an
-electric motor feels like. Left out, Jolt's own broad curve is used.
+electric motor feels like. Left out, the default broad curve is used.
 
-`inertia` (kg·m², default 0.5) is how eagerly it revs with the clutch out, `braking` (default 0.2) is
-engine braking, and `idleRpm` (default 1000) the floor it never falls below. `idleRpm: 0` removes the
+`inertia` (kg·m², default 0.5) is the engine's flywheel: how eagerly it revs while it is free of the
+wheels (`ratio` 0 or `clutch` 0) — the lighter, the faster the rpm climbs and drops. `braking`
+(default 0.2) is engine braking, and `idleRpm` (default 1000) the floor it never falls below. `idleRpm: 0` removes the
 floor: the engine can then be dragged to a standstill — a stall — and holding idle (a governor over
 `throttle`) or cranking it is the game's.
 
@@ -203,7 +204,7 @@ stall.
 
 ### Differential and drifting: `differential`
 
-`lsd` is limited slip (Jolt's 1.4 ratio — the sane default). `open` lets a lifted or spinning wheel
+`lsd` is limited slip (the default 1.4 ratio — the sane default). `open` lets a lifted or spinning wheel
 take **all** the torque. `locked` forces both wheels of an axle to the same speed, so the pair breaks
 traction together instead of one at a time — that is the drift setup, and switching to it mid-drive
 is one line (see [retuning](#retuning-a-live-car)). A number is the raw max/min wheel-speed ratio
@@ -230,7 +231,7 @@ on the ground — a car on its roof is never launched by its own wing.
 `0` / `false` removes the bars. A ratio rather than N/m, so it keeps meaning the same thing when you
 change `mass` or a wheel's `suspension.stiffness`.
 
-**These numbers are far smaller than they look, and the gain is steep.** Jolt's bar is not a spring
+**These numbers are far smaller than they look, and the gain is steep.** The anti-roll bar is not a spring
 in parallel with the suspension: it feeds `lengthDifference × stiffness × dt` as a bias into the
 suspension's own soft constraint, so a ratio that reads as "1% of the spring" already matters.
 Measured on a 1250 kg car, same corner:
@@ -285,7 +286,7 @@ can turn the road wheels, default 120) and `rampTime` (s for the hands' torque t
 ## One wheel: `Wheel` options
 
 An aspect on the wheel's own node. Its position is the wheel's resting position; everything else
-about that wheel lives here, which is where Jolt keeps it too.
+about that wheel lives here, alongside its suspension settings.
 
 ```ts
 hub.aspect(Wheel, {
@@ -328,14 +329,14 @@ interface Tire {
   circle?: number     // 0..1 friction circle: how much lateral grip a spinning / locked wheel loses
 }
 
-Tire.road()      // Jolt's stock tire: lateral peak 1.2 at 3°, 1.0 from 20°; traction 10, circle 0 — glued
+Tire.road()      // default road tire: lateral peak 1.2 at 3°, 1.0 from 20°; traction 10, circle 0 — glued
 Tire.arcade()    // the peak held all the way out on both axes: the car does not let go
 Tire.drift()     // lateral grip falls to 0.7 past 25°, traction 2, circle 0.85 — power oversteer
 Tire.scale(t, k) // both curves × k — a grip slider, a cold tire; a new Tire, t untouched
 resolveTire(t)   // what the engine gets: empty curves and a missing traction take road's, circle clamped 0..1
 ```
 
-Presets are fresh lists every call — copy one and edit it. `road`'s traction of 10 (Jolt's own sample
+Presets are fresh lists every call — copy one and edit it. `road`'s traction of 10 (the default sample
 value) means a driven wheel practically never spins up; anything a friction circle should bite on
 wants `traction` near 1–2. What a wheel actually gets is combined with the ground it stands on as
 `sqrt(tire × groundFriction)`, and a body's friction defaults to 0.6 — so a road a car should
@@ -494,15 +495,16 @@ for (const w of car.vehicle.wheels) {
 ## Where a car runs: `Vehicle.supported` and `id`
 
 Everything here needs 3D physics with the vehicle model — guard with `Vehicle.supported` (false,
-never a throw, without physics). Without it the aspect attaches, `id` stays 0 and every call is a
-no-op. The web (Web Lite) and the headless renderer report it but refuse the car: the SDK warns
-"the engine refused the settings", `id` stays 0 and the car never moves. Test a car with
-`lecodes render --sim` or `--desktop`
+never a throw, without physics: an iOS / Android shell on the `-3d` variant). Without it the aspect
+attaches, `id` stays 0 and every call is a no-op. Where it is true the host can still refuse one car
+— the SDK warns "the engine refused the settings", `id` stays 0 and the car never moves — so `id` is
+the check on the car itself. The web (Web Lite) and headless tests drive the car too;
+`lecodes render --sim` or `--desktop` test it on the native engine
 ([physics.md](https://le.codes/docs/api/3d/physics.md#hosts-without-physics-physicssupported)).
 
 ## Motorcycles and tanks: not available
 
-Motorcycles and tracked vehicles (Jolt has both controllers), and a drivetrain with no engine at all
+Motorcycles and tracked vehicles (not exposed by this SDK), and a drivetrain with no engine at all
 (an arcade "throttle → force" model).
 
 ## See also

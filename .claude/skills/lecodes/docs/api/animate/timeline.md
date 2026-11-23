@@ -62,6 +62,9 @@ type TimelinePosition = number | string | [label: string, offsetMs: number]
 - Every time is **milliseconds** from the timeline's start. `at` is a number, a label, or
   `[label, offset]`; an unknown label throws. Without `at` a track starts at the current end, so
   consecutive `add` calls play one after another.
+- `add` and `addFrom` take `at` in an options object, beside `stagger`. `animate` has no targets
+  to stagger, so its `at` is the second argument, as on `label`:
+  `tl.animate({ from: 0, to: 1, onUpdate: (v) => … }, 'shown')`.
 - `props` is the `animateTo` bag: prop → value (one value tweens from the current one, an array
   is keyframes), plus `duration` (ms, default 225), `delay` (ms after `at`), `easing` (default
   ease-in-out, `cubic-bezier(0.42, 0, 0.58, 1)` — see [easings](https://le.codes/docs/api/animate/easings.md)), `times`, `commit`.

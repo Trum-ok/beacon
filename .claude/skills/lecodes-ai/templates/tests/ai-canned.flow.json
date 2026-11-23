@@ -1,0 +1,9 @@
+{
+  "name": "ai-canned",
+  "fixtures": "ai-canned.fixtures.json",
+  "steps": [
+    { "expect": { "log": "[ai] plan source=ai", "text": "joyful · wind" } },
+    { "expect": { "text": "Ветер в спину" } },
+    { "tap": "camp", "expect": { "log": "[ai] camp client-fallback: 429 busy", "text": "Костёр трещит." } }
+  ]
+}

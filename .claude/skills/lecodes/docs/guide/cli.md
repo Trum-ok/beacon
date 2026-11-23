@@ -102,7 +102,7 @@ lecodes test hero --logs     # one scenario, with the app's console.log forwarde
 lecodes test --json          # a machine-readable report — for CI
 ```
 
-A scenario is a JSON list of steps — tap, type, scroll, wait, frames, drag, keys — and `expect` checks against the semantic snapshot or the game log (`expect.log`). Time is deterministic: `setLoop`, 2D physics, animation and aspects advance in fixed 1/60 steps driven by the scenario, never by a wall clock, so a flow that passes once passes every time. 3D physics in headless is real — the same Jolt as on the device. A failing step dumps the frame as JSON and PNG under `tests/.artifacts/<flow>/`.
+A scenario is a JSON list of steps — tap, type, scroll, wait, frames, drag, keys — and `expect` checks against the semantic snapshot or the game log (`expect.log`). Time is deterministic: `setLoop`, 2D physics, animation and aspects advance in fixed 1/60 steps driven by the scenario, never by a wall clock, so a flow that passes once passes every time. 3D physics in headless is real — the runtime’s physics subsystem. A failing step dumps the frame as JSON and PNG under `tests/.artifacts/<flow>/`.
 
 When the project has a design board, `test` derives flows from its screen-to-screen transitions and checks the built app against the designed navigation; backend responses for those come from `tests/fixtures.json`.
 

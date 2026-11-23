@@ -1,0 +1,70 @@
+# Процесс trail: задачи двигаются только через `gh dojo`.
+# Ready — влито в master и проверено локально (verify.sh); Done — вошло в
+# опубликованную сборку (пресетный done ещё и закрывает задачу).
+# Без PR: агенты сами вливают ветку в master, порядок — .github/dojo-notes.md.
+#
+# Доска: статусы Backlog, In progress, Waiting, Ready, Done; поле Priority
+# (single select) с вариантами P0, P1, P2. В репо — метки "type: …" и "area:…".
+
+version = 1
+preset = "kanban"
+
+[board]
+owner = "Trum-ok"
+project = 8                  # https://github.com/users/Trum-ok/projects/8
+repos = ["Trum-ok/trail"]
+timezone = "Europe/Moscow"
+
+[labels]
+type_prefix = "type: "       # new --type bug → "type: bug": feat, bug, polish, chore
+area_prefix = "area:"        # new --area scene → "area:scene"; область = скилл, см. заметки
+
+[session]
+env = ["CLAUDE_CODE_HOST_SESSION_ID"]
+link = "claude://claude.ai/epitaxy/{id}"
+
+[verbs.start]
+when = "берёшь задачу в работу"
+blockers = "deny"            # параллельно не начинаем заблокированное
+comment = """
+Взял. Сессия: {session}
+
+{comment}"""
+
+[verbs.wait]
+when = "работа встала: ждёт другую задачу или решение пользователя"
+comment = """
+Жду {by}.
+
+{comment}"""
+
+[verbs.ready]
+when = "ветка влита в master (rebase + push), verify.sh зелёный, скриншот просмотрен"
+require = ["comment"]        # короткий хеш коммита в master: без PR это единственная связь задачи с кодом
+comment = "В master: {comment}"
+
+[verbs.done]
+when = "изменение вошло в сборку, опубликованную через lecodes publish"
+from = ["Ready"]
+
+[verbs.cut]
+when = "задачу выкидываем из скоупа"
+close = "not_planned"
+require = ["comment"]
+confirm = "user"             # резать скоуп решает пользователь
+comment = "Вырезано из скоупа: {comment}"
+
+[verbs.defer]
+when = "задача не нужна для основного сценария: отложить на потом"
+from = ["Backlog", "Waiting"]
+
+[verbs.defer.field]
+Priority = "P2"
+
+[agent]
+targets = ["claude"]
+notes = ".github/dojo-notes.md"
+description = "Также загружать, когда раздаёшь задачи параллельным сессиям, вливаешь ветку в master или публикуешь сборку."
+
+[release]
+suffix = true                # задача коммита — «(#12)» в конце первой строки; PR не делаем, squash нет

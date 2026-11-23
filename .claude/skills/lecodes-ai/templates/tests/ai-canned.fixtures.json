@@ -1,0 +1,33 @@
+{
+  "story.server.ts#planLeg": {
+    "json": {
+      "ok": true,
+      "result": {
+        "source": "ai",
+        "data": {
+          "mood": "joyful",
+          "weather": "wind",
+          "biomes": [
+            "ridge"
+          ],
+          "landmarks": [],
+          "scenes": [
+            {
+              "biome": "ridge",
+              "landmark": null,
+              "line": "Ветер в спину — иду как на крыльях."
+            }
+          ]
+        }
+      }
+    }
+  },
+  "story.server.ts#campThought": {
+    "json": {
+      "ok": false,
+      "status": 429,
+      "message": "Too many requests at once",
+      "ai": "busy"
+    }
+  }
+}

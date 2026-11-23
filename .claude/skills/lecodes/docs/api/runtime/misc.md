@@ -3,9 +3,9 @@
 
 Two small globals: `toast` shows a short message over the app for about two seconds, and
 `SvgSource` turns SVG markup into an image source. A toast is a banner inside the running app,
-not an OS notification: a notification in the system tray is a remote push
-([Push](https://le.codes/docs/api/plugins/push.md)), and local or scheduled notifications do not exist
-([Not available](https://le.codes/docs/api/index.md#local-and-scheduled-notifications)).
+not an OS notification: a notification in the system tray is a local one the app schedules on
+the device ([notifications](https://le.codes/docs/api/runtime/notifications.md)) or a remote push from a server
+([Push](https://le.codes/docs/api/plugins/push.md)).
 
 - show a short "Saved" or "Copied" message after an action (`toast`)
 - tell the user a request failed without opening a dialog
@@ -22,7 +22,7 @@ toast(message: string): void
 `toast` shows a short message ("Saved", "Copied", "No connection") near the bottom of the screen
 for about 2 seconds, then hides it. It is fire-and-forget: nothing to await, no tap handler, no
 way to close it early. It is drawn inside the app while the app is open, never in the system's
-notification tray; for that, see [Push](https://le.codes/docs/api/plugins/push.md).
+notification tray; for that, see [notifications](https://le.codes/docs/api/runtime/notifications.md) and [Push](https://le.codes/docs/api/plugins/push.md).
 
 ```ts
 const code = 'LC-4821'
@@ -162,5 +162,6 @@ changes it for every image that takes it afterwards; tint one image with the `ti
 
 - [UI content](https://le.codes/docs/api/ui/content.md): `UIImage`, `assetIcon` and the full set of image sources
 - [Styling](https://le.codes/docs/api/ui/styling.md): `bgImage` and the other background layers
+- [Notifications](https://le.codes/docs/api/runtime/notifications.md): local notifications the app schedules on the device
 - [Push](https://le.codes/docs/api/plugins/push.md): notifications that reach the phone when the app is closed
 - [Networking](https://le.codes/docs/api/runtime/network.md): `FetchResponse` / `File` as the other image sources

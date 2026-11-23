@@ -233,18 +233,19 @@ Show a banner when the device goes offline, and sync again when it is back: `dev
 current state, and the `offline` / `online` events report each change.
 
 ```ts
-const online = signal(device.online)
-device.addEventListener('offline', () => { online.value = false })
-device.addEventListener('online', () => { online.value = true })
+const network = signal(device.online)
+device.addEventListener('offline', () => { network.value = false })
+device.addEventListener('online', () => { network.value = true })
 
 const banner = UIText('No connection — changes will be sent later').named('offline')
-  .style({ display: () => (online.value ? 'none' : 'flex'), backgroundColor: '#b3261e', color: '#ffffff', padding: 8 })
+  .style({ display: () => (network.value ? 'none' : 'flex'), backgroundColor: '#b3261e', color: '#ffffff', padding: 8 })
 UIScreen(UIColumn(banner, UIText('Inbox'))).open()
 ```
 
-`online` is a best-effort hint (`navigator.onLine` semantics): `false` only when the platform is
+`device.online` is a best-effort hint (`navigator.onLine` semantics): `false` only when the platform is
 **sure** there is no network; `true` does not guarantee the internet is reachable — still handle
-`fetch` failures.
+`fetch` failures. Whether the app reaches its own backend (`*.server.ts`) is another signal, the
+global [`online`](https://le.codes/docs/api/runtime/server-functions.md#online): the transport's word, kept by its calls and its socket.
 
 ::: note Note
 iOS, Android, desktop and the web report changes (the desktop checks every 2 s).
@@ -282,13 +283,19 @@ UIScreen(UIColumn(like, save, status)).open()
 
 | Group | Styles | Meaning |
 | --- | --- | --- |
-| Impact | `"light"` `"medium"` `"heavy"` `"soft"` `"rigid"` | a physical "tap" of varying weight |
+| Impact | `"light"` `"medium"` `"heavy"` `"soft"` `"rigid"` `"thud"` | a physical "tap" of varying weight; `soft` is a dull gentle one, `thud` a dull strong one |
 | Notification | `"success"` `"warning"` `"error"` | an outcome cue |
-| Selection | `"selection"` | a light tick for a changing value |
+| Selection | `"selection"` | a light tick for a changing value (a picker wheel, a slider's steps) |
+| Device | `"tick"` | the device's own short tap: Android's `EFFECT_TICK`, a `rigid` impact on iOS |
 
 The styles are semantic rather than a duration on purpose: that is the vocabulary that feels native
-on both iOS (`UIFeedbackGenerator`) and Android (predefined vibration effects) — iOS has no public
-API for a vibration of arbitrary length.
+on both iOS (`UIFeedbackGenerator`) and Android (the system's haptic feedback actions) — iOS has no
+public API for a vibration of arbitrary length.
+
+On Android the effect behind each style is the phone maker's: `light` / `medium` / `heavy` are the
+system's own key and click actions, so they feel like the rest of the phone, and how far apart their
+strengths are differs between phones. `tick` differs the most — a faint tick on one phone, a sharp
+click on another; use it when that native tap is what you want, not for a strength.
 
 ::: note Note
 iOS and Android. The web gives every style the same short buzz, where the browser can

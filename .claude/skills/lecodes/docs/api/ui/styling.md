@@ -10,6 +10,8 @@ layout, size, spacing, background, border, opacity, transform, in logical px —
 - make buttons share a row's width equally, or let one child take the rest
 - pin a badge to a corner, or cover an element with an overlay
 - put a gradient or a photo behind the content
+- give a card or a button a drop shadow
+- make the system's glass or date picker dark (`colorScheme`)
 - keep content clear of the notch, the status bar and the home indicator
 - change a style when a signal changes
 - fade in an element and slide it up (`animateFrom` / `animateTo`)
@@ -173,7 +175,7 @@ the options type also allows `layer?: number` — a legacy key that nothing read
 
 ## Property vocabulary
 
-Layout is **flexbox only** (the Yoga engine — no CSS grid, no block flow). Every element is a flex
+Layout is **flexbox only** (no CSS grid, no block flow). Every element is a flex
 container, `position: relative`, `flexDirection: column` by default. The exceptions: `UIRow` flips
 it to `row`, `UIBox` centers its children on both axes, and `UIButton` defaults to `row` **with
 children centered on both axes** (`justifyContent` + `alignItems` `"center"`) — the icon+label
@@ -211,8 +213,8 @@ its own size:
 
 ```ts
 flex:        number | string   // CSS shorthand: grow [shrink] [basis] — "0 0 120px", "1 1 auto"
-flexGrow:    number            // default 0 — nothing grows without it
-flexShrink:  number            // default 0 — nothing shrinks either
+flexGrow:    number            // default 0 — nothing grows without it; flexGrow > 0 implies flexShrink 1
+flexShrink:  number            // default 0 — nothing shrinks either, unless it grows (set 0 to opt out)
 alignSelf:   "flex-start" | "center" | "flex-end" | "stretch"
 aspectRatio: number
 ```
@@ -243,8 +245,8 @@ How big an element is, and its limits:
 
 ```ts
 width, height:            UIValue | "auto"
-minWidth, maxWidth,
-minHeight, maxHeight:     UIValue | "auto"
+minWidth, minHeight:      UIValue | "auto"                       // "auto" = no minimum (0)
+maxWidth, maxHeight:      UIValue | "auto" | "none"              // "auto" / "none" = no limit, as unset
 boxSizing:                "border-box" | "content-box"          // default "border-box"
 ```
 
@@ -254,7 +256,7 @@ To float an element over its siblings — a badge pinned to a corner, an overlay
 it `position: "absolute"` and place it with the offsets:
 
 ```ts
-position:                 "relative" | "absolute" | "static"    // default "relative"
+position:                 "relative" | "absolute"               // default "relative"; every box is positioned
 top, left, bottom, right: UIValue | safe-area keyword           // offsets; % allowed
 inset:                    UIValue | "auto"                      // all four at once; % allowed
 ```
@@ -310,12 +312,16 @@ border:       string | number                           // "1px solid #333"; "re
 borderWidth:  number
 borderColor:  Color
 borderTop / borderRight / borderBottom / borderLeft     // per-side shorthands
-borderTopWidth / borderTopColor / …                     // per-side longhands
+borderTopWidth / borderTopColor / …                     // per-side longhands: a side's width wins over borderWidth
 
 borderRadius: UIValue | string                          // one value, or "TL TR BR BL" (below)
 borderTopLeftRadius / borderTopRightRadius /
 borderBottomLeftRadius / borderBottomRightRadius: UIValue
 ```
+
+A side's width (`borderTopWidth`) wins over `borderWidth` whatever the order they are written in, and
+when it is gone — a state block that set it ends, a reset — the side has `borderWidth`'s width
+again, as `paddingTop` falls back to `padding`.
 
 A `border` shorthand always writes both its width and its color: a bare number comes with a
 **transparent** color, a color alone with a 1px width. So whichever of `border` / `borderColor`
@@ -428,6 +434,7 @@ whether it shows at all or clips its children:
 opacity:         number                 // 0..1
 transform:       string                 // CSS-style list, e.g. `translateY(12px)`, `translate(-50%, -50%)`
 transformOrigin: string                 // pivot of `transform`: "50% 50%" (default) / "left top" / "0 12px"
+zIndex:          number                 // order among the siblings: higher is on top; default 0
 display:         "none" | "flex"        // "none" removes it from layout
 overflow:        "visible" | "hidden"   // default "visible"; "hidden" clips the children to the box
 pointerEvents:   "all" | "none"         // drawable elements; "none" lets taps pass through
@@ -442,14 +449,119 @@ centres an element on its top-left corner whatever its size, and follows a resiz
 measures it against the laid-out box when it draws, like `transformOrigin`. `transformOrigin` is one
 or two values — keywords, `%` of the box, or px.
 
+`zIndex` orders an element among its **siblings**: the higher one is drawn on top and takes a touch
+first, equal ones keep the order they have in the tree, a negative one goes under the rest. It
+never lifts an element over its parent's siblings — an element and everything inside it hold one
+place in their parent's order — and it does not move anything in the layout. A dragged row is
+`row.style({ zIndex: 1, transform: "translateY(…)" })` while it moves and `zIndex: 0` when dropped.
+
 Nothing clips by default: a child larger than its parent draws outside it unless the parent has
 `overflow: "hidden"` (clipped to the rounded box when it has a `borderRadius`). Scroll containers
 always clip.
+
+### Backdrop blur and glass (all elements)
+
+What lies *behind* an element can be blurred, under its own background — a frosted card, a floating
+tab bar over scrolling content:
+
+```ts
+backdropBlur: number                      // blur radius (px) of what is behind; 0 = none
+glass:        "none" | "regular" | "clear" // the system glass material (iOS 26+), nothing elsewhere
+```
+
+```ts
+UIRow(UIText("Now playing")).style({ glass: "regular", backdropBlur: 20, bgColor: "rgba(255,255,255,.3)", borderRadius: 9999 })
+```
+
+One declaration, two looks: on iOS 26 the element is Liquid Glass (`bgColor` becomes the glass
+tint, `backdropBlur` is ignored, a button's glass reacts to the touch); everywhere else `glass` draws
+nothing and the element is the frosted card its `backdropBlur` + `bgColor` describe. The effect
+follows the element's `borderRadius`. iOS has no blur radius: any `backdropBlur` above 0 is the one
+system blur (`.regular`, about 24 px); the web and the desktop blur by the exact radius; Android blurs on
+API 31+ only. Light or dark glass is [`colorScheme`](#light-or-dark-system-controls-colorscheme-all-elements);
+`backdropBlur` is the same blur in either.
+
+### Light or dark system controls: `colorScheme` (all elements)
+
+What the platform draws for an element and everything under it — iOS's `glass` and system tab bar
+(`UIGlassTabBarNode`), Android's date and time picker dialogs, a browser's own controls on the web —
+is light or dark by `colorScheme`, the CSS `color-scheme`:
+
+```ts
+colorScheme: "light" | "dark" | "system" | null   // "system" = the device's setting; null = the platform's default
+```
+
+```ts
+UIScreen(
+  UIColumn(UIText("Now playing")).style({ glass: "regular", borderRadius: 24, p: 16 }),   // dark glass
+  UIInput().style({ type: "date" }),                                                    // a dark date picker
+).style({ colorScheme: "dark", bgColor: "#0C0E13", p: 16, gap: 12 }).open()
+```
+
+It is inherited: the element's descendants take it unless they name their own. A screen's widgets
+(a dialog, a sheet) and a pager's pages are roots of their own — `screen.theme({ colorScheme })`
+reaches them, and `theme({ colorScheme })` sets the app's default ([theme.md](https://le.codes/docs/api/ui/theme.md#the-roles-the-keys-the-sdk-reads)).
+Not set anywhere, each platform keeps its default: iOS follows the device, Android's dialogs are
+light. Nothing the app draws changes — its colors are its own (`theme()`), and `backdropBlur` draws
+the same blur in either scheme on every platform. The desktop and the web player draw no system
+control, so there it changes nothing.
+
+### Shadows (all elements)
+
+A drop shadow under a card or a button, or an inner one in a well — CSS `box-shadow` (React
+Native's `boxShadow`):
+
+```ts
+boxShadow: string | null   // "[inset] <x> <y> [blur] [spread] <color>", several comma-separated
+```
+
+```ts
+UIColumn(...).style({ bgColor: "white", borderRadius: 16, boxShadow: "0 4px 16px rgba(0,0,0,.25)" })
+UIColumn(...).style({ boxShadow: "0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.15)" })   // key + ambient
+```
+
+Each shadow is two to four lengths — the offset `x y`, then `blur` (≥ 0; `0` is a hard edge) and
+`spread` (may be negative) — and one color, written last or first. Lengths are logical px (bare
+numbers, `px`, `em`, `vw`, `calc()`); the color is any `Color` string, a theme `var(--name)`
+included (it follows the theme). The first shadow listed paints on top.
+
+The shadow is the element's box with its `borderRadius`, grown by the spread, moved by the offset
+and blurred — drawn **outside the box only** (a translucent or blurred card never shows its own
+shadow through itself), under the element's background. It moves, scales and fades with the element
+(`transform`, `opacity`), is **not clipped by the element's own `overflow: "hidden"`** (an ancestor's
+clip does cut it), and takes no space and no taps. `null`, `""` or `"none"` removes it. An
+unreadable string logs a warning and leaves the element without a shadow.
+
+**`inset`** — the word first or last in a shadow — draws it **inside** the box instead: the shadow
+falls inward from the box's edges, as if the element were pressed into the page. It paints above
+the element's own background (color, image, gradient) and below its children, clipped to the box
+and its `borderRadius`; the offset moves the inner edge it falls from (`0 2px` darkens the top),
+and a positive spread thickens it. Inset and drop shadows mix in one list, each kind drawn on its
+own side.
+
+```ts
+UIInput(...).style({ bgColor: "#f2f2f7", borderRadius: 10, p: 12,
+                     boxShadow: "inset 0 2px 6px rgba(0,0,0,.25)" })          // a sunken input well
+UIColumn(...).style({ bgColor: "#1c1c1e", borderRadius: 16,
+                      boxShadow: "inset 0 1px 0 rgba(255,255,255,.15), 0 8px 24px rgba(0,0,0,.3)" })   // inner highlight + drop
+```
+
+A shadow animates like a color: `animateTo` or a `$class` with a `duration`; lists of different
+lengths pad with transparent shadows. An inset shadow animates with an inset one at the same place
+in the list; a change that turns a shadow from drop to inset (or back) does not animate, as in CSS —
+a `$class` flip applies it at once, an `animateTo` switches at its end.
+
+```ts
+card.animateTo({ boxShadow: "0 16px 40px rgba(0,0,0,.35)", duration: 300 })   // lift
+UIColumn(...).style({ boxShadow: "0 1px 3px rgba(0,0,0,.2)",
+                      $lifted: { boxShadow: "0 16px 40px rgba(0,0,0,.35)", duration: 600 } })
+```
 
 ## Values & units (`UIValue`)
 
 ```ts
 16                  // bare number = logical px (the default unit everywhere)
+"16"                // a numeric string is the same number: 16 px ("1.5", "-2", "1e3" too)
 "50%"               // percent of the parent
 "50vw" "50vh"       // viewport width/height
 "50vmin" "50vmax"
@@ -459,14 +571,20 @@ always clip.
 "var(--name)"       // theme variable, optional fallback "var(--name, 16px)" — see theme.md
 ```
 
+- A string that is none of these (nor a keyword the style takes, like `"auto"`) is ignored: the
+  style keeps the value it had. `"auto"` is a value only where the style has one — a size, a margin,
+  a position offset; on `maxWidth` / `maxHeight` it (and `"none"`) means no limit, on `minWidth` /
+  `minHeight` no minimum.
 - `em` resolves against the element's own `fontSize`. Text styles are typed on `UIText` and
   `UIInput` only, so on a container `em` means `14px`-relative.
-- `calc()` / `min()` / `max()` / `clamp()` combine px, viewport units, `em`, safe-area keywords and
-  `var()`, and nest freely — but **do not support `%`**: a `%` inside is read as px.
+- `calc()` / `min()` / `max()` / `clamp()` combine px, `%`, viewport units, `em`, safe-area keywords
+  and `var()`, and nest freely; a `%` inside is a percent of the same base as a plain `%`. (The
+  native runtimes up to 2.13, on the old layout engine, read a `%` inside as px — use viewport units
+  where an app must still run there.)
 
 ```ts
-width: "calc(100% - 20px)"   // ✗ = 80px — the % is read as px
-width: "calc(100vw - 20px)"  // ✓ use viewport units instead
+width: "calc(100% - 20px)"   // ✓ the parent's width less 20
+width: "calc(100vw - 20px)"  // ✓ the window's width less 20
 ```
 
 ## Colors
@@ -504,8 +622,10 @@ the same on every host:
 To keep content clear of the notch, the status bar and the home indicator, pad it with the edge
 keywords — two families, split by owner:
 
-- `safe-top` / `safe-bottom` / `safe-left` / `safe-right` — the device's **raw insets** (notch,
-  home indicator). Facts about the hardware; 0 on devices without them and on the desktop host.
+- `safe-top` / `safe-bottom` / `safe-left` / `safe-right` — how much of the edge is **taken by
+  something else**: the device's raw insets (notch, home indicator; 0 on devices without them and
+  on the desktop host), unless an element above declares the edges of [its own
+  area](#an-areas-own-edges).
 - `comfort-top` / `comfort-bottom` / `comfort-left` / `comfort-right` — **where content should
   comfortably start**. On a *clearance* inset (iOS notch/home indicator — breathing room already
   built in) it's the inset floored by an app-tunable knob, `max(safe-edge, knob)`. On an
@@ -520,7 +640,8 @@ keywords — two families, split by owner:
 
 Pair and all-edge forms (each side resolves independently — a landscape notch differs left vs
 right): `comfort-x` on `px`/`mx`, `comfort-y` on `py`/`my`, `comfort-all` and `safe-all` on the
-`p`/`m` shorthands only.
+`p`/`m` shorthands only. A keyword is that style's value like a number: a later `p: 12` replaces
+`p: "safe-all"` on every edge, and a per-side style (`pt: 4`) wins over it whatever the order.
 
 Where they're accepted: per-side padding & margin, position offsets (`top`/`left`/`bottom`/
 `right`), and inside `calc()`/`min()`/`max()`:
@@ -548,13 +669,41 @@ Tune the knobs (or any edge) through the [theme](https://le.codes/docs/api/ui/th
 theme({ "comfort-left": 20, "comfort-right": 20 })   // this app's gutter is 20
 ```
 
+### An area's own edges
+
+The keywords are measured from the screen's edges. When something of the app's covers part of an
+element — a bar floating over the content, a rail beside it — the element declares what is taken of
+its own edge with `el.theme({ "safe-<edge>": px })`, and the keywords under it (a pager's pages and
+a list's items included) read that instead of the device's inset:
+
+```ts
+const list = UIScrollable(
+  UIText("Row").style({ color: "white", p: 16 }),
+).style({ flexGrow: 1, pb: "comfort-bottom" })       // 72 + 8 here; the device's edge on its own screen
+const player = UIRow(UIText("Now playing").style({ color: "white" }))
+  .style({ position: "absolute", left: 0, right: 0, bottom: 0, height: 72, bgColor: "#1c1c1e" })
+
+UIScreen(list.theme({ "safe-bottom": 72 }), player).style({ bgColor: "black" }).open()
+```
+
+The rules, in one place:
+
+- `safe-<edge>` = the declared value; `comfort-<edge>` = the declared value **plus** the knob — a
+  declared edge is always an exact-height bar.
+- `0` says the edge is not the screen's (something else already stands on it): `comfort-<edge>` is
+  the knob alone. `null` gives the edge back to the scope above.
+- The nearest declaring element wins, per edge; the other edges stay the device's.
+- While the on-screen keyboard shrinks a screen, the bottom edge is the keyboard's, over any
+  declared value.
+- [`UITabs`](https://le.codes/docs/api/ui/pager.md) declares the bottom edge of its tabs itself.
+
 ## Theme variables — `theme()`
 
 Any style value can be a **theme variable** — `"var(--accent)"` — resolved live from the one
 app-wide table `theme()` maintains; re-calling `theme()` restyles the running UI in place (dark
 mode is a second call). The canonical page is [theme.md](https://le.codes/docs/api/ui/theme.md) — defining variables, the
 accessor pattern, the roles the SDK reads (`bg`, `surface`, `border`, `text`, `textMuted`,
-`accent`, `fontFamily`), `el.theme()` scopes, comfort knobs, live re-theming, and
+`accent`, `fontFamily`, `colorScheme`), `el.theme()` scopes, comfort knobs, live re-theming, and
 `replaceTransition`.
 
 ```ts
@@ -571,10 +720,12 @@ cascade, precedence, and a block's `duration` / `delay` / `easing`.
 
 ## Defaults that surprise
 
-- `flexShrink: 0` — elements don't shrink to fit. The exceptions are `UIScrollable`,
-  `UIVirtualizedList` and `UIPager` (they default `flexShrink: 1` so they shrink/scroll instead
-  of overflowing) — but wrapping containers between them and the screen still need
-  `flexShrink: 1` by hand.
+- `flexShrink: 0` — elements don't shrink to fit. Two exceptions: an element with `flexGrow > 0`
+  shrinks too (it takes the remaining space, not more — CSS `flex: 1` semantics; an explicit
+  `flexShrink: 0` beside it opts out), and `UIScrollable`, `UIVirtualizedList`, `UIPager` default
+  `flexShrink: 1` so they scroll instead of overflowing even without `flexGrow`. So the usual
+  screen body — a `flexGrow: 1` column with a scrollable inside — just works; only a wrapper with
+  neither a size nor `flexGrow` still needs `flexShrink: 1` by hand.
 - `flexGrow: 0` — nothing grows along the main axis without asking; there are no implicit
   min-sizes either.
 - `alignItems: "stretch"` — children **fill the cross axis** by default; set a size or
@@ -597,9 +748,8 @@ height ~670–930; vertical space is scarce on SE-class screens, so long content
 ## Pitfalls
 
 ```ts
-display: "grid"                    // ✗ flexbox only (Yoga)
+display: "grid"                    // ✗ flexbox only
 lineHeight: 1.5                    // ✗ a number is px (= 1.5px); a multiplier is "1.5em"
-node.style({ width: "calc(100% - 20px)" })   // ✗ no % inside calc — use 100vw
 UIColumn(card.animateTo({ opacity: 1 }))     // ✗ animateTo returns the Animation, not the card
 el.animateTo({ transform: "none" })          // ✗ jumps (but on the web) — tween to "translateY(0px)"
 ```

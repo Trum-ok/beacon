@@ -96,7 +96,7 @@ The scene is lit in physical units (a sun of 100 000 lux, a lamp of 800 lumens).
 operator is what folds that range into the display's: everything before it works with light,
 everything after it with the pixels you see.
 
-- `'aces'` — filament's ACES legacy, the default. The film look: bright colours desaturate towards
+- `'aces'` — the legacy ACES tone mapper, the default. The film look: bright colours desaturate towards
   white, so HDR fire reads pale.
 - `'neutral'` — Khronos PBR Neutral. Keeps hue and saturation until very bright; the choice when
   colours must stay what the material says (product shots, flat-colour art).
@@ -264,7 +264,7 @@ reflection ends at the frame's edge, and a low-roughness surface shows the ray's
 `stride` is cheaper and grainier). Where a ray misses, the image-based reflection stays.
 
 > **Which materials reflect.** The engine traces reflections only for materials whose definition
-> says `reflections : screenspace` (a Filament material property; the default is `default` =
+> says `reflections : screenspace` (a shader material property; the default is `default` =
 > image-based reflections only). The built-in materials (`Material.lit()` and friends) do not say
 > it yet, so with them the option lands on the view and nothing reflects. An app's own shader
 > ([`Material.load`](https://le.codes/docs/api/3d/material.md#custom-shaders-uniforms)) can: add the line to its `.mat`, and

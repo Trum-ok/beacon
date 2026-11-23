@@ -166,6 +166,47 @@ lecodes releases upload app.js
 lecodes releases upload build/app.js -m "Kungur for the 2.1 app"
 ```
 
+### `lecodes secrets`
+
+The project's keys on le.codes (env.NAME in code)
+
+A key — a token, a client secret, a maps key — is read in code as env.NAME: every key in *.server.ts files, only PUBLIC_* ones in the app (its bundle is public). On this machine the keys live in the project's .env (NAME=value, never pushed); on le.codes in Project Settings → Keys, which these commands edit. A value never comes back from le.codes.
+
+Names are capital letters, digits and underscores. `lecodes dev` and the builds say which key the code reads and does not have.
+
+```
+lecodes secrets list
+lecodes secrets set STRIPE_KEY              # asks for the value, no echo
+lecodes secrets set STRIPE_KEY --from-env   # the .env line
+lecodes secrets push                        # every .env key
+lecodes secrets remove STRIPE_KEY
+```
+
+#### `lecodes secrets list`
+
+The project's keys: on le.codes, in .env, and what the code reads
+
+#### `lecodes secrets set <NAME>`
+
+Set (or replace) a key on le.codes
+
+The value is asked for without echo unless --from-env (the .env line of that name) or --value gives it. Only the project's owner may set a key; a developer sees the names (`list`).
+
+| Option | Meaning |
+|---|---|
+| `--from-env` | Take the value from the project's .env instead of asking |
+| `--value <value>` | The value itself (visible in the shell history — prefer the prompt or --from-env) |
+
+#### `lecodes secrets remove <NAME>`
+
+Remove a key from le.codes (the .env line stays)
+
+#### `lecodes secrets push [NAME...]`
+
+Send every key of the project's .env to le.codes
+
+Every app key of .env (the capital names that are not the CLI's LECODES_* / CREATOR_*), or only the names given. A key already on le.codes is replaced.
+
 ### `lecodes login`
 
 Authorize in the browser and store an access token
@@ -178,6 +219,91 @@ Opens the browser to sign in / authorize on le.codes and captures the token. `--
 | `--api <url>` | API origin (default: the stored one, else https://le.codes) |
 | `--web <url>` | app origin for the browser flow (default: the API origin) |
 
+### `lecodes hub`
+
+Projects on hub.le.codes — git repositories that deploy on `git push`: login, create, deploy, status
+
+A hub project is a git repository with the app at its root (main.ts; app.json is optional); every branch pushed to hub is built into an environment of its own. `lecodes hub login` signs in and sets up git's credentials, `lecodes hub create` makes the repository and adds the `hub` remote, `lecodes hub deploy` builds and uploads from the CI of a project whose code lives on another forge, `lecodes hub status` shows the environments and deployments. Everything else is git.
+
+```
+lecodes hub login
+lecodes hub create demo
+git push hub main
+lecodes hub deploy --project den/demo
+lecodes hub status --follow
+```
+
+#### `lecodes hub login`
+
+Sign this machine in to hub (browser device flow) and set up git's credentials for it
+
+Prints a code and opens hub's approval page; once you approve it there (signed in), the CLI receives a personal access token (scopes repo + deploy, named `cli on <hostname>`) and stores it in ~/.lecodes/hub.json (mode 0600). git's credential helper for the hub host is then pointed at `lecodes hub credential` in your global git config, so `git push hub main` needs no password and no token is written to .git-credentials.
+
+`--token` stores a token you created on hub instead (CI, a machine without a browser). Either way hub is asked who the token belongs to first; a refused token saves nothing. `--url` points at another hub, a local one included (`http://` is accepted for localhost only).
+
+| Option | Meaning |
+|---|---|
+| `--token lch_…` | store this personal access token instead of the browser flow |
+| `--url <url>` | the hub (default: the stored one, else https://hub.le.codes) |
+
+```
+lecodes hub login
+lecodes hub login --token lch_…
+lecodes hub login --url http://localhost:3000
+```
+
+#### `lecodes hub create [ns/]name`
+
+Create a hub repo + project for the app in this folder and add it as the `hub` git remote
+
+Run it in the project's folder (the one with main.ts; app.json is optional). Calls hub to create the repository and its project, runs `git init -b main` when the folder is not a repository yet, and adds the repository as the remote `hub`. Deploying is then a plain `git push hub main` (every branch pushed gets an environment of its own), or, for code that lives on another forge, `lecodes hub deploy` in its CI.
+
+Without a namespace the repo goes to your own account; when you are also a member of orgs, the CLI lists them and asks (in a terminal; otherwise your own account). The project is private unless `--public` (anyone runs it and reads its code) or `--run-only` (anyone with its link runs it).
+
+| Option | Meaning |
+|---|---|
+| `--public` | anyone may run the project and read its code |
+| `--run-only` | anyone with the link may run the project; its code stays private |
+
+```
+lecodes hub create demo
+lecodes hub create den/demo --public
+```
+
+#### `lecodes hub deploy`
+
+Build this commit here and upload it as a deployment — for code that lives on another forge (its CI)
+
+What a CI on another forge runs: builds the checked-out commit exactly as hub's build worker would (in a child process), uploads the files hub does not have yet and prints the deployment's link. Any project takes uploads; an environment built from a branch pushed to hub deploys with `git push hub <branch>` instead and refuses them.
+
+The token is LECODES_HUB_TOKEN (a deploy token of the project, `lcd_…`, made in its settings), else the one `lecodes hub login` stored. The project is `--project ns/name`, else the checkout's `hub` remote. The environment is `--env` (a-z, 0-9 and `-`), `main` when absent, made by hub when the name is new. The commit is HEAD; its message and author go with it, the ref and the repository URL are the CI's (CI_COMMIT_REF_NAME / GITHUB_REF_NAME, CI_PROJECT_URL / GITHUB_SERVER_URL + GITHUB_REPOSITORY) or the checked-out branch and `origin`. A commit that is deployed on that environment already is not built again.
+
+| Option | Meaning |
+|---|---|
+| `--project ns/name` | the project (default: the `hub` remote's) |
+| `--env <name>` | the environment to deploy to (default main; made when new) |
+
+```
+lecodes hub deploy --project den/demo
+LECODES_HUB_TOKEN=lcd_… lecodes hub deploy --project den/demo --env staging
+```
+
+#### `lecodes hub status`
+
+Show the hub project of this repository: environments, the last deployments, a running build's log
+
+Reads the `hub` git remote (added by `lecodes hub create`) to find the project, then prints each environment (by name, with the branch it is built from) with its address and the deployment it serves, and the last deployments with their status and addresses. `--follow` streams the log of the build that is running (or queued) until it finishes; `--open` opens the project's page on hub.
+
+| Option | Meaning |
+|---|---|
+| `--follow` | stream the running build's log until it finishes |
+| `--open` | open the project's page in the browser |
+
+```
+lecodes hub status
+lecodes hub status --follow
+```
+
 ## Run & test
 
 ### `lecodes dev`
@@ -185,6 +311,8 @@ Opens the browser to sign in / authorize on le.codes and captures the token. `--
 Run the project on a device / the desktop / the browser from this machine, with hot reload
 
 Starts a LAN dev server + prints a QR code; scan it with the LeCodes app. Saves recompile + hot-swap the running app; device logs/errors stream back here. No login needed. The /web/ URL (the web player) is served always; --web, --android and --desktop each also open the app on that host.
+
+The project's backend (its *.server.ts files, the database in .lecodes/db) runs here, and while it does it is the project's one backend on this machine: `render`, `desktop run`, `call` and `web dev` talk to it instead of opening the database (`lecodes test` keeps its own). --bots <flow.json> adds headless players from a flow file — the phone is a live player among them: they run the flow once on real time (a `clock` step is refused, a `wait` waits, an expect with a long "timeout" waits for you), a failing step is told and the next runs, and then they stay in the game until Ctrl+C. --var code=4821 sets ${code} for the flow (the room you made on the phone).
 
 | Option | Meaning |
 |---|---|
@@ -205,6 +333,8 @@ Starts a LAN dev server + prints a QR code; scan it with the LeCodes app. Saves 
 | `--web` | also open the app in the browser (the web player in a device: same bundle + hot reload, the console) |
 | `--desktop` | also open the app in the native desktop host (same hot reload; window from app.json's desktop block; closing it keeps the server) |
 | `--fps` | (--desktop) draw the host's frame counter |
+| `--bots <flow.json>` | headless players from a flow file on this dev backend (its clients join as the phone does), on real time: the flow runs once, then they stay in the game until Ctrl+C — unless it ends with { "clients": "*", "close": true } |
+| `--var <name=value>` | (--bots) values for ${name} in the flow, before it runs: code=4821 (several: a=1,b=2) |
 
 ```
 lecodes dev
@@ -212,6 +342,7 @@ lecodes dev --web
 lecodes dev --android --time 12 --png phone.png
 lecodes dev --ios --time 12 --png sim.png
 lecodes dev --desktop --fps
+lecodes dev --bots tests/bots.flow.json --var code=4821
 ```
 
 ### `lecodes web`
@@ -224,7 +355,7 @@ Web Lite shows the app with the browser's own layout, text and scroll: what a si
 
 Open the project as a web page, reloaded on every save
 
-Serves the project's bundle and assets with the page of Web Lite around them; a save recompiles and runs the app again, the page's console output and errors stream back here. The address's hash is the route the app is opened with (#/product/42 → app.launchUrl). A web half of the project's own (app.json `"ar": { "web": "./plugins/ar-8thwall" }`) is built with every compile and served beside the page, its `web.static` folder from the project.
+Serves the project's bundle and assets with the page of Web Lite around them; a save recompiles and runs the app again, the page's console output and errors stream back here. The project's backend is a running `lecodes dev`'s when there is one (its database and data; the page's calls are forwarded there), else it runs here. The address's hash is the route the app is opened with (#/product/42 → app.launchUrl). A web half of the project's own (app.json `"ar": { "web": "./plugins/ar-8thwall" }`) is built with every compile and served beside the page, its `web.static` folder from the project.
 
 `--https`: the page over https, for a phone's camera and motion sensors (a browser gives them to a secure page only) — a self-signed certificate for localhost and this machine's LAN addresses, made once and kept in ~/.lecodes/dev-https/. The phone's browser warns about it: accept it once.
 
@@ -317,6 +448,7 @@ asset() resources load from the working tree by default; --remote-assets / --pub
 | `--out-dir <dir>` | where --script step outputs land (default `.`) |
 | `--clip <name|x,y,w,h>` | (--png) crop to one node's rect or a logical-px rect — a component / region render |
 | `--fixtures <file>` | canned fetch responses (URL pattern → { status?, json?, text? }) — make backend-gated screens reachable headless; merged over the scenario file's own |
+| `--fresh` | start on an EMPTY database: the project's backend (a running lecodes dev's, else .lecodes/db) is emptied first — by default its data stays |
 | `--scale <n>` | PNG device-pixel scale (default `2`) |
 | `--time <ms>` | render at this animation time (0 = the initial frame-0 state) |
 | `--no-after-animations` | keep frame 0 instead of advancing animations to their resting state |
@@ -328,15 +460,15 @@ asset() resources load from the working tree by default; --remote-assets / --pub
 | `--device <preset>` | safe-area preset: none \| iphone \| android (default: orientation-based) |
 | `--safe-area <t,r,b,l>` | override the safe-area insets (px) the safe-* keywords resolve to |
 | `--logs` | forward the app's console output (to stderr) |
-| `--native-view <name=label,…>` | (headless) draw these native views as a placeholder — the label in their box — instead of having none: map=Map,camera (a bare name is its own label); calls to them reject |
+| `--native-view <name=label,…>` | (headless) draw these native views, when presented, as a placeholder — the label over the viewport — instead of having none: map=Map,camera (a bare name is its own label); calls to them reject |
 | `--entry <path>` | compile from this entry instead of the detected one |
 | `--public-url <url>` | resolve assets from this URL prefix (default: the API origin / the working tree) |
 | `--remote-assets` | desktop hosts: load asset() resources from the server instead of the working tree |
 | `--no-header` | omit the metadata header |
 | `--no-minify` | keep the bundle readable (no compress / mangle) |
 | `--no-sourcemap` | don't generate / inline the source map |
-| `--desktop` | render through the NATIVE desktop host instead: real Filament 3D + tgfx UI + 2D, composited. PNG only (--png). Downloads the LeCodes Desktop renderer on first use into ~/.lecodes/renderer (Windows/Linux; LECODES_DESKTOP_EXE overrides) |
-| `--sim` | run a --script scenario through the WINDOWLESS native host (lecodes-server, beside the desktop host; LECODES_SERVER_EXE overrides): the real engine — Jolt, animators, navmesh — with no GPU and no pixels, so it runs on a CI box or a container and in parallel with an open desktop window. expect.log / expect.paint only; input is scene input (key/look/stick/drag/tap by { x, y } straight to the scene — no UI, so no names, hover or type); no screenshots, no --png |
+| `--desktop` | render through the NATIVE desktop host instead: native 3D, UI and 2D rendering, composited. PNG only (--png). Downloads the LeCodes Desktop renderer on first use into ~/.lecodes/renderer (Windows/Linux; LECODES_DESKTOP_EXE overrides) |
+| `--sim` | run a --script scenario through the WINDOWLESS native host (lecodes-server, beside the desktop host; LECODES_SERVER_EXE overrides): the runtime’s physics, animation and navigation — with no GPU and no pixels, so it runs on a CI box or a container and in parallel with an open desktop window. expect.log / expect.paint only; input is scene input (key/look/stick/drag/tap by { x, y } straight to the scene — no UI, so no names, hover or type); no screenshots, no --png |
 | `--frames <n>` | (--desktop) frames to run before the shot — headroom for async loads (default `60`) |
 | `--fixed-dt <ms>` | (--desktop) virtual app clock, ms per frame — deterministic game time (scripted runs default to 16; plain renders to wall clock) |
 | `--renderer <gl|vulkan>` | (--desktop) host + shader variant: gl \| vulkan (default: app.json desktop.renderer, else gl) |
@@ -359,6 +491,10 @@ Run the flow tests (tests/*.flow.json + design-derived flows)
 
 Headless flow tests: tests/*.flow.json scenarios, plus flows derived from the design graph (design/meta.json activator edges — checks the built app against the designed navigation; needs named elements + screen roots). Failing steps dump the frame (JSON + PNG) under tests/.artifacts/<flow>/. A project with *.server.ts files gets its backend run for the tests, on a database of its own (.lecodes/test-db) that is emptied before every case; a step waits for the calls it started.
 
+A flow file may run several clients against that backend ("clients": { "ann": {}, "bob": {} } in its envelope; every step then names its "client" / "clients"), call server functions directly ("call" + "as"), keep values for later steps ("save", then ${name}), jump the case's one clock — the apps' and the server's ("clock": "+92s"), take a client offline, restart or close it ("offline", "restart", "close"). A file whose envelope lists "vars" (the ${name}s a run gives: a flow for `lecodes dev --bots … --var`) is not run. An expect waits until it holds ("timeout", default 5000 ms). A file of only call / clock steps starts no app: a server test. These run headless only.
+
+The backend of a test is always its own, never a running `lecodes dev`'s: a test does not see or change the data the developer plays with (the other commands talk to a running dev — `lecodes dev --bots` runs a flow there).
+
 Design flows read tests/fixtures.json automatically (canned fetch responses) so backend-gated transitions run headless; file scenarios declare their own via the "fixtures" envelope. [name…] runs only those files (a path, or a name under the tests folder).
 
 | Option | Meaning |
@@ -370,7 +506,7 @@ Design flows read tests/fixtures.json automatically (canned fetch responses) so 
 | `--dir <folder>` | tests folder (default `tests`) |
 | `--design-dir <dir>` | design folder (default `design`) |
 | `--artifacts <dir>` | failure-artifact folder override (default <tests>/.artifacts) |
-| `--timeout <ms>` | hard cap on the whole run (default 20000 + 10000 per case; --desktop 60000 + 60000 per case) |
+| `--timeout <ms>` | hard cap on the whole run (default 20000 + 10000 per case; --desktop 60000 + 60000 per case; a device 60000 + 120000 per case) |
 | `--width <n>` | viewport width, logical px (default 390 — a desktop-only project renders at its window, a design screen at its board frame) |
 | `--height <n>` | viewport height, logical px (default 844, same fallbacks) |
 | `--settle <ms>` | max wait for promises / timers / fetch / image decode before the snapshot (ends early when idle) |
@@ -378,7 +514,7 @@ Design flows read tests/fixtures.json automatically (canned fetch responses) so 
 | `--device <preset>` | safe-area preset: none \| iphone \| android (default: orientation-based) |
 | `--safe-area <t,r,b,l>` | override the safe-area insets (px) the safe-* keywords resolve to |
 | `--logs` | forward the app's console output (to stderr) |
-| `--native-view <name=label,…>` | (headless) draw these native views as a placeholder — the label in their box — instead of having none: map=Map,camera (a bare name is its own label); calls to them reject |
+| `--native-view <name=label,…>` | (headless) draw these native views, when presented, as a placeholder — the label over the viewport — instead of having none: map=Map,camera (a bare name is its own label); calls to them reject |
 | `--entry <path>` | compile from this entry instead of the detected one |
 | `--public-url <url>` | resolve assets from this URL prefix (default: the API origin / the working tree) |
 | `--remote-assets` | desktop hosts: load asset() resources from the server instead of the working tree |
@@ -386,18 +522,75 @@ Design flows read tests/fixtures.json automatically (canned fetch responses) so 
 | `--no-minify` | keep the bundle readable (no compress / mangle) |
 | `--no-sourcemap` | don't generate / inline the source map |
 | `--desktop` | run the file scenarios through the NATIVE host: the same steps, targets and expects as headless (expect.audio and the json output excepted); design flows stay headless. --frames / --fixed-dt as in render --desktop |
-| `--sim` | run a --script scenario through the WINDOWLESS native host (lecodes-server, beside the desktop host; LECODES_SERVER_EXE overrides): the real engine — Jolt, animators, navmesh — with no GPU and no pixels, so it runs on a CI box or a container and in parallel with an open desktop window. expect.log / expect.paint only; input is scene input (key/look/stick/drag/tap by { x, y } straight to the scene — no UI, so no names, hover or type); no screenshots, no --png |
+| `--sim` | run a --script scenario through the WINDOWLESS native host (lecodes-server, beside the desktop host; LECODES_SERVER_EXE overrides): the runtime’s physics, animation and navigation — with no GPU and no pixels, so it runs on a CI box or a container and in parallel with an open desktop window. expect.log / expect.paint only; input is scene input (key/look/stick/drag/tap by { x, y } straight to the scene — no UI, so no names, hover or type); no screenshots, no --png |
 | `--frames <n>` | (--desktop) frames to run before the shot — headroom for async loads (default `60`) |
 | `--fixed-dt <ms>` | (--desktop) virtual app clock, ms per frame — deterministic game time (scripted runs default to 16; plain renders to wall clock) |
 | `--renderer <gl|vulkan>` | (--desktop) host + shader variant: gl \| vulkan (default: app.json desktop.renderer, else gl) |
 | `--lite` | run the file scenarios on Web Lite, in a browser (needs Playwright): the same steps, targets and expects; the clock is the browser's, so a step that expects a log line waits for it; design flows stay headless |
 | `--web` | run the file scenarios on the web player, in a browser (needs Playwright): as --lite, on the runtime as wasm; no `fill` step (tap a field and `type`) |
+| `--android` | run the file scenarios in the LeCodes app on the phone plugged in over adb: targets by name, the system's own touches (`adb shell input`); the screen and the clock are the phone's, every case starts the app again |
+| `--ios` | run the file scenarios in the LeCodes app on a booted iOS simulator (Mac + Xcode): as --android, the input injected by the app itself (needs a build of the app that has it) |
+| `--serial <id>` | (--android) the device to use |
+| `--apk <file>` | (--android) install this build first |
+| `--package <name>` | (--android) the app's package (default com.letary.lecodes) |
+| `--udid <id>` | (--ios) the simulator to use (udid or name) |
+| `--app <dir>` | (--ios) install this LeCodesApp.app first |
+| `--bundle <id>` | (--ios) the app's bundle id (default com.letary.lecodes) |
 
 ```
 lecodes test
 lecodes test hero --logs
 lecodes test --flows --json
 lecodes test --desktop
+lecodes test --android
+lecodes test hero --ios --app LeCodesApp.app
+```
+
+### `lecodes call <file#export> [args…]`
+
+Call an endpoint of the project's backend (a running lecodes dev's, else the test one), as a device would
+
+Calls one server function (`game.server.ts#joinRoom`) and prints the result as JSON (an error: its status and message, exit 1). While a `lecodes dev` of the project runs, the call goes to its backend — the database the phone plays on; otherwise to the TEST backend, the one `lecodes test` runs on its own database (.lecodes/test-db), kept from call to call (`lecodes test` empties it when it starts). --reset empties the database called first (the running dev's, or the test one).
+
+Args are JSON, one per word (a word that is not JSON is a string: `'"1234"'` for a string of digits), or one JSON array of them all. --as <name> calls as that device: its session token is kept per backend (.lecodes/dev-sessions.json, .lecodes/test-sessions.json), so `request.session` is the same from call to call; without --as every call is a new device.
+
+| Option | Meaning |
+|---|---|
+| `--as <name>` | call as this device (its session is kept between calls) |
+| `--reset` | empty the database called (a running dev's, else the test one) and forget its saved sessions first |
+
+```
+lecodes call game.server.ts#clock
+lecodes call game.server.ts#createRoom Аня --as ann
+lecodes call game.server.ts#joinRoom '["1234", "Боб"]' --as bob
+```
+
+### `lecodes drive <action> [args…]`
+
+Do one action in the app a running lecodes dev has open on a device (tap by name, type, scroll, dump, screenshot)
+
+One step of a flow, without a flow file, in the app `lecodes dev --android` or `lecodes dev --ios` opened: the app keeps its state between two actions. A target is the name of a node (`.named("x")`, else its text) or a point "x,y" in the device's logical px; a name off the screen is scrolled to. Actions:
+  tap <name|x,y>              press and release
+  hold <name|x,y> [ms]        press for a while (default 600)
+  drag <from> <to> [ms]       a finger from one target to another (default 300)
+  type [name] <text>          type into the focused field — or tap the named one first
+  fill [value]                tap every empty field on show and type into it
+  scroll <by> [name]          scroll the named node (or the middle of the screen) by logical px
+  names                       what is on the screen: the named nodes, their kind, text and box
+  dump [file]                 the tree of truth as JSON (stdout without a file)
+  shot <file.png>             the device's screen
+
+| Option | Meaning |
+|---|---|
+| `--serial <id>` | (a phone over adb) the device to use |
+| `--udid <id>` | (an iOS simulator) the simulator to use (udid or name) |
+
+```
+lecodes drive names
+lecodes drive tap login
+lecodes drive type email user@example.com
+lecodes drive scroll 400 feed
+lecodes drive shot screen.png
 ```
 
 ### `lecodes desktop`
@@ -410,7 +603,7 @@ Bare `lecodes desktop` prints the version status: the host renders use, what is 
 
 Compile the current project and open it in a desktop window
 
-Window size / min size / title default from app.json's desktop block; asset() resources load from the working tree. A project with *.server.ts files gets its backend run on this machine for as long as the window is open (the database of `lecodes dev`: .lecodes/db). Multiplayer: --server starts the host as a dedicated server, --connect joins one — both only set Net.launch (the app decides).
+Window size / min size / title default from app.json's desktop block; asset() resources load from the working tree. A project with *.server.ts files gets its backend: a running `lecodes dev`'s when one answers (its database and data — the app is one more device of it), else one run on this machine for as long as the window is open, on the database of `lecodes dev` (.lecodes/db). Multiplayer: --server starts the host as a dedicated server, --connect joins one — both only set Net.launch (the app decides).
 
 | Option | Meaning |
 |---|---|
@@ -751,7 +944,7 @@ lecodes assets --help
 
 The project's custom shaders (.mat): list, compile, update matc, new
 
-Bare `lecodes shaders` lists the project's shaders with their compile state and the matc status. matc (Filament's material compiler) caches in ~/.lecodes/matc; LECODES_MATC points at a local build.
+Bare `lecodes shaders` lists the project's shaders with their compile state and the matc status. The material compiler matc caches in ~/.lecodes/matc; LECODES_MATC points at a local build.
 
 ```
 lecodes shaders
@@ -795,6 +988,51 @@ lecodes shaders new hologram
 lecodes shaders new rim-light --ref lit --dir assets/shaders
 ```
 
+### `lecodes level`
+
+A level's derived artifacts: the static cache and the navmesh (build)
+
+#### `lecodes level build`
+
+The level's static cache + navmesh from one run of the level
+
+Runs the level once through the windowless host (lecodes-server beside the desktop host; --host desktop for the window host) and writes: <bake stem>.static beside the level's .bake — the static subtree (models, colliders, the bake's rects per primitive) the engine rebuilds natively on every later load — and, when the level declares env.navmesh, its navmesh file through Recast (the one the scene names; a level's FIRST navmesh is `lecodes navmesh bake`'s, which starts from a placeholder). Rerun after a re-import or an edit of the statics; `lecodes lightmap bake` keeps the cache's records current on its own.
+
+| Option | Meaning |
+|---|---|
+| `--entry <file>` | the file that opens the level: a scene file with env.lightmap (and env.navmesh) (default `main.ts`) |
+| `--public-url <url>` | resolve assets from this URL prefix (default: the API origin / the working tree) |
+| `--remote-assets` | desktop hosts: load asset() resources from the server instead of the working tree |
+| `--no-header` | omit the metadata header |
+| `--no-minify` | keep the bundle readable (no compress / mangle) |
+| `--no-sourcemap` | don't generate / inline the source map |
+| `--radius <n>` | agent radius (m; default: the scene's) |
+| `--height <n>` | agent height (m; default: the scene's) |
+| `--climb <n>` | agent max step height (m; default: the scene's) |
+| `--slope <n>` | agent max walkable slope (deg; default: the scene's) |
+| `--cell <n>` | voxel size (m) (default `0.25`) |
+| `--cell-height <n>` | voxel height (m) (default `0.1`) |
+| `--tile <n>` | tile size (cells; 0 = one tile) (default `48`) |
+| `--region-min <n>` | min region area (cells²) (default `8`) |
+| `--region-merge <n>` | regions smaller than this merge (cells²) (default `20`) |
+| `--edge-max <n>` | max polygon edge length (voxels) (default `12`) |
+| `--edge-error <n>` | max edge simplification error (voxels) (default `1.3`) |
+| `--detail <n>` | detail mesh sample distance (voxels) (default `6`) |
+| `--detail-error <n>` | detail mesh max error (voxels) (default `1`) |
+| `--obj` | also write <name>.navmesh.obj to inspect the polygons |
+| `--keep-geometry` | keep the host's <name>.navgeo dump |
+| `--host <server|desktop>` | which host runs the level: server (windowless, default) or desktop (default `server`) |
+| `--frames <n>` | host frames to run before giving up — load headroom (default `6000`) |
+| `--timeout <n>` | host time cap (ms) (default `600000`) |
+| `--width <n>` | host window width (default: app.json desktop.window, else 1280) |
+| `--renderer <gl|vulkan>` | desktop host + shader variant (default: app.json desktop.renderer, else gl) |
+| `--logs` | forward the host's output |
+
+```
+lecodes level build --entry chernobyl.ts
+lecodes level build --entry chernobyl.ts --host desktop --logs
+```
+
 ### `lecodes lightmap`
 
 Baked lighting: bake the level's statics, read a bake's numbers, inspect its layers
@@ -803,15 +1041,17 @@ Baked lighting: bake the level's statics, read a bake's numbers, inspect its lay
 
 Bake the sun, the sky and the lamps into a lux atlas for the level's statics
 
-Runs the app in bake mode in lecodes-bake — the windowless host with the bake built in (no physics, 2D, audio, net or navmesh), downloaded on first use like the desktop host; LECODES_BAKE_EXE points at a local build (hosts/desktop build.ps1 -Bake). The statics are what the app registers with Lightmap.add (a scene file does it for every node no Physics aspect moves), the bake fires at its Lightmap.load call. Writes <out>/<name>.bake + <name>-light[_n].ktx2 (irradiance, BC6H) + <name>-aux[_n].ktx2 (sky visibility, the directional share and direction of the light) + <name>-probes.ktx2 (the reflection probes: a cubemap of the level's radiance per probe, prefiltered per roughness; --probe-spacing 0 = none). Needs a GPU with hardware ray tracing (--tracer).
+Runs the app in bake mode in lecodes-bake — the windowless host with the bake built in (no physics, 2D, audio, net or navmesh), downloaded on first use like the desktop host; LECODES_BAKE_EXE points at a local build (hosts/desktop build.ps1 -Bake). The statics are what the app registers with Lightmap.add (a scene file does it for every node no Physics aspect moves), the bake fires at its Lightmap.load call. Needs a GPU with hardware ray tracing (--tracer).
 
-Lightmap UVs: the GLBs the app references that have none (TEXCOORD_1) are unwrapped first, IN PLACE — the same as lecodes assets unwrap, run on just those files; a file that has them is left alone, --no-unwrap skips the step. A whole level in one GLB that wants --groups / --zone is unwrapped by hand first (lecodes assets unwrap --help).
+Where: the level's own bake('<dir>/<stem>.bake') — env: { lightmap: bake('./assets/lightmap/level.bake') } in a scene file, the path relative to that file — names the target; nothing has to exist before the first bake. Writes into <dir>: <stem>.bake (the manifest: it names every file below, and the next compile reads it — nothing to paste into the scene) + <stem>-light[_n].ktx2 (irradiance, BC6H, a page per _n) + <stem>-aux[_n].ktx2 (sky visibility, the directional share and direction of the light) + <stem>-probes.ktx2 (the reflection probes: a cubemap of the level's radiance per probe, prefiltered per roughness; --probe-spacing 0 = none) + <stem>.lgrid (the light grid the movers read; --volume 0 = none) + <stem>-uv1.bin (the packed lightmap uv1 the rects map) + with --split <stem>-direct[_n].ktx2 / <stem>-indirect[_n].ktx2.
+
+Lightmap UVs: a static without TEXCOORD_1 is unwrapped by the bake itself; its charts land in <stem>-uv1.bin with the split geometry the runtime rebuilds the primitive from, and no GLB of the project is written. Vegetation (foliage: true) is never unwrapped: it reads the ground's light. A GLB that carries lightmap uvs of its own (lecodes assets unwrap) keeps them.
 
 | Option | Meaning |
 |---|---|
-| `--out <dir>` | where the atlas lands (default `assets/lightmap`) |
-| `--name <stem>` | file stem — one per baked level (default `lightmap`) |
-| `--entry <file>` | the file that builds the scene and calls Lightmap.load (default `main.ts`) |
+| `--out <dir>` | write the files into this folder instead of next to the level's .bake (a second seed for `lightmap diff`) |
+| `--name <stem>` | bake the level whose bake() names <stem>.bake — when the entry reaches several |
+| `--entry <file>` | the file that opens the level (it reaches the bake() that names the target) (default `main.ts`) |
 | `--public-url <url>` | resolve assets from this URL prefix (default: the API origin / the working tree) |
 | `--remote-assets` | desktop hosts: load asset() resources from the server instead of the working tree |
 | `--no-header` | omit the metadata header |
@@ -821,13 +1061,14 @@ Lightmap UVs: the GLBs the app references that have none (TEXCOORD_1) are unwrap
 | `--texel <n>` | texel size (m); the bake coarsens only when the pages are full (default `0.05`) |
 | `--pages <n>` | atlas pages to fill before the bake coarsens the texel (default `4`) |
 | `--sun-rays <n>` | shadow rays into the sun's disc per texel (default `64`) |
-| `--sky-rays <n>` | hemisphere rays per texel (the sky's irradiance and visibility). 2048 (2026-09-16): shadow rays are cheap (the school's direct pass 2 s a page) and a texel deep in a corridor sees the sky through a far window with 1 ray in 256 — every hit was 410 lux (default `2048`) |
-| `--light-rays <n>` | shadow rays per lamp per texel (64: at 32 the school's lamp layer read 43 % noise between two seeds, the ceilings and doors next to a lamp 48 %) (default `64`) |
-| `--bounce-rays <n>` | bounce paths per texel; 0 = direct light only. 128 (2026-09-16): a dark room's floor in the school reads 240 % noise at 64, 160 % at 128, 130 % at 256 — the last doubling costs 2x the bake time for little (default `128`) |
+| `--sky-rays <n>` | hemisphere rays per texel (the sky's irradiance and visibility). 2048 (2026-09-16): shadow rays are cheap (an interior level's direct pass: 2 s a page) and a texel deep in a corridor sees the sky through a far window with 1 ray in 256 — every hit was 410 lux (default `2048`) |
+| `--light-rays <n>` | shadow rays per lamp per texel (64: at 32 an interior level's lamp layer read 43 % noise between two seeds, the ceilings and doors next to a lamp 48 %) (default `64`) |
+| `--bounce-rays <n>` | bounce paths per texel; 0 = direct light only. 128 (2026-09-16): a dark room's floor of an interior level reads 240 % noise at 64, 160 % at 128, 130 % at 256 — the last doubling costs 2x the bake time for little (default `128`) |
 | `--bounces <n>` | path vertices at most (Russian roulette from the third); 0 = direct light only (default `3`) |
 | `--patch-samples <n>` | next-event samples per texel over the BRIGHT PATCHES of a first direct pass (sunlit floors, the ceiling around a lamp) — what keeps the bounce in dark rooms from arriving as impulses (every path vertex takes one more); 0 = the cosine paths alone (default `64`) |
-| `--split` | also write <name>-direct[_n].ktx2 / <name>-indirect[_n].ktx2 — the pages the "direct" / "indirect" views bind (list them as env.lightmap.direct / .indirect) |
-| `--denoise <none|indirect|no-sun|all>` | the AI denoiser (--denoiser) over: indirect = the bounce alone (the range 2026-09-16: bounce noise 57 % -> 23 % of the mean, per-instance means unchanged), no-sun = + the sky and the lamps (the sky through a small opening: 0..3 hits of 256 rays, a texel is one of four values), all = + the sun (its shadow edges too: a sunlit pillar's mean moved 6 %), none. School, two seeds: no-sun took the sky 1.8 % -> 0.5 %, the lamps 43 % -> 21 % (default `no-sun`) |
+| `--dark-boost <n>` | THE DARK BOOST: texels lit by the bounce (its light at least their direct light, or under 2 lux of direct light: a room behind a room with a window) are traced again so they get this many times --bounce-rays and --patch-samples in all. The bounce's noise IS the picture there and the denoiser leaves blotches of it; outdoors the same paths add a few percent to the sky. The second pass is GUIDED: every 8x8-texel block of those texels measures what each patch cell sends its own texels and they sample the patches by that, not by their 2 m grid cell's guess - a block of flats' landing lit down a stairwell (2026-11-18): 2 guided reads as clean as 8 unguided, for 0.9 s of extra tracing against 3.1 s. 2 = the default; 8 for a release bake of dark interiors. Unguided (CBK_GUIDE=0), Chernobyl (26 M texels, 17 % of them boosted): the final light's error against a 2048-path bake in a dark flat, median 12 % -> 7.4 % at 4, 5.9 % at 8, 5.2 % at 16, for +20 s / +50 s / +100 s of tracing on a 190 s bake. 1 = off (default `2`) |
+| `--split` | also write <stem>-direct[_n].ktx2 / <stem>-indirect[_n].ktx2 — the pages the "direct" / "indirect" views bind (the manifest names them) |
+| `--denoise <none|indirect|no-sun|all>` | the AI denoiser (--denoiser) over: indirect = the bounce alone (an interior level, 2026-09-16: bounce noise 57 % -> 23 % of the mean, per-instance means unchanged), no-sun = + the sky and the lamps (the sky through a small opening: 0..3 hits of 256 rays, a texel is one of four values), all = + the sun (its shadow edges too: a sunlit pillar's mean moved 6 %), none. An interior level, two seeds: no-sun took the sky 1.8 % -> 0.5 %, the lamps 43 % -> 21 % (default `no-sun`) |
 | `--tracer <auto|optix|vulkan>` | which GPU API traces: auto = OptiX where an NVIDIA driver with OptiX opens, else Vulkan ray query — any card with hardware ray tracing (RTX, Radeon RX 6000+, Arc) with its driver alone; optix / vulkan by name (the bake fails when it cannot open) (default `auto`) |
 | `--denoiser <auto|optix|oidn>` | which AI denoiser --denoise runs: auto = OptiX's on an NVIDIA card, else Intel Open Image Denoise (its CUDA / HIP / CPU device, the DLLs next to the host); optix / oidn by name. Independent of --tracer; one that cannot open is a warning and the pages stay as traced (default `auto`) |
 | `--light-radius <n>` | lamps: the emitter's radius (m) — soft shadows, no 1/d² singularity (default `0.05`) |
@@ -841,26 +1082,26 @@ Lightmap UVs: the GLBs the app references that have none (TEXCOORD_1) are unwrap
 | `--probe-indoor` | keep only the probes under a roof — those whose open share of the sphere (rays from the point that meet nothing) is at most 15 %, holes in the geometry or not: outdoor statics reflect the sky through their baked sky visibility instead — an environment map without the ground, but no outdoor probe can reach indoors and the atlas shrinks |
 | `--probe-layout <rooms|grid>` | rooms = every indoor point of the grid slides to the middle of its room and the points of one room merge: one probe per room, far from the walls, its box the room (stations every ~8 m along a room over 12 m), outdoor points stay on the grid; grid = everything stays on the grid. Either way the pages carry which probes each block of texels sees (rays at bake time) (default `rooms`) |
 | `--min-texels <n>` | instances smaller than this many ATLAS TEXELS along every axis (x --texel: 12 at 5 cm = 0.6 m) get no place in the atlas: they still cast their baked shadow and bounce, their own light is baked where they stand (six sides, no atlas texels) — cartridges, boxes, pipe elbows, a fire extinguisher: a baked shadow does not read on them and their tight charts are where the seams are. 0 = everything bakes; --dry-run lists what falls under it (default `12`) |
-| `--thin-texels <n>` | ROUND AND NARROW objects leave the atlas like --min-texels: an instance none of whose lightmap charts is wider than this many texels across its short side (at --texel) — a railing's tubes, a cable, a pipe run, blinds, a gun barrel. A strip of 1-3 texels around a tube cannot hold the light's change around it and its uv seam shows as a step (the range's railing: two texels 5 mm apart on the seam, one lit, one shadowed); the ambient cube baked where it stands is smooth. A flat object has a wide chart somewhere and stays. 0 = off; --dry-run lists what falls under it (default `4`) |
-| `--cube <regex>` | BAKE AS CUBES BY NAME: a regular expression (ECMAScript, case-sensitive) searched in every record's key — <node path>@<ordinal>, one record per mesh of a model, so SM_pipe takes every pipe node and @1$ the second mesh of each. A record that matches leaves the atlas like a --min-texels / --thin-texels one, whatever its size or charts: an occluder whose own light is baked where it stands as ambient cubes (in slabs along a long one, --object-slab) — a pipe run, a fence, a prop whose lightmap seams show. Repeat the flag (--cube SM_pipe --cube SM_fence) or join with \| in one (--cube "SM_pipe\|SM_fence", quoted for the shell); a pattern that starts with - goes as --cube=<regex>. The scene's env.lightmap.cube adds its own patterns, a node's lightmap: 'cube' marks one node by hand; --dry-run lists what matches |
+| `--thin-texels <n>` | ROUND AND NARROW objects leave the atlas like --min-texels: an instance none of whose lightmap charts is wider than this many texels across its short side (at --texel) — a railing's tubes, a cable, a pipe run, blinds, a gun barrel. A strip of 1-3 texels around a tube cannot hold the light's change around it and its uv seam shows as a step (a railing: two texels 5 mm apart on the seam, one lit, one shadowed); the ambient cube baked where it stands is smooth. A flat object has a wide chart somewhere and stays. 0 = off; --dry-run lists what falls under it (default `4`) |
+| `--cube <regex>` | BAKE AS CUBES BY NAME: a regular expression (ECMAScript, case-sensitive) searched in every record's key — <node path>@<ordinal>, one record per node primitive of a model, so SM_pipe takes every pipe node and @1$ the second node primitive of each. A record that matches leaves the atlas like a --min-texels / --thin-texels one, whatever its size or charts: an occluder whose own light is baked where it stands as ambient cubes (in slabs along a long one, --object-slab) — a pipe run, a fence, a prop whose lightmap seams show. Repeat the flag (--cube SM_pipe --cube SM_fence) or join with \| in one (--cube "SM_pipe\|SM_fence", quoted for the shell); a pattern that starts with - goes as --cube=<regex>. The level's bake() option cube adds its own patterns, a node's lightmap: 'cube' marks one node by hand; --dry-run lists what matches |
 | `--object-slab <m>` | A LONG object the atlas left out (--min-texels, --thin-texels, --cube) takes its light in SLABS of this many metres along the longest axis of its bounds — round(length / this) ambient cubes, 16 at most — a 6 m pipe run, a railing along a wall: one end under a lamp, the other in the dark, where one cube gave all of it the mean. The shader blends the two slabs around each pixel along that axis. 0 = one cube an object (default `1`) |
 | `--emissive-nits <n>` | EMISSIVE SURFACES LIGHT THE LEVEL: cd/m² of emission 1.0 (emissive factor x strength x map) — every lit region of an emissive surface (a panel drawn in a ceiling's texture, a screen, a sign) bakes as a rectangle lamp. Default: what the level's camera makes of 1.0, 1.2 x 2^EV100, so a panel lights as brightly as it looks. 0 = emissive surfaces light nothing |
 | `--detail-texels <n>` | A SMALL SURFACE GETS A FINER TEXEL: an instance whose surface is under this many atlas texels (area / texel²) is laid out denser by sqrt(this / its texels), 3x at most — a pipe of 1 m is ~300 texels at 5 cm, its charts a few texels wide and every chart edge a step; at 2000 it bakes at ~2 cm. 0 = off (default `2000`) |
-| `--volume <n>` | THE LIGHT GRID for movers: the cell size in metres (0.75 of it tall) — per cell in free space the baked ambient light (sky, lamps, every bounce; not the direct sun, which stays real-time on movers), links between cells a ray connects so nothing blends through a wall; written as <name>.lgrid, list it as env.lightmap.volume. 0 = none (default `1`) |
-| `--probe-box <x0,y0,z0,x1,y1,z1>` | only grid cells whose centre lies inside this world box get a probe: x0,y0,z0,x1,y1,z1 in metres — keeps probes off a roof top the player never sees (the range: 79 probes above a ceiling with holes where the fixtures were bled the sky onto the walls). Default: the receivers' bounds |
+| `--volume <n>` | THE LIGHT GRID for movers: the cell size in metres (0.75 of it tall) — per cell in free space the baked ambient light (sky, lamps, every bounce; not the direct sun, which stays real-time on movers), links between cells a ray connects so nothing blends through a wall; written as <stem>.lgrid. 0 = none (default `1`) |
+| `--probe-box <x0,y0,z0,x1,y1,z1>` | only grid cells whose centre lies inside this world box get a probe: x0,y0,z0,x1,y1,z1 in metres — keeps probes off a roof top the player never sees (79 probes above a ceiling with holes where the fixtures were bled the sky onto the walls of a level). Default: the receivers' bounds |
 | `--debug-dir <dir>` | keep the float layers per page (PFM) here for `lightmap inspect` — gigabytes per level; a `.lightmap/` dir inside the project is skipped by the compile scan, anywhere else must be outside the project |
 | `--dry-run` | only the atlas LAYOUT: pages, texel size, the largest rects — no tracing, nothing written (seconds, not minutes; the host still loads the level) |
 | `--frames <n>` | host frames to run before giving up — load headroom (default `900`) |
 | `--timeout <n>` | host time cap (ms; default: none) |
 | `--width <n>` | the bake host's virtual viewport width — it has no window; nothing in the bake depends on it (default: app.json desktop.window, else 1280) |
 | `--height <n>` | the bake host's virtual viewport height (default: app.json desktop.window, else 720) |
-| `--renderer <gl|vulkan>` | ignored: the bake host is one binary (lecodes-bake, GL shaders on Filament's NOOP backend); kept so older scripts still parse |
+| `--renderer <gl|vulkan>` | ignored: the bake host chooses the required graphics configuration; kept so older scripts still parse |
 | `--logs` | forward the host's output |
-| `--no-unwrap` | leave the referenced GLBs as they are: no lightmap unwrap of those without TEXCOORD_1 (they bake without lightmap uvs) |
 
 ```
 lecodes lightmap bake
-lecodes lightmap bake --entry school.ts --name school --texel 0.04 --pages 4 --debug-dir .lightmap/school --logs
+lecodes lightmap bake --dry-run --logs
+lecodes lightmap bake --entry level2.ts --texel 0.04 --debug-dir .lightmap/level2 --logs
 ```
 
 #### `lecodes lightmap stats`
@@ -871,14 +1112,14 @@ Reads the .bake alone (no debug layers needed). One row per receiver, sorted by 
 
 | Option | Meaning |
 |---|---|
-| `--bake <file>` | the .bake file (default `assets/lightmap/lightmap.bake`) |
+| `--bake <file>` | the .bake file (default: the project's one .bake) |
 | `--key <regex>` | only instances whose key matches this regular expression |
 | `--sort <lux|key|texels|sun|sky>` | row order (default `lux`) |
 | `--limit <n>` | rows to print (0 = all) (default `60`) |
 
 ```
-lecodes lightmap stats --bake assets/school/lightmap/school.bake --key Wall
-lecodes lightmap stats --sort sky --limit 0
+lecodes lightmap stats --key Wall
+lecodes lightmap stats --bake assets/level2/lightmap/level2.bake --sort sky --limit 0
 ```
 
 #### `lecodes lightmap diff`
@@ -889,7 +1130,7 @@ Bake the level twice with different --seed (and --out / --debug-dir, so the seco
 
 | Option | Meaning |
 |---|---|
-| `--bake <file>` | the first .bake (default `assets/lightmap/lightmap.bake`) |
+| `--bake <file>` | the first .bake (default: the project's one .bake) |
 | `--debug-dir <dir>` | where the first bake kept its PFM layers (default `.lightmap`) |
 | `--bake2 <file>` | the second .bake (another --seed) |
 | `--debug-dir2 <dir>` | where the second bake kept its PFM layers |
@@ -900,8 +1141,9 @@ Bake the level twice with different --seed (and --out / --debug-dir, so the seco
 | `--limit <n>` | rows to print (0 = all) (default `40`) |
 
 ```
-lecodes lightmap bake --entry range.ts --name range --seed 2 --out .lightmap/range-seed2/bake --debug-dir .lightmap/range-seed2 --logs
-lecodes lightmap diff --bake assets/range/lightmap/range.bake --debug-dir .lightmap/range --bake2 .lightmap/range-seed2/bake/range.bake --debug-dir2 .lightmap/range-seed2 --layer bounce
+lecodes lightmap bake --debug-dir .lightmap/seed1 --logs
+lecodes lightmap bake --seed 2 --out .lightmap/seed2/bake --debug-dir .lightmap/seed2 --logs
+lecodes lightmap diff --debug-dir .lightmap/seed1 --bake2 .lightmap/seed2/bake/level.bake --debug-dir2 .lightmap/seed2 --layer bounce
 ```
 
 #### `lecodes lightmap inspect`
@@ -912,7 +1154,7 @@ Reads the PFM float layers `bake --debug-dir` kept next to the .bake's rects. Wi
 
 | Option | Meaning |
 |---|---|
-| `--bake <file>` | the .bake file (default `assets/lightmap/lightmap.bake`) |
+| `--bake <file>` | the .bake file (default: the project's one .bake) |
 | `--debug-dir <dir>` | where the bake kept its PFM layers (default `.lightmap`) |
 | `--out <dir>` | where the PNGs go (default `.lightmap/png`) |
 | `--key <regex>` | instances whose key matches this regular expression (default: whole pages) |
@@ -924,7 +1166,7 @@ Reads the PFM float layers `bake --debug-dir` kept next to the .bake's rects. Wi
 | `--limit <n>` | instances to render with --key (0 = all) (default `24`) |
 
 ```
-lecodes lightmap inspect --bake assets/school/lightmap/school.bake --debug-dir .lightmap/school
+lecodes lightmap inspect --debug-dir .lightmap/level
 lecodes lightmap inspect --key 'Wall_05' --layer irradiance,sun,sky,lamps --scale 6
 ```
 
@@ -936,7 +1178,7 @@ Build the level's navigation mesh (bake)
 
 Build the level's navigation mesh for NavAgent / NavMesh
 
-The desktop host dumps every STATIC body's collision triangles at the scene's env.navmesh (or NavMesh.load) point, then Recast builds the tiled mesh here → <out>/<name>.navmesh. The agent size defaults to what the scene declares. Needs a desktop host with the geometry dump (LECODES_DESKTOP_EXE for a local build).
+Builds a navigation mesh from the scene’s static collision geometry at env.navmesh (or NavMesh.load) and writes it to <out>/<name>.navmesh. The agent size defaults to what the scene declares. Needs a desktop host with the geometry dump (LECODES_DESKTOP_EXE for a local build).
 
 | Option | Meaning |
 |---|---|
@@ -1012,7 +1254,7 @@ Make every existing shell match the project: bundle + assets + SDK variant + plu
 
 Compiles the bundle and embeds the assets it references (ios/App/Resources/ resp. the android assets/; offline by default, also for server projects — app.json "resources": {"remote": [globs]} keeps heavy assets streaming), picks the SDK variant from the bundle's engine use, vendors the app.json plugins (pinned in plugins.lock.json) and regenerates the CLI-owned shell files. User files (ios/App/*.swift, android/app/) are never touched.
 
-Native OTA JS updates at launch (both shells): the first launch of an installed build waits (≤ 5 s, the splash held) for the check and runs the newest bundle (a source not newer than the build answers 304 to the build's compile date: nothing downloaded, the embedded bundle runs); every later launch runs the newest LOCAL bundle and a download applies on the next. On by default for a pushed project (its bundle on the platform, the launcher's own URL), app.json "update": {"url": …} for custom hosting, "update": false turns it off. A download runs only when it is of the shell's SDK major and not older than the bundle running; a store update keeps a downloaded bundle only when it is newer code than the one it ships. app.json "icon" (a square ≥1024px image) renders the app icons every sync ("iconBackground": the adaptive / flatten backdrop). app.json "splash" ({"background": "#RRGGBB", "image": "./splash.png", "size": 160}, all optional) renders the launch screen of both shells every sync — the colour with the image fitted centred into a size × size pt / dp square, 160 by default (iOS LaunchScreen.storyboard, Android the system splash of Theme.LeCodesRuntime, which the app's theme inherits). app.json "urlScheme" ("myshop") is the scheme the shells open on: iOS CFBundleURLTypes, Android a BROWSABLE intent-filter — a link arrives as app.launchUrl / the "url" event (the return of Browser.open with a returnUrl). app.json "appLinks" (["https://shop.example/pay/"]) are the verified https links they open on — iOS universal links (associated-domains in App.entitlements), Android App Links (autoVerify intent-filters in the manifest); sync prints the apple-app-site-association / assetlinks.json each site must serve. No platform = every shell that exists; a dual-shell project compiles once.
+Native OTA JS updates at launch (both shells): the first launch of an installed build waits (≤ 5 s, the splash held) for the check and runs the newest bundle (a source not newer than the build answers 304 to the build's compile date, a hub environment also to the build's own commit — written only from a clean working tree, and for a project with server code only when the bundle has its server URL: nothing downloaded, the embedded bundle runs); every later launch runs the newest LOCAL bundle and a download applies on the next. On by default for a pushed project (its bundle on the platform, the launcher's own URL), app.json "update": {"url": …} for custom hosting, "update": false turns it off. A download runs only when it is of the shell's SDK major and not older than the bundle running; a store update keeps a downloaded bundle only when it is newer code than the one it ships. app.json "icon" (a square ≥1024px image) renders the app icons every sync ("iconBackground": the adaptive / flatten backdrop). app.json "splash" ({"background": "#RRGGBB", "image": "./splash.png", "size": 160}, all optional) renders the launch screen of both shells every sync — the colour with the image fitted centred into a size × size pt / dp square, 160 by default (iOS LaunchScreen.storyboard, Android the system splash of Theme.LeCodesRuntime, which the app's theme inherits). app.json "urlScheme" ("myshop") is the scheme the shells open on: iOS CFBundleURLTypes, Android a BROWSABLE intent-filter — a link arrives as app.launchUrl / the "url" event (the return of Browser.open with a returnUrl). app.json "appLinks" (["https://shop.example/pay/"]) are the verified https links they open on — iOS universal links (associated-domains in App.entitlements), Android App Links (autoVerify intent-filters in the manifest); sync prints the apple-app-site-association / assetlinks.json each site must serve. app.json "privacyPolicy" ("https://shop.example/privacy") is the app's privacy policy: the Android shell carries it for a plugin's screen (health's rationale screen, which Google Play's Health Connect policy requires — sync warns without it), iOS nothing (App Store Connect holds it). No platform = every shell that exists; a dual-shell project compiles once.
 
 ```
 lecodes app sync
@@ -1042,7 +1284,7 @@ lecodes app update ios --sdk 1.6.0
 
 Manage native plugins in app.json: list | add | remove (then run `lecodes app sync`)
 
-Bare `lecodes app plugin` lists them with their plugins.lock.json pins. `add` takes a first-party id (camera, qr-scanner, map, geolocation, push, browser), github:owner/repo[@tag] for a third-party plugin (native code — review it before shipping), or the folder of a plugin of this project (./plugins/<id> — written with `lecodes plugin gen`, nothing to publish). Nothing reaches the shell until the next sync.
+Bare `lecodes app plugin` lists them with their plugins.lock.json pins. `add` takes a first-party id (camera, qr-scanner, map, geolocation, push, browser, background-audio, apple-sign-in, ar, speech, audio-recorder, webrtc, native-ui, biometrics, health), github:owner/repo[@tag] for a third-party plugin (native code — review it before shipping), or the folder of a plugin of this project (./plugins/<id> — written with `lecodes plugin gen`, nothing to publish). Nothing reaches the shell until the next sync.
 
 ##### `lecodes app plugin list`
 
@@ -1282,11 +1524,13 @@ Generate a plugin's files from its contract.d.ts (--check: fail on a stale one)
 
 The path is one plugin (a directory with a contract.d.ts) or a repo that keeps its plugins in plugins/<id>/; the current directory when omitted.
 
-Writes sdk/<id>.gen.ts — the wrapper an app calls: the wire call by call, the class with the wire's methods as its own, and the public export when the plugin has no hand-written sdk/<id>.ts. Where the plugin has an ios/ folder, writes ios/<Name>.gen.swift — the contract's types, the protocol the plugin implements and the glue that reads a call off the wire. Where it has an android/ folder, writes the same as <Name>.gen.kt into the folder of the plugin's Kotlin package (android/ is laid out as a Gradle module: the package is the folder the path under android/src/main/java narrows down to). Where it has a web/ folder, writes web/<id>.gen.ts — the same for the web half, in a file that imports nothing; a web half that imports a LeCodes package is refused, because it would run on that host only. A repo of plugins also gets its Package.swift from the manifests: the iOS halves as one SwiftPM package, a target and a product per plugin, the SDK as a package on disk (LECODES_IOS_SDK_PATH, else the repo's package.json lecodes.iosSdkPath, else ../lecodes) — what an Xcode project links the halves as (a shell vendors the sources instead). A contract the generator does not understand is an error with its line, and every problem of a file is reported at once.
+Writes sdk/<id>.gen.ts — the wrapper an app calls: the wire call by call, the class with the wire's methods as its own, and the public export when the plugin has no hand-written sdk/<id>.ts. Where the plugin has an ios/ folder, writes ios/<Name>.gen.swift — the contract's types, the protocol the plugin implements and the glue that reads a call off the wire. Where it has an android/ folder, writes the same as <Name>.gen.kt into the folder of the plugin's Kotlin package (android/ is laid out as a Gradle module: the package is the folder the path under android/src/main/java narrows down to). Where it has a web/ folder, writes web/<id>.gen.ts — the same for the web half, in a file that imports nothing; a web half that imports a LeCodes package is refused, because it would run on that host only.
+
+A channel is a View (fullscreen: View<"name", Params, Events>), a Service (headless: Service<…>) or a HOST NODE (UIHostNode<"kind", Props, Events>: a node in the layout drawn by the host's control, with no children). A host node's interface may say `styles: "tintColor" | …` (the color / number styles its native half is handed, resolved by the core), `measure: true` (the host answers its size) and `paints: "self"` (the half paints its own background and backdrop). For it sdk/<id>.gen.ts holds the element `<Name>Node` — a setter per prop (written as text: a string or an enum as is, a boolean as "1" / "0", a number as its decimal text, anything else as JSON), an `on<Event>` per event, the methods, the style type `<Name>NodeStyle` and the statics NAME, VERSION, measure, supported; ios/<Name>Node.gen.swift and android/…/<Name>Node.gen.kt hold the protocol `<Name>NodeInstance` the half implements (a typed setter per prop and per style, the measure, the methods), `<Name>NodeEvents` and `<Name>NodeGlue` (its register and the glue that decodes what the holder hands over). A host node has no web half: the web hosts draw it as an empty box. A channel may extend plain interfaces of the contract beside its marker: their methods are its own — how a View and a host node of one plugin share theirs. A repo of plugins also gets its Package.swift from the manifests: the iOS halves as one SwiftPM package, a target and a product per plugin, the SDK as a package on disk (LECODES_IOS_SDK_PATH, else the repo's package.json lecodes.iosSdkPath, else ../lecodes) — what an Xcode project links the halves as (a shell vendors the sources instead). A contract the generator does not understand is an error with its line, and every problem of a file is reported at once.
 
 A HALF FOLDER of a project — a manifest with `implements: "<first-party id>"`, no contract.d.ts and no sdk/ of its own — is generated from the contract of the plugin it implements (the one the SDK carries): `lecodes plugin gen plugins/ar-8thwall` writes web/ar.gen.ts, the half registers the service "ar", and app.json names the folder for that platform (`"ar": { "web": "./plugins/ar-8thwall" }`).
 
-Generated files are committed. Reading a contract needs TypeScript in the plugin's repo.
+Generated files are committed. Reading a contract needs the `typescript` package 5.x (TypeScript 6 is not read): the plugin's own, looked up from its folder upwards, else the one next to the CLI's install — a dependency of lecodes-cli after 2.4.9; a standalone binary of the CLI needs it in the plugin's repo (`npm install --save-dev "typescript@^5.8.3"`, or `bun add -g "typescript@^5.8.3"` next to a bun-installed CLI).
 
 | Option | Meaning |
 |---|---|
@@ -1389,7 +1633,7 @@ lecodes pn keys revoke 3 -y
 
 Move everything the project depends on to its newest published state
 
-In dependency order: the desktop host (`desktop update`), matc (`shaders update`), the project's shader compiles, the IDE types (.lecodes/types/ + tsconfig.json, from the server — the former `lecodes types`), the ios/android shell pins (`app update`), then the GLOBAL installs: every installed optional peer (lecodes-headless, lecodes-design, lecodes-3d-editor, lecodes-assets) and this CLI that is behind npm's latest is installed again, with the package manager the CLI came by (`npm install -g`, or `bun add -g` for a CLI installed with bun).
+In dependency order: this CLI first (when npm has a newer one it is installed with the package manager the CLI came by — `npm install -g`, or `bun add -g` for a CLI installed with bun — and the rest of the run is the new version's), the desktop host (`desktop update`), matc (`shaders update`), the project's shader compiles, the IDE types (.lecodes/types/ + tsconfig.json, from the server — the former `lecodes types`), the ios/android shell pins (`app update`), then every installed optional peer (lecodes-headless, lecodes-design, lecodes-3d-editor, lecodes-assets, …) that is behind what this CLI installs: its own version for the renderer, the newest version in its range for the rest.
 
 Pinned tools are skipped, not overridden: LECODES_DESKTOP_EXE / LECODES_MATC mean a local build. Keeps going when a step fails; the summary says which.
 
@@ -1397,12 +1641,14 @@ Pinned tools are skipped, not overridden: LECODES_DESKTOP_EXE / LECODES_MATC mea
 |---|---|
 | `--local` | types from the SDK bundled in this CLI |
 | `--no-shells` | leave ios/android pins alone (no re-sync) |
-| `--check` | npm step: report what's behind, install nothing |
-| `--no-cli` | skip the npm step (offline) |
+| `--check` | npm steps: report what's behind, install nothing |
+| `--no-cli` | skip the npm steps — the CLI and its peers (offline) |
+| `--yes` | answer yes to every install prompt (the global --yes / -y; LECODES_YES=1) |
 
 ```
 lecodes update
 lecodes update --check
+lecodes update --yes
 lecodes update --local --no-shells
 ```
 
@@ -1410,7 +1656,7 @@ lecodes update --local --no-shells
 
 Install this standalone build so `lecodes` is on your PATH
 
-Copies the bundle (lecodes + chisel + runtime/) to a library folder and exposes the binary: a symlink in ~/.local/bin on Linux/macOS, the install folder itself on PATH on Windows. PATH is only edited with --modify-path; otherwise the command prints how to finish. Only works from the packaged release archive.
+Copies the CLI and required runtime components to a library folder and exposes the binary: a symlink in ~/.local/bin on Linux/macOS, the install folder itself on PATH on Windows. PATH is only edited with --modify-path; otherwise the command prints how to finish. Only works from the packaged release archive.
 
 | Option | Meaning |
 |---|---|

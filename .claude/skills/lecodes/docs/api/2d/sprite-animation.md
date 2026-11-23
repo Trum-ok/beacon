@@ -14,8 +14,8 @@ native code. To keep the rects and clips in a file, use a [sprite sheet](https:/
 - change the animation speed or stop on the current frame
 - animate from one region of a bigger sheet
 
-**Platforms:** iOS, Android, desktop and the web player; not on the web (Web Lite); headless tests
-advance the clips and fire their events but draw nothing.
+**Platforms:** iOS, Android, desktop, the web (Web Lite) and the web player; headless tests advance
+the clips and fire their events but draw nothing.
 
 ## At a glance
 

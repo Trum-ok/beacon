@@ -13,7 +13,7 @@ in the UI, a photo or a QR code is [`CameraView`](https://le.codes/docs/api/plug
 - light the model like the room around it
 - take a photo of the AR view
 
-**Platforms:** iOS, Android, the le.codes viewer app; on the web (Web Lite, `lecodes web`) plain AR only — the camera picture under the scene, turned by the device's sensors, no surfaces, no image targets, https needed; the web player opens the session but shows no camera picture; not on desktop or in headless tests — check `ARScene.isSupported`.
+**Platforms:** iOS, Android, the le.codes viewer app; on the web (Web Lite, `lecodes web`) plain AR only — the camera picture under the scene, turned by the device's sensors, no surfaces, no image targets, https needed; the web player opens the session but shows no camera picture; not on desktop or in headless tests — check `ARScene.supported`.
 
 ## At a glance
 
@@ -21,7 +21,7 @@ in the UI, a photo or a QR code is [`CameraView`](https://le.codes/docs/api/plug
 const main = async () => {
   const scene = new ARScene()
   const chair = await Model.load(asset('./chair.glb'))
-  scene.root.add(chair)                         // on the floor, once the session finds it
+  scene.root.add(chair)                         // 1 m in front of the user; on the floor once it is found
   scene.root.addEventListener('track', () => toast('Drag to move · pinch to scale'))
   scene.addControls(chair)                      // drag / pinch / twist to place it
 
@@ -34,11 +34,11 @@ const main = async () => {
 main()
 ```
 
-## Add AR to an app: the `ar` plugin, `ARScene.isSupported`
+## Add AR to an app: the `ar` plugin, `ARScene.supported`
 
 `ARScene` is a plugin: list it in `app.json` — `"plugins": { "ar": "*" }` (one list for every
 platform). iOS runs ARKit, Android ARCore (the app installs on a phone without it; the first
-`open()` may ask to install Google Play Services for AR). `ARScene.isSupported` is false on a host
+`open()` may ask to install Google Play Services for AR). `ARScene.supported` is false on a host
 without the plugin — check it before showing an AR button. It says the plugin is there, not that
 the device can track: `open()` still rejects `unavailable` on a phone without ARKit / ARCore.
 
@@ -51,9 +51,11 @@ gives it the camera's lens and draws the camera image behind everything.
 ```ts
 new ARScene(options?: SceneOptions & {
   mode?: 'world' | 'images'    // 'world' (default): planes, hit tests, anchors, images
-})                             // 'images': image targets only — lighter; no planes, no hit test, no root
+                               // 'images': image targets only — lighter; no planes, no hit test, no root
+  rootDistance?: number        // metres between the user and `root` when it is placed (default 1)
+})
 
-ARScene.isSupported            // static: this host has the "ar" plugin
+ARScene.supported            // static: this host has the "ar" plugin
 scene.mode                     // the mode it was created with
 scene.useWarmRender = true     // open() warm-renders the scene first (default true)
 
@@ -93,10 +95,58 @@ scene.addEventListener('error', ({ code, message }) => {})  // the session faile
 The camera is the session's: read it (`scene.camera.worldPosition`, `getRay`), never move it — the
 session overwrites it every frame.
 
-## Keep a model on the floor or at a place in the room: `root`, `anchor()`
+## Put a model in front of the user, on the floor: `root`, `placeRoot()`
 
 ```ts
-scene.root: Anchor                                    // the floor (not in 'images')
+scene.root: Anchor                 // in front of the user, on the floor (not in 'images')
+scene.root.add(model)              // the model stands there — all an app needs to show something in AR
+scene.placeRoot(): Anchor          // put root in front of the user again, from where they are and look now
+new ARScene({ rootDistance: 1 })   // how far ahead root is placed, metres (default 1)
+```
+
+`root` is where a model goes by default. It is an `Anchor` (a [`Node`](https://le.codes/docs/api/3d/node.md) the session moves)
+that the scene places by **one rule: `rootDistance` metres (default 1) in front of the user, along
+the direction the camera looks (flattened onto the floor), at the floor's height, turned the way
+the user looks** — root's −Z runs away from the user, so a model's front (+Z, the glTF convention)
+faces them, as in a viewer with its default camera. Put content under it and nothing more is needed:
+no hit test, no tap, no measuring. The rule ignores the model's size: a model is placed at
+`rootDistance` however big it is — scale it yourself (`model.scale`) or let the user (`addControls`).
+Where exactly root lands, the user's position and looking direction at that moment decide: not the
+centre of a detected plane, not the session's origin.
+
+The **floor** is the first horizontal plane **below the camera** the session finds (a ceiling is a
+horizontal plane too and is skipped; a table found first counts as the floor). When it is found,
+`root` moves onto it, is pinned there (the session keeps it in place as its map of the room improves)
+and fires `track` — the moment to show the model or a hint. Until then, and on the web (which finds
+no planes), `root` sits by the same rule at the **camera's own height**: not pinned, `tracked` false,
+content under it visible at once, floating at eye level a metre ahead, and dropping to the floor at
+`track`. To show nothing before the floor: `root.visible = false`, and `true` in the `track` listener.
+
+Root is placed **once per floor**, where the user looked when the floor appeared; it does not follow
+the user afterwards (an anchor stays put — that is the point). `placeRoot()` applies the same rule
+again from where the user is and looks **now** — a "reset" / "place here" button, or after the user
+walked elsewhere — and pins root there; it makes `root` if there is none yet. When a session ends
+(`close()`, an error) root fires `untrack` and stays where it was; the next session places it again
+on its own floor.
+
+```ts
+const main = async () => {
+  const scene = new ARScene({ rootDistance: 1.5 })
+  const robot = await Model.load(asset('./robot.glb'))
+  robot.scale = 0.5
+  scene.root.add(robot)                                   // 1.5 m ahead, facing the user
+  scene.root.visible = false                              // nothing until the floor is found
+  scene.root.addEventListener('track', () => { scene.root.visible = true })
+  const place = UIButton(UIText('Place here')).onClick(() => scene.placeRoot())   // a HUD: a widget of the scene
+  scene.widgets(UIWidget(place).style({ bottom: 'safe-bottom', left: 16, right: 16 }))
+  await scene.open()
+}
+main()
+```
+
+## Keep a model at a place in the room: `anchor()`
+
+```ts
 scene.anchor(pose: { position, rotation }): Anchor    // a place in the room (a hit test's pose)
 
 anchor.tracked                                        // the session holds it now
@@ -106,11 +156,10 @@ anchor.remove()                                       // the session lets it go;
 ```
 
 An `Anchor` is a [`Node`](https://le.codes/docs/api/3d/node.md) the session moves: put content under it (it joins the scene with
-it). `root` is pinned on the **first horizontal plane** the session finds — it fires `track` then;
-until that it sits at the world's origin, where the session began. `scene.anchor(pose)` keeps a
-place where it is in the room as the session's map of it improves (iOS reports `untrack` / `track`
-around a relocalization). Every tracked anchor fires `untrack` when the session ends (`close()` or
-an error).
+it). `scene.anchor(pose)` keeps a place where it is in the room as the session's map of it improves
+(iOS reports `untrack` / `track` around a relocalization) — the pose of a `hitTest()` result is the
+usual source (tap to place). Every tracked anchor fires `untrack` when the session ends (`close()`
+or an error).
 
 ## Show a video or a model on a printed picture: `createAnchor`
 
@@ -269,10 +318,12 @@ scene's camera turned as the device turns (the gyroscope and the accelerometer, 
 orientation where there is no gyroscope; Safari asks for the sensors inside a tap — open the scene
 from one). The camera stays at the world's origin and the session starts looking at −Z.
 It finds nothing in the picture: `tracking` is `'normal'` from the first frame, no `plane` /
-`light` event comes, image anchors never track, `hitTest` resolves `[]`, `root` stays at the origin
-(it never fires `track`), `anchor()` places an anchor that stays where it is. The origin is the
-camera's own position, so content under `root` sits at the viewer's eye — move it away from the
-origin. `captureFrame()` and `capture()` work. A page needs https (or localhost) for the camera.
+`light` event comes, image anchors never track, `hitTest` resolves `[]`, `root` never fires `track`,
+`anchor()` places an anchor that stays where it is. `root` is still placed by its rule — `rootDistance`
+metres ahead of the camera, turned its way — but at the camera's height, since no floor is ever found:
+content under it floats at eye level in front of the viewer (no need to move it off the origin);
+`placeRoot()` puts it ahead again. `captureFrame()` and `capture()` work. A page needs https (or
+localhost) for the camera.
 
 The web player runs the same half, but its runtime module has neither the camera picture nor the
 device's turn: the session opens and reports `'normal'`, and nothing of the camera shows.

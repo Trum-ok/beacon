@@ -68,7 +68,11 @@ UIScreen(card).style({ bgColor: "black", p: 16, pt: "safe-top" }).open()
 
 Children are variadic; an argument that is an **array is flattened one level**, so
 `UIColumn(header, items.map(Row), footer)` needs no spread. A lone function argument is a
-reactive children binding — see [signals](https://le.codes/docs/api/core/signals.md#a-list-that-updates-when-items-are-added-or-removed-reactive-children). The only
+reactive children binding — see [signals](https://le.codes/docs/api/core/signals.md#a-list-that-updates-when-items-are-added-or-removed-reactive-children). A
+**string** child is a text: `UIColumn("Delivery", UIText("Today").style({ color: "#aaa" }))` makes
+`"Delivery"` a `UIText` with no style of its own — it takes the text props (`color`, `fontSize`, …)
+of the containers above it. Two strings are two texts (two lines in a column); words that flow in
+one line are one `UIText`, its styled pieces runs inside it ([content.md](https://le.codes/docs/api/ui/content.md#runs-text-inside-text-a-bold-word-a-link-in-a-sentence)). The only
 difference between the two containers is the default `flexDirection` (`column` vs `row`) — both
 take the full container style surface (`UIContainerStyle` = element + drawable + container layout
 props, see [styling.md](https://le.codes/docs/api/ui/styling.md)). `null` / `undefined` / `false` children are skipped — see
@@ -213,16 +217,27 @@ snap:                "none" | "start" | "center" | "end"   // default none — s
 ::: note Note
 `UIScrollable` defaults `flexShrink: 1` (an exception to the global `flexShrink: 0`
 default, like `UIVirtualizedList` and `UIPager`), so a vertical scrollable in a column shrinks
-and scrolls instead of overflowing. Wrapping containers between it and the screen still default
-to 0 and need `flexShrink: 1` by hand; set `flexShrink: 0` back on the scrollable to opt out.
-`flexGrow: 1` for fill-the-remaining-space is still yours to set.
+and scrolls instead of overflowing. A wrapping container between it and the screen shrinks as
+long as it grows (`flexGrow > 0` implies `flexShrink: 1`, see styling.md); a wrapper with neither
+a size nor `flexGrow` still needs `flexShrink: 1` by hand. Set `flexShrink: 0` back on the
+scrollable to opt out. `flexGrow: 1` for fill-the-remaining-space is still yours to set.
 :::
 
-::: note Note
-there is **no `scrollTo`** — a `UIScrollable`'s position can't be set
-programmatically. If you need programmatic scrolling (`scrollTo` / `scrollToEnd` /
-`scrollToKey`), use [`UIVirtualizedList`](https://le.codes/docs/api/ui/virtualized-list.md).
-:::
+The position can be set and read from code:
+
+```ts
+s.scrollTo(offset: number, animated?: boolean): void   // logical px from the start edge, clamped to the content; glides unless animated is false
+s.scrollToEnd(animated?: boolean): void
+s.scrollToElement(element, options?: { align?: "start" | "center" | "end", offset?: number, animated?: boolean }): boolean
+s.scrollPosition: number   // read-only: the position now (0 before the first layout)
+s.scrollMax: number        // read-only: the farthest position — the content beyond the viewport (0 when it all fits)
+```
+
+`scrollToElement` brings anything inside the scrollable to the start (default), the center or the
+end of the viewport, leaving `offset` px before it (after it for `"end"`). It returns `false` when
+it did nothing — the scrollable or the element is not laid out yet; call it again from an
+`onLayout`. `scrollMax` is 0 until the first layout, so a `scrollToEnd` made before it goes nowhere.
+Scrolling to a row by its data key (`scrollToKey`) is [`UIVirtualizedList`](https://le.codes/docs/api/ui/virtualized-list.md)'s.
 
 ::: note Note
 on desktop the wheel and touch scroll; a mouse drag scrolls only with
@@ -358,16 +373,12 @@ UIScreen(track, counter).style({ bgColor: "black", gap: 12, pt: "safe-top" }).op
 `page` updates continuously during the drag — it flips as a slide passes the halfway mark, which
 is what a dot indicator should do. There is no "settled on page n" callback; on the phones
 `onScrollRelease` fires at finger-lift, before the snap animation finishes. With uneven children a
-single `step` does not work: the counter needs each child's offset. There is no programmatic
-`scrollTo` on `UIScrollable`, so tapping a dot to jump needs
-[`UIVirtualizedList`](https://le.codes/docs/api/ui/virtualized-list.md).
+single `step` does not work: the counter needs each child's offset. Tapping a dot to jump is
+`track.scrollTo(index * step)` — or `track.scrollToElement(slides[index])` with uneven children.
 
-## Compiler fast paths — `__UIColumn` & friends
+## Public SDK functions
 
-`__UIColumn`, `__UIRow`, `__UIBox`, `__UIButton`, `__UIScreen`, `__UIScrollable`, `__UIWidget`
-are dispatch-free construction paths the chisel `flatten_ui` pass lowers factory calls to when it
-has proven the arguments are plain children (e.g. `UIColumn(a, b)` → `__UIColumn([a, b])`).
-They are compiler output — **never call them by hand**; the public factories are the API.
+Use the public SDK functions to create elements. Helpers prefixed with `__` are generated by the build tools and are not intended to be called directly.
 
 ## See also
 

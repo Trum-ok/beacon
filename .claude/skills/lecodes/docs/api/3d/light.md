@@ -120,7 +120,18 @@ movers live). A light that must reach the baked statics live — a flicker, a la
 shoot out, a muzzle flash — says `baked: false`: it is kept out of the bake and lights the statics
 in real time. `bakeArea: [w, h]` makes the bake treat the lamp as a rectangle in its local XZ plane,
 emitting along its local −Y (a ceiling panel): soft shadows, light from the whole panel (ignored
-with `baked: false`). Real time it stays a point light.
+with `baked: false`). Real time it stays a point light. The node's rotation turns the panel: `w` runs
+along its local X, `h` along its local Z.
+
+**In a scene file a lamp is a node:** `light: { kind: 'point', intensity, range, color, bakeArea }`
+is this light with the node's transform — `position` places it, `eulerAngles` turns its panel
+(`[-90, 0, 0]` faces a panel along +Z, a wall lamp):
+
+```ts
+nodes: {
+  panel: { light: { kind: 'point', intensity: 4000, range: 8, bakeArea: [1.2, 0.3] }, position: [5, 3.8, -7] },
+}
+```
 
 > A flash should not exist between flashes: `scene.remove()` it when it burns out rather than
 > leaving it parked at `intensity = 0`.
@@ -135,11 +146,13 @@ Light.spot(options?: {
   angle?: number                // the cone's FULL angle in degrees, up to 180; default 45
   innerAngle?: number           // the fully lit core, full angle in degrees; default 0.75 × angle
   castShadows?: boolean         // one 2D shadow map per light; default false
+  direction?: Vec3Like          // where the cone points (sets the node's rotation, as a sun's); default the node's −Z
 }): Light
 ```
 
-It shines along the node's forward (−Z): position it like any node and aim it with `lookAt`, or
-parent it to what carries it (a car, a player's camera).
+It shines along the node's forward (−Z): position it like any node and aim it with `direction` or
+`lookAt`, or parent it to what carries it (a car, a player's camera). In a scene file it is
+`light: { kind: 'spot', …, direction }` on a node.
 
 ```ts
 const torch = Light.spot({ intensity: 1500, range: 20, angle: 30, castShadows: true })
@@ -213,4 +226,5 @@ black — use `Material.unlit()` if you want no lighting at all.
 - [Mesh](https://le.codes/docs/api/3d/mesh.md) — `castShadows` / `receiveShadows` per node
 - [Lightmap](https://le.codes/docs/api/3d/lightmap.md) — baked lamps, the light grid, shadows on a baked level
 - [Node](https://le.codes/docs/api/3d/node.md) — the inherited node surface (`destroy`, `animateTo`, scene membership)
-- [Scene files](https://le.codes/docs/api/3d/scene-files.md) — a `light: { kind: 'sun', … }` node takes the same options
+- [Scene files](https://le.codes/docs/api/3d/scene-files.md) — a `light: { kind: 'sun' | 'point' | 'spot', … }` node takes the same options,
+  with the node's transform as the light's (a point light's `bakeArea` panel turns with the node)

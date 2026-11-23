@@ -10,9 +10,9 @@ how far it is zoomed in, and the conversion between screen and world points. Eve
 - turn a screen point (a tap, a drag) into a point in the 2D world
 - find where a world point is on the screen
 
-**Platforms:** iOS, Android, desktop, the web player, the le.codes viewer app; not on the web (Web
-Lite, `lecodes web`). In headless tests `screenToWorld` / `worldToScreen` work against a 1×1 view
-and return wrong points.
+**Platforms:** iOS, Android, desktop, the web (Web Lite), the web player, the le.codes viewer app.
+In headless tests `screenToWorld` / `worldToScreen` work against a 1×1 view and return wrong
+points.
 
 ## At a glance
 
@@ -75,8 +75,7 @@ main()
 ```
 
 The built-in [`CameraFollow`](https://le.codes/docs/api/2d/scene-files.md#camerafollow) does the same and adds pixel snapping:
-`use(CameraFollow, …)` in a `.scene2d.ts` file, or `hero.aspect(CameraFollow, { scene })` in code
-(which runs, but a project's type-check currently rejects it — see its note).
+`use(CameraFollow, …)` in a `.scene2d.ts` file, or `hero.aspect(CameraFollow, { scene })` in code.
 
 ## Turn a tap into a world point: `screenToWorld` / `worldToScreen`
 

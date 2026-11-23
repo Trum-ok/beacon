@@ -14,7 +14,7 @@ Replace the project code with the smallest possible app — it's running right h
 ```ts
 const screen = UIScreen(
   UIText("Hello, le.codes!").style({ color: "white", fontSize: 28, fontWeight: 700 }),
-).style({ bgColor: "black", p: 24, pt: "max(safe-top, 24px)" })
+).style({ bgColor: "black", p: 24, pt: "comfort-top" })
 
 screen.open()
 ```
@@ -36,7 +36,7 @@ const screen = UIScreen(
   UIButton(UIText("Tap").style({ color: "white" }))
     .style({ bgColor: "#FF4032", borderRadius: 12, p: 16, alignSelf: "flex-start" })
     .onClick(() => { label.text = `Taps: ${++taps}` }),
-).style({ bgColor: "black", p: 24, pt: "max(safe-top, 24px)", gap: 16 })
+).style({ bgColor: "black", p: 24, pt: "comfort-top", gap: 16 })
 
 screen.open()
 ```
