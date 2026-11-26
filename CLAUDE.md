@@ -61,7 +61,7 @@
     `Trail` (куски впереди/сзади); `path.ts`: математика тропы и рельефа от сида; `chunk.ts`: один кусок;
     `flora.ts`: растительность; `biome.ts`: палитра; `geo.ts`/`materials.ts`/`noise.ts`: low-poly меши,
     материалы по цвету, шум с сидом; `hero.ts`: system
-    `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig`.
+    `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig` — режиссёр (смена планов, облёт, лог `[evt] shot …`); `shots.ts`: планы `WALK_SHOTS` / `CAMP`, `campFocus.get` — точка фокуса привала.
   - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
     `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
     `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`.
