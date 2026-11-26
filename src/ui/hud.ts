@@ -11,7 +11,7 @@ import { mode, sessionDistance, task } from "../core/state"
 import { formatDistance } from "./format"
 import { THEME } from "./theme"
 
-const MODE_LABEL: Record<Mode, string> = { start: "старт", walk: "идёт", camp: "привал" }
+const MODE_LABEL: Record<Mode, string> = { start: "старт", walk: "идёт", camp: "привал", finish: "лагерь" }
 
 /** Множители ускорения в переключателе. */
 export const SPEEDS = [1, 10, 60] as const
