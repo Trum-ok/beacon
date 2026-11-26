@@ -24,6 +24,8 @@ export const THEME = {
   ember: "#ff7a45",
   radius: 14,
   pad: 16,
+  /** Минимальная зона касания кнопки, pt (HIG / Material: 44–48). Визуально кнопка может быть меньше. */
+  touch: 44,
   font: { small: 14, body: 17, big: 26, tiny: 12 },
   family: { body: BODY, display: DISPLAY },
   /** Длительности откликов, мс. */
