@@ -1,11 +1,18 @@
-// Герой. Заглушка до модели (#25): капсула с рюкзаком идёт по тропе в «идёт» и стоит в «привале».
-// Только трансформы: плавный старт/остановка, покачивание шага, дыхание на месте, поворот по тропе.
-// Контракт: Hero — единственный, кто пишет `distance`; отдаёт `position` / `heading` камере.
+// Герой. Заглушка до модели (#25): капсула с рюкзаком идёт по тропе в «идёт»; на «привале»
+// останавливается, отходит к костру сбоку от тропы и садится лицом к огню; с привала — встаёт,
+// возвращается на тропу и идёт дальше. Передумали на полпути — плавно разворачивается, без телепорта.
+// Только трансформы: плавный старт/остановка, покачивание шага, дыхание на месте, поворот.
+// Контракт: Hero — единственный, кто пишет `distance`, и только на тропе (пока отходит к костру и
+// возвращается — путь стоит); отдаёт `position` / `heading` / `pace` / `sitting` камере; зажигает и
+// гасит костёр (`camp.ts`) — он знает, где остановится.
 // Позиция — только через `trailPoint` / `trailDirection` / `groundHeight` (настоящая тропа — #16).
-// Логи для тестов: `[evt] hero go d=…`, `[evt] hero stop d=…`, `[evt] hero m=10` (каждые 10 м).
+// Логи для тестов: `[evt] hero go d=… [camp=+…]`, `[evt] hero stop d=…`, `[evt] hero m=10` (каждые
+// 10 м); привал (n — номер привала за запуск): `[evt] hero leave n=1 d=…` (сошёл к костру),
+// `[evt] hero sit n=1`, `[evt] hero stand n=1`, `[evt] hero back n=1` (вернулся на тропу).
 import { clock, speed } from "../core/clock"
-import { evt } from "../core/events"
+import { evt, type Mode } from "../core/events"
 import { distance, mode } from "../core/state"
+import { Campfire, campSpot, type CampSpot } from "./camp"
 import { groundHeight, trailDirection, trailPoint } from "./trail"
 
 /** Скорость шага, м/с игрового времени (≈ 4 км/ч — спокойным шагом). */
@@ -16,7 +23,7 @@ const RADIUS = 0.3
 
 const START_TIME = 0.8 // с (реальные) — разгон с места до шага
 const STOP_TIME = 0.6 // с — остановка
-const TURN_RATE = 4 // 1/с — как быстро поворот догоняет тропу
+const TURN_RATE = 4 // 1/с — как быстро поворот догоняет цель
 const LOOK_AHEAD = 1.5 // м — смотрит чуть вперёд по тропе, поворот начинается заранее
 const STEP_HZ = 0.9 // шагов-пар в секунду (≈ 1.8 шага/с)
 const BOB = 0.05 // м — подпрыгивание на каждом шаге
@@ -25,6 +32,15 @@ const LEAN = 6 // ° — наклон вперёд на ходу
 const SQUASH = 0.035 // доля — сжатие-растяжение в шаге
 const BREATH = 0.015 // доля — дыхание на месте
 const MARK = 10 // м — шаг лога `hero m=`
+
+// привал — в реальном времени: ускорение ×60 двигает путь, а не то, как он садится у огня
+const AWAY_SPEED = 0.95 // м/с — шаг к костру и обратно, неспешно
+const AWAY_EASE = 0.45 // м — у цели шаг замедляется
+const STRIDE_TIME = 0.3 // с — разгон/остановка шага на отходе
+const SIT_TIME = 0.75 // с — сесть / встать
+const SIT_FACING = 25 // ° — садится, только когда повернулся к огню
+const SIT_DROP = 0.4 // доля высоты, на которую «оседает» капсула
+const SIT_LEAN = 9 // ° — сидя чуть тянется к огню
 
 const COLORS = {
   body: "#f2784b",
@@ -38,19 +54,32 @@ const smoothstep = (g: number): number => g * g * (3 - 2 * g)
 const wrapDeg = (a: number): number => ((((a + 180) % 360) + 360) % 360) - 180
 /** Угол поворота вокруг Y (°), при котором «перёд» героя (−Z) смотрит вдоль `dir`. */
 const yawOf = (dir: Vec3): number => (Math.atan2(-dir.x, -dir.z) * 180) / Math.PI
+const onGround = (x: number, z: number): Vec3 => new Vec3(x, groundHeight(x, z), z)
 
 export class Hero extends System<"hero"> {
-  private root!: Node // у ног, поворот по тропе
-  private rig!: Node // покачивание, наклон, дыхание (опора — у ног)
+  private root!: Node // у ног, поворот
+  private rig!: Node // покачивание, наклон, дыхание, посадка (опора — у ног)
   private pack!: Node
 
-  private gait = 0 // 0 — стоит, 1 — идёт полным шагом; меняется линейно, скорость — smoothstep
+  private gait = 0 // 0 — стоит, 1 — идёт по тропе полным шагом; меняется линейно, скорость — smoothstep
   private yaw = 0 // °, сглаженный
   private phase = 0 // фаза шага, рад
   private time = 0 // реальные секунды, для дыхания
-  private moving = false
+  private moving = false // идёт по тропе (в т.ч. разгон/остановка)
   private stoppedAt: number | null = null
   private lastMark = 0
+  private prevMode: Mode = "start"
+  private pos = new Vec3(0, 0, 0)
+
+  // привал: прямой отрезок от `anchor` (где сошёл с тропы) до `spot.seat`
+  private spot: CampSpot | null = null
+  private anchor = new Vec3(0, 0, 0)
+  private away = 0 // м пройдено от тропы к сиденью
+  private dir = 0 // куда шагает по отрезку: +1 к сиденью, −1 к тропе, 0 — стоит
+  private stride = 0 // 0..1 — сила шага на отрезке (для покачивания и скорости)
+  private sit = 0 // 0 — стоит, 1 — сидит (линейно; поза — smoothstep)
+  private seated = false
+  private camps = 0 // сколько раз за запуск сходил к костру — номер в логах привала
 
   onAttach(): void {
     const lit = (color: string) => Material.lit({ color, roughness: 0.7 })
@@ -88,15 +117,13 @@ export class Hero extends System<"hero"> {
     this.scene.add(this.root)
 
     this.yaw = yawOf(trailDirection(distance.value + LOOK_AHEAD))
+    this.prevMode = mode.value
     this.lastMark = Math.floor(distance.value / MARK)
     this.place(0)
   }
 
-  /** Где герой сейчас (у ног), мировые координаты; высота — по земле. */
-  get position(): Vec3 {
-    const p = trailPoint(distance.value)
-    return new Vec3(p.x, groundHeight(p.x, p.z), p.z)
-  }
+  /** Где герой сейчас (у ног), мировые координаты; высота — по земле. На привале — у костра. */
+  get position(): Vec3 { return new Vec3(this.pos) }
 
   /** Куда смотрит герой (сглаженный поворот), единичный вектор в плоскости XZ. */
   get heading(): Vec3 {
@@ -105,12 +132,20 @@ export class Hero extends System<"hero"> {
   }
 
   /** 0 — стоит, 1 — идёт полным шагом (между — разгон/остановка). Для камеры и звука шагов. */
-  get pace(): number { return smoothstep(this.gait) }
+  get pace(): number { return Math.max(smoothstep(this.gait), this.stride) }
+
+  /** 0 — стоит, 1 — сидит у костра (между — садится / встаёт). Для камеры. */
+  get sitting(): number { return smoothstep(this.sit) }
 
   update(dt: number): void {
     // dt — реальные секунды кадра (плавность — в реальном времени); путь — в игровом `clock.dt`
     this.time += dt
-    const walking = mode.value === "walk"
+    const m = mode.value
+    if (m !== this.prevMode) this.onMode(m, this.prevMode)
+    this.prevMode = m
+
+    // 1. тропа: идёт, только когда стоит на ней (не сидит и не у костра)
+    const walking = m === "walk" && this.away === 0 && this.sit === 0
     if (walking && !this.moving) this.onGo()
     const was = this.moving
     this.gait = walking
@@ -119,19 +154,129 @@ export class Hero extends System<"hero"> {
     this.moving = walking || this.gait > 0
     if (was && !this.moving) this.onStop()
 
-    const pace = this.pace
-    if (pace > 0) {
-      distance.value += WALK_SPEED * pace * clock.dt
+    const gaitPace = smoothstep(this.gait)
+    if (gaitPace > 0) {
+      distance.value += WALK_SPEED * gaitPace * clock.dt
       const mark = Math.floor(distance.value / MARK)
       if (mark > this.lastMark) {
         this.lastMark = mark
         evt("hero", `m=${mark * MARK}`)
       }
-      // на ускорении ноги семенят чаще, но не в 60 раз
-      this.phase += dt * 2 * Math.PI * STEP_HZ * Math.min(2, Math.sqrt(speed.value)) * pace
     }
+
+    // 2. привал: остановился → к сиденью → сесть; положили телефон → встать → назад на тропу
+    this.camp(m === "camp", dt)
+
+    // на ускорении ноги семенят чаще, но не в 60 раз; у костра — обычный шаг
+    const pace = this.pace
+    const hurry = gaitPace >= this.stride ? Math.min(2, Math.sqrt(speed.value)) : 1
+    if (pace > 0) this.phase += dt * 2 * Math.PI * STEP_HZ * hurry * pace
     this.place(dt)
   }
+
+  private onMode(to: Mode, from: Mode): void {
+    const fire = this.scene.get(Campfire)
+    if (to === "camp") {
+      if (!this.spot || this.atTrail()) {
+        // костёр — сразу, там, где герой остановится: при линейном спаде gait путь до остановки —
+        // v · × · STOP_TIME · (g³ − g⁴/2) (интеграл smoothstep)
+        const g = this.gait
+        const ahead = WALK_SPEED * speed.value * STOP_TIME * (g * g * g - (g * g * g * g) / 2)
+        this.spot = campSpot(distance.value + ahead)
+      }
+      fire?.ignite(this.spot)
+    } else if (from === "camp") {
+      fire?.douse()
+    }
+    if (to === "start") {
+      // «Закончить»: с тропы — останавливается как обычно (Game дописывает, где встал);
+      // от костра — сразу на тропу (под онбордингом), костра нет
+      this.spot = null
+      this.away = 0
+      this.dir = 0
+      this.stride = 0
+      this.sit = 0
+      this.seated = false
+      fire?.clear()
+    }
+  }
+
+  /** Стоит на тропе (не сошёл к костру и не сидит). */
+  private atTrail(): boolean { return this.away === 0 && this.sit === 0 && this.dir === 0 }
+
+  /** Отрезок тропа ⇄ сиденье и посадка; `distance` здесь не меняется. */
+  private camp(wantCamp: boolean, dt: number): void {
+    if (!this.spot) return
+
+    let dir = 0
+    if (wantCamp && !this.moving) {
+      if (this.atTrail()) {
+        // остановился на тропе — сходит отсюда
+        this.anchor = onGround(this.pos.x, this.pos.z)
+        this.camps++
+        evt("hero", `leave n=${this.camps} d=${distance.value.toFixed(2)}`)
+      }
+      if (this.away < this.legLength()) dir = 1
+      else this.sitDown(dt)
+    } else if (!wantCamp) {
+      if (this.sit > 0) this.standUp(dt)
+      else if (this.away > 0) dir = -1
+    }
+    this.dir = dir
+
+    // шаг: разгон и остановка, у цели — замедление; сначала развернуться (без «лунной походки»)
+    const left = dir > 0 ? this.legLength() - this.away : this.away
+    const want = dir === 0 ? 0 : Math.max(0.3, Math.min(1, left / AWAY_EASE))
+    this.stride = this.stride < want
+      ? Math.min(want, this.stride + dt / STRIDE_TIME)
+      : Math.max(want, this.stride - dt / STRIDE_TIME)
+    if (dir !== 0) {
+      const facing = Math.max(0, Math.cos((this.yawError() * Math.PI) / 180))
+      const l = this.legLength()
+      this.away = Math.min(l, Math.max(0, this.away + dir * AWAY_SPEED * this.stride * facing * dt))
+      if (dir < 0 && this.away === 0) {
+        this.dir = 0
+        this.stride = 0
+        evt("hero", `back n=${this.camps}`)
+      }
+    }
+  }
+
+  private legLength(): number {
+    const s = this.spot
+    return s ? Math.hypot(s.seat.x - this.anchor.x, s.seat.z - this.anchor.z) : 0
+  }
+
+  private sitDown(dt: number): void {
+    if (Math.abs(this.yawError()) > SIT_FACING) return
+    this.sit = Math.min(1, this.sit + dt / SIT_TIME)
+    if (this.sit === 1 && !this.seated) {
+      this.seated = true
+      evt("hero", `sit n=${this.camps}`)
+    }
+  }
+
+  private standUp(dt: number): void {
+    if (this.seated || this.sit === 1) evt("hero", `stand n=${this.camps}`)
+    this.seated = false
+    this.sit = Math.max(0, this.sit - dt / SIT_TIME)
+  }
+
+  /** Куда герою сейчас надо смотреть (°). */
+  private targetYaw(): number {
+    const s = this.spot
+    if (s && this.dir !== 0) {
+      const dx = s.seat.x - this.anchor.x
+      const dz = s.seat.z - this.anchor.z
+      return yawOf(new Vec3(dx * this.dir, 0, dz * this.dir))
+    }
+    if (s && (this.away > 0 || this.sit > 0)) {
+      return yawOf(new Vec3(s.fire.x - s.seat.x, 0, s.fire.z - s.seat.z))
+    }
+    return yawOf(trailDirection(distance.value + LOOK_AHEAD))
+  }
+
+  private yawError(): number { return wrapDeg(this.targetYaw() - this.yaw) }
 
   private onGo(): void {
     const d = distance.value.toFixed(2)
@@ -146,21 +291,35 @@ export class Hero extends System<"hero"> {
   }
 
   private place(dt: number): void {
-    const p = this.position
+    const s = this.spot
+    const len = this.legLength()
+    if (s && this.away > 0 && len > 0) {
+      const k = this.away / len
+      this.pos = onGround(
+        this.anchor.x + (s.seat.x - this.anchor.x) * k,
+        this.anchor.z + (s.seat.z - this.anchor.z) * k,
+      )
+    } else {
+      const p = trailPoint(distance.value)
+      this.pos = onGround(p.x, p.z)
+    }
+    const p = this.pos
     this.root.position = [p.x, p.y, p.z]
 
-    const target = yawOf(trailDirection(distance.value + LOOK_AHEAD))
-    this.yaw = wrapDeg(this.yaw + wrapDeg(target - this.yaw) * (1 - Math.exp(-TURN_RATE * dt)))
+    this.yaw = wrapDeg(this.yaw + this.yawError() * (1 - Math.exp(-TURN_RATE * dt)))
     this.root.quaternion = Quat.fromEuler(0, this.yaw, 0)
 
     const pace = this.pace
+    const sit = smoothstep(this.sit)
     const step = Math.abs(Math.sin(this.phase)) // 0 — опора на две ноги, 1 — середина шага
-    const breath = Math.sin(this.time * 1.7) * BREATH * (1 - pace)
-    const s = 1 + (step - 0.5) * 2 * SQUASH * pace + breath
-    const side = 1 / Math.sqrt(s) // объём сохраняется
+    // сидя дышит глубже и медленнее
+    const breath = Math.sin(this.time * (1.7 - 0.5 * sit)) * BREATH * (1 - pace) * (1 + sit)
+    // сидя: ниже и шире (заглушка позы «по-турецки»), чуть тянется к огню
+    const sy = (1 - SIT_DROP * sit) * (1 + (step - 0.5) * 2 * SQUASH * pace + breath)
+    const side = 1 / Math.sqrt(sy) // объём сохраняется
     this.rig.position = [0, BOB * step * pace, 0]
-    this.rig.quaternion = Quat.fromEuler(-LEAN * pace, 0, ROLL * Math.sin(this.phase) * pace)
-    this.rig.scale = [side, s, side]
+    this.rig.quaternion = Quat.fromEuler(-LEAN * pace - SIT_LEAN * sit, 0, ROLL * Math.sin(this.phase) * pace)
+    this.rig.scale = [side, sy, side]
     // рюкзак чуть запаздывает за телом
     this.pack.position = [0, 0.82 + 0.025 * Math.sin(2 * this.phase - 0.9) * pace, 0.33]
   }

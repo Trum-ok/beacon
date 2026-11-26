@@ -4,7 +4,9 @@ import { wireAi } from "./ai/thought"
 import { wireAudio } from "./audio/director"
 import { evt } from "./core/events"
 import { Game } from "./core/game"
+import { wireHaptics } from "./device/haptics"
 import { installHoldingSource } from "./device/holding"
+import { Campfire } from "./scene/camp"
 import { CameraRig } from "./scene/camera"
 import { Hero } from "./scene/hero"
 import { Trail } from "./scene/trail"
@@ -18,11 +20,13 @@ export const boot = (): void => {
     .system(Game) // правила и часы — первыми в кадре
     .system(Trail)
     .system(Hero) // after Game
+    .system(Campfire) // зажигает и гасит Hero
     .system(CameraRig) // after Hero
 
   // слушатели — после того, как есть то, что они слушают
   wireAudio(scene)
   wireAi()
+  wireHaptics()
 
   const start = (taskText: string): void => scene.game.begin(taskText)
   // «Закончить»: сброс сессии и снова онбординг (лагерь и журнал — позже)
