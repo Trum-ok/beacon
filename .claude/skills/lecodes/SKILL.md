@@ -34,7 +34,7 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 ```bash
 bash .claude/skills/lecodes/scripts/verify.sh                   # tsc + lecodes test + tests/.shots/verify.png
 bash .claude/skills/lecodes/scripts/verify.sh --3d              # то же, но кадр через render --desktop (3D)
-bash .claude/skills/lecodes/scripts/verify.sh --no-png counter  # только часть flow, без PNG
+bash .claude/skills/lecodes/scripts/verify.sh --no-png holding  # только часть flow, без PNG
 ```
 
 Потом открыть `tests/.shots/verify.png`. `lecodes test` не проверяет типы, а `tsc` не ловит
@@ -79,3 +79,6 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png counter  # только �
   canvas → `npm install --prefix ~/.lecodes/peers "@napi-rs/canvas@^1.2.0" <url headless из ошибки>`,
   потом `lecodes update` ещё раз.
 - Первый `render` после свежей установки может упасть по таймауту 15 с — запустить ещё раз.
+- В ворктри `lecodes test` / `render` гоняют main.ts и tests/ ОСНОВНОГО checkout («No such test …
+  looked in /…/larp/tests» или чужой экран): CLI ищет корень вверх по `.lecodes/manifest.json` →
+  в ворктри нужна локальная заглушка манифеста без uuid (verify.sh кладёт сам).

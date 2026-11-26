@@ -20,6 +20,13 @@ if [ ! -d .lecodes/types ]; then
   out=$(lecodes update 2>&1)
   [ -d .lecodes/types ] || { echo "$out" | tail -20; echo "✗ lecodes update не создал .lecodes/types"; exit 2; }
 fi
+# CLI ищет корень вверх по .lecodes/manifest.json. Ворктри лежат внутри основного checkout
+# (.claude/worktrees/…), и без своего манифеста test/render молча берут main.ts и tests/ ОСНОВНОГО
+# checkout. Локальная заглушка без uuid (не привязка к le.codes; .lecodes/ в .gitignore).
+if [ ! -f .lecodes/manifest.json ]; then
+  printf '{\n  "name": "local worktree (not linked)",\n  "files": {}\n}\n' > .lecodes/manifest.json
+  echo "… нет .lecodes/manifest.json → локальная заглушка (иначе CLI возьмёт корень выше)"
+fi
 
 fail=0
 ok=()   # пройденные шаги — печатаются одной строкой в конце
