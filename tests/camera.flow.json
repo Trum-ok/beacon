@@ -1,0 +1,15 @@
+{
+  "name": "camera",
+  "steps": [
+    { "expect": { "log": "[evt] shot behind n=0" } },
+    { "tap": "start", "expect": { "log": "[evt] shot behind n=0 hold=37.7s" } },
+    { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
+    { "frames": 2320, "expect": { "log": "[evt] shot side n=1 hold=32.7s" } },
+    { "frames": 2000, "expect": { "log": "[evt] shot behind n=2 hold=53.0s" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
+    { "frames": 2, "expect": { "log": "[evt] shot camp n=3" } },
+    { "frames": 600 },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "frames": 2, "expect": { "log": "[evt] shot behind n=4 hold=" } }
+  ]
+}
