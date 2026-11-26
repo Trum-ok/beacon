@@ -11,7 +11,7 @@
     { "frames": 1, "expect": { "log": "[evt] camp fire x=" }, "timeout": 1 },
     { "frames": 29, "expect": { "log": "[evt] hero stop d=" }, "timeout": 1, "screenshot": "camp-x60-stop.png" },
     { "frames": 60, "expect": { "log": "[evt] hero sit n=1" }, "timeout": 1 },
-    { "frames": 30, "expect": { "log": "[evt] thought wait-sit", "text": "Посидим немного." }, "screenshot": "camp-x60-sit.png" },
+    { "frames": 30, "expect": { "log": "[evt] thought 2", "text": "Посидим немного." }, "screenshot": "camp-x60-sit.png" },
     { "tap": { "x": 440, "y": 120 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 5, "expect": { "log": "[evt] hero stand n=1" } },
     { "frames": 120, "expect": { "log": "[evt] hero back n=1" }, "timeout": 1 },
