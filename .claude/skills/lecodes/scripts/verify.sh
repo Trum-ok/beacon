@@ -15,17 +15,19 @@ elif [ "${1:-}" = "--3d" ]; then host="--desktop"; shift; fi
 if [ ! -f main.ts ] && [ ! -d .lecodes ] && [ ! -f app.json ]; then
   echo "✗ это не корень проекта LeCodes (нет main.ts, .lecodes/ или app.json в $PWD)"; exit 2
 fi
+# CLI ищет корень вверх по .lecodes/manifest.json. Ворктри лежат внутри основного checkout
+# (.claude/worktrees/…), и без своего манифеста update/test/render молча берут main.ts и tests/
+# ОСНОВНОГО checkout. Локальная заглушка без uuid (не привязка к le.codes; .lecodes/ в .gitignore).
+# Ставится ДО update, иначе update тоже уйдёт в основной checkout.
+if [ ! -f .lecodes/manifest.json ]; then
+  mkdir -p .lecodes
+  printf '{\n  "name": "local worktree (not linked)",\n  "files": {}\n}\n' > .lecodes/manifest.json
+  echo "… нет .lecodes/manifest.json → локальная заглушка (иначе CLI возьмёт корень выше)"
+fi
 if [ ! -d .lecodes/types ]; then
   echo "… нет .lecodes/types (свежий ворктри?) → lecodes update"
   out=$(lecodes update 2>&1)
   [ -d .lecodes/types ] || { echo "$out" | tail -20; echo "✗ lecodes update не создал .lecodes/types"; exit 2; }
-fi
-# CLI ищет корень вверх по .lecodes/manifest.json. Ворктри лежат внутри основного checkout
-# (.claude/worktrees/…), и без своего манифеста test/render молча берут main.ts и tests/ ОСНОВНОГО
-# checkout. Локальная заглушка без uuid (не привязка к le.codes; .lecodes/ в .gitignore).
-if [ ! -f .lecodes/manifest.json ]; then
-  printf '{\n  "name": "local worktree (not linked)",\n  "files": {}\n}\n' > .lecodes/manifest.json
-  echo "… нет .lecodes/manifest.json → локальная заглушка (иначе CLI возьмёт корень выше)"
 fi
 
 fail=0
