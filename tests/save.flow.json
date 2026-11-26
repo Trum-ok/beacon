@@ -11,7 +11,7 @@
     { "client": "me", "frames": 180, "expect": { "log": "[evt] hero m=50" } },
     { "client": "me", "tap": "finish", "expect": { "log": "[evt] save d=" } },
     { "client": "me", "frames": 90, "expect": { "log": "[evt] hero stop d=" } },
-    { "client": "me", "frames": 240, "expect": { "log": "[evt] finish card" }, "save": { "total": "finish-total" } },
+    { "client": "me", "frames": 240, "expect": { "log": "[evt] finish card" }, "save": { "total": "finish-km" } },
     { "clients": "*", "close": true },
     { "clock": "+300s" },
     { "restart": "me" },

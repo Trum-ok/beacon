@@ -1,6 +1,6 @@
 // Карточка итога в лагере (финиш): км сессии, биомы, задача, запись журнала (заголовок и текст),
-// общие км «Пройдено вместе» и «Ещё путь». Появляется справа, когда герой сел у костра (`bus` "sit"):
-// приложение горизонтальное, герой у огня — в левой половине кадра (план `CAMP`), карточка — сбоку от
+// общие км «Пройдено вместе» (в первой сессии — «Начало нашей тропы», без дубля км) и «Ещё путь».
+// Появляется справа, когда герой сел у костра (`bus` "sit"): приложение горизонтальное, герой у огня — в левой половине кадра (план `CAMP`), карточка — сбоку от
 // него во всю высоту, по центру (в портрете — снизу). Запись журнала приходит по
 // `bus` "journal" (ИИ или заготовка, `ai/journal.ts`); пока её нет — тихое «пишу…», карточку это
 // не задерживает. Стиль — как у онбординга (`theme.ts`). Лог: `[evt] finish card`.
@@ -83,14 +83,21 @@ export const mountFinish = (scene: Scene, onAgain: () => void): void => {
     .named("journal")
     .style({ gap: 4, pl: 12, borderLeft: `2px solid ${THEME.accent}` })
 
-  // общие км — все сессии на одной тропе: подпись над числом, рядом с кнопкой
+  // общие км — все сессии на одной тропе: подпись над числом, рядом с кнопкой. Пока общий путь в
+  // подписи равен пути сессии (первая сессия), второе такое же число — дубль: вместо него тихое
+  // «начало нашей тропы».
+  const sameAsSession = computed(() => formatDistance(distance.value) === formatDistance(sessionDistance.value))
+  const shared = () => (sameAsSession.value ? "none" : "flex")
   const total = fact(
     assetIcon("lucide:route"),
     UIColumn(
-      UIText("Пройдено вместе").style(text(THEME.font.hint, 700, THEME.textDim)),
+      UIText("Пройдено вместе").style({ ...text(THEME.font.hint, 700, THEME.textDim), display: shared }),
       UIText(() => formatDistance(distance.value))
         .named("finish-total")
-        .style(text(THEME.font.body, 800, THEME.accent)),
+        .style({ ...text(THEME.font.body, 800, THEME.accent), display: shared }),
+      UIText("Начало нашей тропы")
+        .named("finish-first")
+        .style({ ...text(THEME.font.small, 700, THEME.textDim), display: () => (sameAsSession.value ? "flex" : "none") }),
     ),
   )
 

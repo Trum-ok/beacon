@@ -111,7 +111,8 @@ const build = (): Onboarding => {
         color: THEME.textDim,
       }),
       input,
-      UIText("Текст уйдёт в языковую модель — из него герой сложит мысли на привале.").style({
+      // честно: текст уходит в ИИ (DESIGN.md → «Роль ИИ»), но сказано тепло, не оговоркой
+      UIText("Он вспомнит об этом у костра. Текст уйдёт в языковую модель.").style({
         fontFamily: THEME.family.body,
         fontWeight: 600,
         fontSize: THEME.font.hint,

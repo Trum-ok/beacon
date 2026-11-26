@@ -145,10 +145,11 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
 
   dot.class({ camp: () => mode.value === "camp" || mode.value === "finish" })
 
-  // Отклик на смену режима: подпись мягко въезжает заново.
+  // Отклик на смену режима: новая подпись мягко въезжает снизу. Без прозрачности: с opacity 0 подпись
+  // на миг пропадала между «идёт» и «привал» и пилюля мигала пустой.
   bus.on("mode", (to) => {
     if (to === "start") return
-    modeText.animateFrom({ opacity: 0, transform: "translateY(6px)", duration: THEME.ms.enter })
+    modeText.animateFrom({ transform: "translateY(6px)", duration: THEME.ms.enter })
     stats.animateFrom({ transform: "scale(1.06)", duration: THEME.ms.enter })
   })
 
