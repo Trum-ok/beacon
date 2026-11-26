@@ -26,15 +26,15 @@ export const BEACH: Biome = {
   fog: { color: "#8fd0ff", density: 0.014, start: 20, heightFalloff: 0.06 },
   ambient: 28000,
   sun: { color: "#fff0d8", intensity: 110000, direction: [-0.45, -0.75, -0.5] },
-  water: "#22b8cc",
+  water: "#4cbcc6",
   ground: {
     sand: "#f0d095",
     sandLight: "#f5dba8",
     wet: "#d2ae74",
     seabed: "#78c4be",
     trail: "#d8a86a",
-    grass: "#9cc860",
-    grassDry: "#d2cf86",
+    grass: "#86bd52",
+    grassDry: "#bfc27e",
   },
   flora: {
     trunk: "#966640",

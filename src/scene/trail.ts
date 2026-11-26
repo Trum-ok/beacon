@@ -56,11 +56,13 @@ export class Trail extends System<"trail"> {
 
   onAttach(): void {
     const b = biomeAt(0)
-    this.sea = Mesh.from(Geometry.plane(), {
+    this.sea = Mesh.from(Geometry.plane({ normal: [0, 1, 0] }), {
       name: "sea",
       material: Material.lit({ color: b.water, roughness: 0.18 }),
       scale: [900, 1, 900],
-      receiveShadows: true,
+      // тени на воде читаются как грязь, а на огромной плоскости ещё и рябят точками (shadow acne)
+      receiveShadows: false,
+      castShadows: false,
     })
     this.scene.add(this.sea)
     evt("trail", "check", `seed=${CHECK_SEED}`, `1km=${fingerprint(CHECK_SEED, 1000)}`, `300km=${fingerprint(CHECK_SEED, 300000)}`)
