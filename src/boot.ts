@@ -7,11 +7,13 @@ import { evt } from "./core/events"
 import { Game } from "./core/game"
 import { wireHaptics } from "./device/haptics"
 import { installHoldingSource } from "./device/holding"
+import { Look } from "./device/look"
 import { Campfire } from "./scene/camp"
 import { CameraRig } from "./scene/camera"
 import { Hero } from "./scene/hero"
 import { Trail } from "./scene/trail"
 import { createWorld } from "./scene/world"
+import { mountCampActions } from "./ui/camp"
 import { mountFinish } from "./ui/finish"
 import { mountHud } from "./ui/hud"
 import { showOnboarding } from "./ui/onboarding"
@@ -23,6 +25,7 @@ export const boot = (): void => {
     .system(Trail)
     .system(Hero) // after Game
     .system(Campfire) // зажигает и гасит Hero
+    .system(Look) // осмотр на привале: наклон / свайп → `look`
     .system(CameraRig) // after Hero
 
   // слушатели — после того, как есть то, что они слушают
@@ -39,6 +42,7 @@ export const boot = (): void => {
     showOnboarding(scene, start)
   })
   mountThought(scene)
+  mountCampActions(scene) // «Ветку в костёр»
   installHoldingSource(scene)
   scene.open()
   evt("boot")

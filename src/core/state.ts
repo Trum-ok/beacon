@@ -51,3 +51,10 @@ export const sessionBiomes = signal<string[]>([])
 /** Осмотр на привале (#38): смещение взгляда от плана, градусы. Пишет только `device/` (наклон
  *  или свайп), читает камера; вне привала — 0. */
 export const look = signal({ yaw: 0, pitch: 0 })
+
+/** Пределы осмотра, градусы: дальше камера привала не поворачивает (и `device/` не накручивает). */
+export const LOOK_LIMIT = { yaw: 22, pitch: 12 }
+
+/** Попадает ли касание (экранные координаты сцены) в костёр (#38). Ставит `scene/camp.ts`, спрашивает
+ *  `device/touch.ts`: тап по огню — ветка, мимо — «положил». Без горящего костра — false. */
+export const fireHit: { test: (x: number, y: number) => boolean } = { test: () => false }

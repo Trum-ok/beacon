@@ -74,6 +74,10 @@
   - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
     свободной части сцены (кнопки HUD его не получают); `haptics.ts`: `haptic(style, why)` — единственный
     вызов `device.vibrate`, `wireHaptics()` — импульс на привал / с привала (лог `[evt] haptic …`).
+  - Привал (#38): `device/look.ts` — system `Look`, наклон (`attitude`) + свайп → `look` (пределы `LOOK_LIMIT`),
+    камера поворачивает взгляд; `touch.ts` различает свайп (> 14 pt) / тап по огню (`fireHit`, ставит
+    `scene/camp.ts`) → `bus "toss"` / тап мимо → «положил»; кнопка `toss` — `ui/camp.ts`; ветка (физика) →
+    `bus "flare"` → треск `crackle` (`audio/`), `haptic heavy branch`. Тап по огню ловится через 0,9 с после «сел».
   - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop/volume/unlock` (`audio`, где есть, иначе
     `AudioPlayer`; кроссфейд, пауза при сворачивании); `catalog.ts`: id → файл, громкость, группа;
     `director.ts`: `wireAudio(scene)` — кто что играет. Файлы — `assets/audio/`, сборка — `_raw/audio/build-audio.sh`.
@@ -88,7 +92,12 @@
   `save` — пройти, «Закончить», перезапуск — тот же километр; `camp` — костёр, герой отходит/садится/
   встаёт, путь стоит, разворот на полпути (`hero sit n=2`: номер привала — логи копятся за весь кейс);
   `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures);
+<<<<<<< HEAD
   `finish*` — лагерь и итог: герой сел → карточка → «Ещё путь»; ответ ИИ, busy, серверный `call`.
+=======
+  `camp-play` — привал: свайп → `look`, ветка кнопкой и тапом по огню → land/flare/haptic, тап мимо → идёт.
+  «Положил» на привале в тестах — тап `(300, 300)`: `(200, 500)` бывает огнём (там — ветка).
+>>>>>>> worktree-agent-a810537daf4c41491
 
 ### Не делаем
 

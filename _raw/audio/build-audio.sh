@@ -81,4 +81,13 @@ aevalsrc='if(lt(random(0),0.0012),(random(1)-0.5)*1.8,0)':s=22050:d=6,highpass=f
   xfade_loop "$TMP/campfire.wav" "$OUT/campfire.wav" 0 4 1 22050
 fi
 
+# --- Ветка в огне: crackle → assets/audio/crackle.wav (своё, процедурное, #38) ---
+# Разовый звук ~1.6 с: глухое «вух» (бурый шум, быстрая атака, спад) + густой треск щелчками, который
+# редеет. Не цикл и не loudnorm (на коротком звуке он мерит плохо) — пик ограничен лимитером.
+ffmpeg -hide_banner -loglevel error -y -filter_complex "\
+anoisesrc=color=brown:amplitude=0.9:sample_rate=22050:duration=1.6:seed=5,lowpass=f=320,volume='min(1,t*40)*exp(-3.2*t)':eval=frame[whoomp];\
+aevalsrc='if(lt(random(0),0.06*exp(-2.2*t)+0.004),(random(1)-0.5)*2,0)':s=22050:d=1.6,highpass=f=1200,lowpass=f=7500,volume=1.6[crack];\
+[whoomp][crack]amix=inputs=2:normalize=0,alimiter=limit=0.89:level=false,afade=t=out:st=1.3:d=0.3[o]" \
+  -map "[o]" -ac 1 -c:a pcm_s16le "$OUT/crackle.wav"
+
 du -h "$OUT"/*

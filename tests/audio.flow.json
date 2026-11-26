@@ -7,7 +7,7 @@
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
     { "frames": 5, "expect": { "log": "[evt] sound loop campfire", "audio": { "played": "campfire", "playing": 2 } } },
     { "frames": 1, "expect": { "log": "[evt] sound volume ambient-beach 0.45" } },
-    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "tap": { "x": 300, "y": 300 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 1, "expect": { "log": "[evt] sound stop campfire" } },
     { "frames": 1, "expect": { "log": "[evt] sound volume ambient-beach 1" } },
     { "wait": 3000, "expect": { "audio": { "playing": 1 } } }

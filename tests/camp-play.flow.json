@@ -1,0 +1,34 @@
+{
+  "name": "camp-play",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 60, "expect": { "log": "[evt] hero go d=0.00" } },
+    { "frames": 120 },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
+    { "frames": 1, "expect": { "log": "[evt] look source=swipe" } },
+    { "frames": 90, "expect": { "log": "[evt] hero sit n=1" } },
+    { "frames": 60 },
+
+    { "drag": { "x": 120, "y": 380 }, "to": { "x": 300, "y": 420 }, "ms": 400, "expect": { "log": "[evt] look yaw=-" } },
+    { "frames": 1, "expect": { "log": "[evt] look release yaw=-22 pitch=9" } },
+    { "frames": 10, "expect": { "log": "[evt] shot look yaw=-", "text": "привал" } },
+    { "frames": 20, "screenshot": "look.png" },
+    { "frames": 150, "expect": { "log": "[evt] look center", "text": "привал" } },
+
+    { "tap": "toss", "expect": { "log": "[evt] branch toss n=1" } },
+    { "frames": 15, "screenshot": "toss.png" },
+    { "frames": 60, "expect": { "log": "[evt] branch land n=1" } },
+    { "frames": 1, "expect": { "log": "[evt] camp flare" } },
+    { "frames": 1, "expect": { "log": "[evt] haptic heavy branch" } },
+    { "frames": 1, "expect": { "log": "[evt] sound once crackle" } },
+    { "frames": 10, "screenshot": "flare.png" },
+
+    { "tap": { "x": 137, "y": 560 }, "expect": { "log": "[evt] branch toss n=2", "text": "привал" } },
+    { "frames": 60, "expect": { "log": "[evt] branch land n=2" } },
+    { "frames": 240, "expect": { "log": "[evt] branch burnt n=2" } },
+
+    { "tap": { "x": 300, "y": 300 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "frames": 1, "expect": { "log": "[evt] haptic light walk" } },
+    { "frames": 90, "expect": { "log": "[evt] hero back n=1", "text": "идёт" } }
+  ]
+}

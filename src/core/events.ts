@@ -18,10 +18,12 @@ export type GameEvents = {
   toss: () => void
   /** Запись журнала за сессию готова (от ИИ или заготовка). Шлёт `ai/journal.ts`, показывает ui. */
   journal: (entry: { title: string; text: string }) => void
+  /** Ветка упала в огонь — костёр вспыхнул (#38). Шлёт `scene/camp.ts`; звук и вибрация — по нему. */
+  flare: () => void
 }
 
 type Handlers = { [K in keyof GameEvents]: GameEvents[K][] }
-const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [], toss: [], journal: [] }
+const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [], toss: [], journal: [], flare: [] }
 
 export const bus = {
   on<K extends keyof GameEvents>(name: K, fn: GameEvents[K]): () => void {

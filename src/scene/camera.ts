@@ -16,10 +16,15 @@
 // Ось планов на ходу — сглаженное направление тропы, а не взгляд героя: пока он ходит к костру
 // и обратно, план не крутится вместе с ним.
 //
-// Лог для тестов: `[evt] shot <имя> n=<номер смены> [hold=<с до следующей смены>s]` (n=0 — при запуске).
+// Осмотр на привале (#38): `look` (наклон / свайп, пишет `device/look.ts`) поворачивает взгляд из той же
+// точки — поверх плана и его сглаживания, своим мягким сглаживанием, в пределах `LOOK_LIMIT`; вне
+// привала цель — 0, и взгляд плавно возвращается к плану.
+//
+// Лог для тестов: `[evt] shot <имя> n=<номер смены> [hold=<с до следующей смены>s]` (n=0 — при запуске);
+// `[evt] shot look yaw=… pitch=…` — показанный поворот взгляда сдвинулся на ≥ 10°.
 import { speed } from "../core/clock"
 import { evt } from "../core/events"
-import { distance, mode } from "../core/state"
+import { distance, LOOK_LIMIT, look, mode } from "../core/state"
 import { Hero } from "./hero"
 import { BEHIND, CAMP, campFocus, START, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
 import { groundHeight, onOriginShift, SEA_LEVEL, trailPoint } from "./trail"
@@ -39,6 +44,8 @@ const FOLLOW = 3 // 1/с — сглаживание позы относител�
 const AXIS_RATE = 1.5 // 1/с — сглаживание оси кадра (направления тропы)
 const CLEARANCE = 0.5 // м — камера не ниже земли (и воды) + столько
 const MIN_RADIUS = 3.5 // м — по земле от героя: ближе камера не подходит
+const LOOK_RATE = 7 // 1/с — сглаживание осмотра: за пальцем без рывков, наклон без дрожи
+const LOOK_LOG_STEP = 10 // ° — как часто писать `shot look`
 
 const smootherstep = (g: number): number => g * g * g * (g * (g * 6 - 15) + 10)
 const wrapRad = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
@@ -138,6 +145,10 @@ export class CameraRig extends System<"cameraRig"> {
   private eyeOff: Vec3 | null = null
   private targetOff = new Vec3()
   private fov = 0
+  // показанный осмотр, градусы (сглаженный `look`)
+  private lookYaw = 0
+  private lookPitch = 0
+  private lookLogged = { yaw: 0, pitch: 0 }
 
   onAttach(): void {
     // Сглаженная поза хранится относительно героя — перенос центра мира её не касается;
@@ -284,7 +295,38 @@ export class CameraRig extends System<"cameraRig"> {
     eye.y = Math.max(eye.y, Math.max(groundHeight(eye.x, eye.z), SEA_LEVEL) + CLEARANCE)
     const cam = this.scene.camera
     cam.position = [eye.x, eye.y, eye.z]
-    cam.lookAt([shown.target.x, shown.target.y, shown.target.z])
+    const t = this.lookAround(eye, shown.target, dt)
+    cam.lookAt([t.x, t.y, t.z])
     if (Math.abs(cam.fov - this.fov) > 0.05) cam.fov = this.fov
+  }
+
+  /** Цель взгляда с поворотом осмотра: рыскание вокруг вертикали глаза, тангаж — от горизонта. */
+  private lookAround(eye: Vec3, target: Vec3, dt: number): Vec3 {
+    const clamp = (v: number, lim: number) => Math.max(-lim, Math.min(lim, v))
+    const want = mode.value === "camp" ? look.value : { yaw: 0, pitch: 0 }
+    const k = 1 - Math.exp(-LOOK_RATE * dt)
+    this.lookYaw += (clamp(want.yaw, LOOK_LIMIT.yaw) - this.lookYaw) * k
+    this.lookPitch += (clamp(want.pitch, LOOK_LIMIT.pitch) - this.lookPitch) * k
+    if (Math.abs(this.lookYaw) < 0.01 && Math.abs(this.lookPitch) < 0.01) {
+      this.lookYaw = 0
+      this.lookPitch = 0
+    }
+    const l = this.lookLogged
+    if (Math.abs(this.lookYaw - l.yaw) >= LOOK_LOG_STEP || Math.abs(this.lookPitch - l.pitch) >= LOOK_LOG_STEP) {
+      this.lookLogged = { yaw: this.lookYaw, pitch: this.lookPitch }
+      evt("shot", `look yaw=${Math.round(this.lookYaw)} pitch=${Math.round(this.lookPitch)}`)
+    }
+    if (this.lookYaw === 0 && this.lookPitch === 0) return target
+    const dx = target.x - eye.x
+    const dy = target.y - eye.y
+    const dz = target.z - eye.z
+    const flat = Math.hypot(dx, dz)
+    const len = Math.hypot(flat, dy)
+    // yaw > 0 — вправо: поворот вокруг Y на −yaw (положительный поворот ведёт −Z к −X, влево)
+    const a = (-this.lookYaw * Math.PI) / 180
+    const yaw = Math.atan2(dx, dz) + a
+    const elev = Math.atan2(dy, flat) + (this.lookPitch * Math.PI) / 180
+    const h = Math.cos(elev) * len
+    return new Vec3(eye.x + Math.sin(yaw) * h, eye.y + Math.sin(elev) * len, eye.z + Math.cos(yaw) * h)
   }
 }

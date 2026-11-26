@@ -10,7 +10,7 @@
     { "frames": 5, "expect": { "log": "[ai] thought source=fallback reason=unavailable" } },
     { "frames": 5, "expect": { "log": "[evt] thought 2", "text": "У тебя — «дописать главу».\nУ меня — костёр. Честно поделили." } },
     { "frames": 90, "screenshot": "thought-task.png" },
-    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] putdown touch" } },
+    { "tap": { "x": 300, "y": 300 }, "expect": { "log": "[evt] putdown touch" } },
     { "frames": 40, "expect": { "log": "[evt] state camp→walk", "notText": "Честно поделили." } },
     { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
     { "frames": 600, "timeout": 30000, "expect": { "log": "[evt] hero m=1000", "text": " км", "notText": " м" }, "screenshot": "hud-km.png" }
