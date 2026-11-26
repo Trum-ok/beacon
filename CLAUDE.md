@@ -51,8 +51,9 @@
   через ядро — signal'ы `core/state.ts` и шину `bus` (`core/events.ts`).
 - Файлы (`main.ts` → `src/boot.ts`, единственное место, где перечислены системы и слушатели):
   - `core/` — `events.ts`: `bus` (hold / mode / thought), `evt()` для `[evt] …`, тип `Mode`;
-    `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`,
-    `task`, `seed`; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
+    `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`
+    (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `task`, `seed`;
+    `save.ts`: `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
     `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал, `begin(task)`, тикает часы.
   - `scene/` — `world.ts`: `createWorld()` (небо, солнце, земля, палитра); `trail.ts`:
     `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, system `Trail` (визуал); `hero.ts`: system
@@ -71,6 +72,7 @@
     (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ.
 - Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
   `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр;
+  `save` — пройти, «Закончить», перезапуск — тот же километр;
   `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures).
 
 ### Не делаем

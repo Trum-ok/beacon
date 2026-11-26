@@ -4,7 +4,7 @@
 // мысль появляется, когда готова, а опоздавший ответ выбрасывается. Показ — ui по `bus` "thought".
 import { clock } from "../core/clock"
 import { bus, evt } from "../core/events"
-import { distance, mode, task } from "../core/state"
+import { mode, sessionDistance, task } from "../core/state"
 import { fallbackThought, type CampContext, type CampThought } from "./camp"
 import { thinkAtCamp } from "./thought.server"
 
@@ -86,7 +86,7 @@ export const wireAi = (): void => {
     // Короткое касание (глянул и положил) запрос не тратит: спрашиваем, если привал продлился.
     setTimeout(() => {
       if (mine !== camp || mode.value !== "camp") return
-      campThought({ km: distance.value / 1000, task: task.value }).then((t) => {
+      campThought({ km: sessionDistance.value / 1000, task: task.value }).then((t) => {
         if (mine !== camp || mode.value !== "camp") {
           evt("thought", "late")
           return
