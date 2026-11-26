@@ -50,11 +50,13 @@
   обёртка звука и эмбиенты. Области не импортируют друг друга (кроме scene → scene): общаются
   через ядро — signal'ы `core/state.ts` и шину `bus` (`core/events.ts`).
 - Файлы (`main.ts` → `src/boot.ts`, единственное место, где перечислены системы и слушатели):
-  - `core/` — `events.ts`: `bus` (hold / mode / thought), `evt()` для `[evt] …`, тип `Mode`;
+  - `core/` — `events.ts`: `bus` (hold / mode / sit / thought / journal), `evt()` для `[evt] …`, тип `Mode`;
     `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`
-    (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `task`, `seed`;
+    (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `sessionBiomes`, `task`, `seed`;
     `save.ts`: `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
-    `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал, `begin(task)`, тикает часы.
+    `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал → финиш (лагерь), `begin(task)` /
+    `finish()` / `again()`, тикает часы; `journal.ts`: `localStorage` `trail.journal` — список сессий
+    `{date, km, biomes, task, title, text}`; `biomes.ts`: русские названия биомов (чистый, и для сервера).
   - `scene/` — `world.ts`: `createWorld()` (небо, солнце, туман, тонмаппинг); `trail.ts`:
     `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, `trailOffset`, `progressAt`, `onOriginShift`
     (плавающий центр мира, перенос раз в 4 км — кто хранит координаты сцены, подписывается), system
@@ -67,7 +69,8 @@
     привала со стороны дюн, `campfirePosition()` → `campFocus`; `camera.ts`: system `CameraRig` — режиссёр (смена планов, облёт, лог `[evt] shot …`); `shots.ts`: планы `WALK_SHOTS` / `CAMP`, `campFocus.get` — точка фокуса привала.
   - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
     `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
-    `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`.
+    `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`; `finish.ts`:
+    `mountFinish(scene, onAgain)` — карточка итога в лагере (после `bus "sit"`), запись по `bus "journal"`, «Ещё путь».
   - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
     свободной части сцены (кнопки HUD его не получают); `haptics.ts`: `haptic(style, why)` — единственный
     вызов `device.vibrate`, `wireHaptics()` — импульс на привал / с привала (лог `[evt] haptic …`).
@@ -77,12 +80,15 @@
   - `ai/` — `camp.ts`: типы, заготовки `FALLBACK_THOUGHTS`, `cleanThought` (общие для клиента и
     сервера); `thought.server.ts`: `thinkAtCamp` через `ai.send<CampThought>`, на `AiError` — заготовка;
     `thought.ts`: `campThought()` (никогда не бросает: таймаут 2.5 с, не чаще раза в 5 с) и `wireAi()`
-    (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ.
+    (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ;
+    `journal-shared.ts` / `journal.server.ts` (`writeJournal`) / `journal.ts` (`wireJournal()`, таймаут 3 с) —
+    запись журнала в финише так же.
 - Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
-  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр;
+  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить» → «Ещё путь»; `audio` — эмбиент и костёр;
   `save` — пройти, «Закончить», перезапуск — тот же километр; `camp` — костёр, герой отходит/садится/
   встаёт, путь стоит, разворот на полпути (`hero sit n=2`: номер привала — логи копятся за весь кейс);
-  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures).
+  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures);
+  `finish*` — лагерь и итог: герой сел → карточка → «Ещё путь»; ответ ИИ, busy, серверный `call`.
 
 ### Не делаем
 

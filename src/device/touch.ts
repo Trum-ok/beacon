@@ -5,7 +5,7 @@ import { mode, holding, setHolding } from "../core/state"
 
 export const installTouchHolding = (scene: Scene): void => {
   scene.addEventListener("click", () => {
-    if (mode.value === "start") return // онбординг ещё на экране
+    if (mode.value === "start" || mode.value === "finish") return // онбординг или лагерь на экране
     setHolding(!holding.value, "touch")
   })
 }

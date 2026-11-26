@@ -163,7 +163,7 @@ export class Hero extends System<"hero"> {
     const m = mode.value
     if (m !== this.prevMode) this.onMode(m, this.prevMode)
     this.prevMode = m
-    this.wantCamp = m === "camp"
+    this.wantCamp = m === "camp" || m === "finish" // финиш — лагерь: тот же костёр, что на привале
 
     // 1. тропа: идёт, только когда стоит на ней (не сидит и не у костра)
     const walking = m === "walk" && this.away === 0 && this.sit === 0
@@ -188,7 +188,7 @@ export class Hero extends System<"hero"> {
     }
 
     // 2. привал: остановился → к сиденью → сесть; положили телефон → встать → назад на тропу
-    this.camp(m === "camp", dt)
+    this.camp(this.wantCamp, dt)
 
     // на ускорении ноги семенят чаще, но не в 60 раз; остановка и шаг к костру — обычные
     const pace = this.pace
@@ -199,7 +199,7 @@ export class Hero extends System<"hero"> {
 
   private onMode(to: Mode, from: Mode): void {
     const fire = this.scene.get(Campfire)
-    if (to === "camp") {
+    if (to === "camp" || to === "finish") {
       this.campAt = this.time
       if (!this.spot || this.atTrail()) {
         // костёр — сразу, там, где герой остановится: при линейном спаде gait путь до остановки —
@@ -209,11 +209,11 @@ export class Hero extends System<"hero"> {
         this.spot = campSpot(distance.value + ahead)
       }
       fire?.ignite(this.spot)
-    } else if (from === "camp") {
+    } else if (from === "camp" || from === "finish") {
       fire?.douse()
     }
     if (to === "start") {
-      // «Закончить»: с тропы — останавливается как обычно (Game дописывает, где встал);
+      // «Ещё путь» из лагеря (и прежний сброс с тропы): с тропы — останавливается (Game дописывает, где встал);
       // от костра — сразу на тропу (под онбордингом), костра нет
       this.spot = null
       this.away = 0

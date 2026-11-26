@@ -1,10 +1,10 @@
-// Правила путешествия: StateMachine start → идёт ⇄ привал (рекап и финиш — позже).
+// Правила путешествия: StateMachine start → идёт ⇄ привал → финиш (лагерь) → start (рекап — позже).
 // Режим следует за `holding` через guard'ы, поэтому неважно, кто источник (касание или датчики)
 // и держали ли телефон в момент старта. Game тикает часы и раньше всех в кадре.
 import { clock, setSpeed } from "./clock"
 import { bus, evt, type Mode } from "./events"
 import { writeSave } from "./save"
-import { distance, holding, mode, seed, sessionStart, task } from "./state"
+import { biome, distance, holding, mode, seed, sessionBiomes, sessionStart, task } from "./state"
 
 /** Как часто сохранять позицию в пути, реальные секунды. Ещё — при привале, паузе приложения и
  *  «Закончить». Каждый кадр — нельзя: localStorage переписывается целиком. */
@@ -18,10 +18,12 @@ const Flow = defineStates<FlowCtx>({
   initial: "start",
   states: {
     start: { on: { begin: "walk" } },              // онбординг → Game.begin()
-    walk: { to: { camp: () => holding.value } },   // взял телефон
-    camp: { to: { walk: () => !holding.value } },  // положил
+    walk: { on: { finish: "finish" }, to: { camp: () => holding.value } },  // взял телефон
+    camp: { on: { finish: "finish" }, to: { walk: () => !holding.value } }, // положил
+    // «Закончить» → лагерь там, где он оказался, и запись в журнал; «Ещё путь» → онбординг.
+    // Здесь «держит» уже ни на что не влияет.
+    finish: { on: { again: "start" } },
     // recap: { … }  — свернул / экран погас (позже)
-    // finish: { … } — «закончить» → лагерь и журнал (позже)
   },
 })
 
@@ -57,27 +59,41 @@ export class Game extends System<"game"> {
   begin(taskText = ""): void {
     task.value = taskText.trim()
     sessionStart.value = distance.value // сессия продолжается с места прошлого лагеря
+    sessionBiomes.value = [biome.value]
     clock.reset()
     evt("begin", task.value ? "task" : "no-task", `d=${distance.value.toFixed(2)}`)
     this.fsm.send("begin")
   }
 
-  /** «Закончить» → снова онбординг: режим start, ×1. Позиция на тропе остаётся и сохраняется —
-   *  следующая сессия начнётся отсюда. Лагерь и журнал — позже.
-   *  `holding` не трогаем: он зеркалит руки человека, а не сессию. */
-  reset(): void {
+  /** «Закончить» → финиш: герой разбивает лагерь там, где оказался (`scene/hero.ts`), итог и
+   *  журнал — `ui/finish.ts` и `ai/journal.ts`. Позиция сохраняется, ускорение — снова ×1. */
+  finish(): void {
+    if (!this.fsm.send("finish")) return // уже в лагере или ещё на онбординге
+    setSpeed(1)
+    this.save()
+    evt("finish", `d=${distance.value.toFixed(2)}`)
+  }
+
+  /** «Ещё путь» → снова онбординг: режим start, ×1. Позиция на тропе остаётся и сохраняется —
+   *  следующая сессия начнётся от этого лагеря. `holding` не трогаем: он зеркалит руки человека,
+   *  а не сессию. */
+  again(): void {
     if (this.fsm.state !== "start") this.fsm.go("start")
     task.value = ""
     this.save()
     clock.reset()
     setSpeed(1)
-    evt("reset")
+    evt("again")
   }
 
   update(dt: number): void {
     clock.tick(dt)
     this.fsm.step(dt)
     this.sinceSave += dt
-    if (this.sinceSave >= (this.fsm.state === "start" ? SAVE_EVERY_STOPPED : SAVE_EVERY)) this.save()
+    const stopped = this.fsm.state === "start" || this.fsm.state === "finish"
+    if (this.sinceSave >= (stopped ? SAVE_EVERY_STOPPED : SAVE_EVERY)) this.save()
+    if (!sessionBiomes.value.includes(biome.value) && this.fsm.state !== "start") {
+      sessionBiomes.value = [...sessionBiomes.value, biome.value]
+    }
   }
 }

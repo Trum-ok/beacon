@@ -1,0 +1,5 @@
+{
+  "src/ai/journal.server.ts#writeJournal": {
+    "json": { "ok": false, "status": 429, "message": "Too many requests at once", "ai": "busy" }
+  }
+}

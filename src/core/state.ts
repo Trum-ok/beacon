@@ -45,6 +45,9 @@ export const seed = signal(saved.seed)
  *  только сцена (#37); ui и ai читают (итог сессии, журнал). */
 export const biome = signal("beach")
 
+/** Биомы этой сессии по порядку, без повторов (итог и журнал). Пишет только `core/game.ts`. */
+export const sessionBiomes = signal<string[]>([])
+
 /** Осмотр на привале (#38): смещение взгляда от плана, градусы. Пишет только `device/` (наклон
  *  или свайп), читает камера; вне привала — 0. */
 export const look = signal({ yaw: 0, pitch: 0 })

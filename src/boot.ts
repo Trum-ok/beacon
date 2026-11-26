@@ -1,5 +1,6 @@
 // Единственное место, где собирается приложение: сцена, системы, слушатели, источник «держит».
 // Новая система области — одна строка здесь; остальное — в файле области.
+import { wireJournal } from "./ai/journal"
 import { wireAi } from "./ai/thought"
 import { wireAudio } from "./audio/director"
 import { evt } from "./core/events"
@@ -11,6 +12,7 @@ import { CameraRig } from "./scene/camera"
 import { Hero } from "./scene/hero"
 import { Trail } from "./scene/trail"
 import { createWorld } from "./scene/world"
+import { mountFinish } from "./ui/finish"
 import { mountHud } from "./ui/hud"
 import { showOnboarding } from "./ui/onboarding"
 import { mountThought } from "./ui/thought"
@@ -26,12 +28,14 @@ export const boot = (): void => {
   // слушатели — после того, как есть то, что они слушают
   wireAudio(scene)
   wireAi()
+  wireJournal()
   wireHaptics()
 
   const start = (taskText: string): void => scene.game.begin(taskText)
-  // «Закончить»: сброс сессии и снова онбординг (лагерь и журнал — позже)
-  mountHud(scene, () => {
-    scene.game.reset()
+  // «Закончить» → лагерь и итог; «Ещё путь» → снова онбординг
+  mountHud(scene, () => scene.game.finish())
+  mountFinish(scene, () => {
+    scene.game.again()
     showOnboarding(scene, start)
   })
   mountThought(scene)

@@ -1,0 +1,29 @@
+{
+  "name": "finish",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
+    { "frames": 180, "expect": { "log": "[evt] hero m=50" } },
+    { "tap": "finish", "expect": { "log": "[evt] state walk→finish" } },
+    { "frames": 1, "expect": { "log": "[evt] finish d=" } },
+    { "frames": 1, "expect": { "log": "[evt] speed x1", "text": "лагерь", "notNode": "hud-bottom" } },
+    { "frames": 1, "expect": { "log": "[evt] camp fire x=" } },
+    { "frames": 60, "expect": { "log": "[evt] hero stop d=" } },
+    { "frames": 10, "expect": { "log": "[evt] hero leave n=1" } },
+    { "frames": 120, "expect": { "log": "[evt] hero sit n=1" } },
+    { "frames": 10, "expect": { "log": "[evt] journal fallback" } },
+    { "frames": 1, "expect": { "log": "[evt] journal saved n=1" } },
+    { "frames": 60, "expect": { "log": "[evt] finish card", "node": "finish-card", "text": "Лагерь на ночь" } },
+    { "frames": 60, "expect": { "text": "пляж", "node": "finish-km" }, "screenshot": "finish-card.png" },
+    { "frames": 1, "expect": { "text": "по пляжу. Шли без спешки" } },
+    { "frames": 1, "expect": { "text": "Пройдено вместе", "node": "finish-total" } },
+    { "tap": { "x": 200, "y": 300 }, "expect": { "text": "Ещё путь" } },
+    { "frames": 30, "expect": { "text": "лагерь", "node": "again" } },
+    { "tap": "again", "expect": { "log": "[evt] state finish→start" } },
+    { "frames": 1, "expect": { "log": "[evt] again" } },
+    { "frames": 30, "expect": { "node": "onboarding", "text": "Положи телефон — он пойдёт.", "notNode": "finish-card" } },
+    { "frames": 1, "expect": { "log": "[evt] camp gone" } },
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 5, "expect": { "text": "идёт", "node": "hud-bottom" } }
+  ]
+}

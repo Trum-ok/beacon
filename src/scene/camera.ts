@@ -191,7 +191,7 @@ export class CameraRig extends System<"cameraRig"> {
     if (m !== this.lastMode) {
       const from = this.lastMode
       this.lastMode = m
-      if (m === "camp") this.cut(CAMP, BLEND_CAMP, c)
+      if (m === "camp" || m === "finish") this.cut(CAMP, BLEND_CAMP, c) // лагерь — тот же план
       else if (m === "walk") {
         const first = from === "start" || from === ""
         if (first) this.newHold(HOLD_FIRST_MIN, HOLD_FIRST_MAX)

@@ -2,7 +2,8 @@
 //
 // идёт   — эмбиент биома в полную громкость;
 // привал — эмбиент тише, поверх треск костра;
-// с привала дальше — костёр затухает, эмбиент возвращается.
+// с привала дальше — костёр затухает, эмбиент возвращается;
+// лагерь (финиш) — как привал; «Ещё путь» — костёр затихает.
 // Смена биома (когда тропа начнёт слать событие) — `sound.loop("ambient-<биом>", { fade })`:
 // эмбиенты в одной группе, прежний уйдёт кроссфейдом сам.
 import { bus } from "../core/events"
@@ -23,9 +24,11 @@ export const wireAudio = (scene: Scene): void => {
       sound.loop(AMBIENT, { fade: 2.5 })
       sound.volume(AMBIENT, 1, { fade: 2 })
       sound.stop("campfire", { fade: 2.5 })
-    } else if (to === "camp") {
+    } else if (to === "camp" || to === "finish") {
       sound.loop("campfire", { fade: 1.5 })
       sound.volume(AMBIENT, CAMP_AMBIENT_VOLUME, { fade: 1.5 })
+    } else if (to === "start" && from !== "") {
+      sound.stop("campfire", { fade: 1.5 }) // «Ещё путь»: лагерь свёрнут, под онбордингом — эмбиент
     }
   })
 

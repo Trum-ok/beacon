@@ -17,6 +17,6 @@
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 2, "expect": { "log": "[evt] shot behind n=8 hold=" } },
     { "frames": 240 },
-    { "tap": "finish", "expect": { "log": "[evt] shot start n=9" } }
+    { "tap": "finish", "expect": { "log": "[evt] shot camp n=9" } }
   ]
 }

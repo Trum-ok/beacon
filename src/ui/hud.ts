@@ -106,7 +106,7 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
 
   const speeds = UIRow(SPEEDS.map(speedButton))
     .named("hud-speed")
-    .style({ ...pill, px: 2, gap: 0 })
+    .style({ ...pill, px: 2, gap: 0, display: () => (mode.value === "finish" ? "none" : "flex") })
 
   const finish = UIButton(
     UIImage(assetIcon("lucide:tent")).style({ width: 16, height: 16, tintColor: THEME.text }),
@@ -139,10 +139,11 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
 
   const bottom = UIWidget(finish)
     .named("hud-bottom")
-    .style({ bottom: "comfort-bottom", right: THEME.pad, display: visible, $resting: resting })
+    // в лагере снизу — карточка итога (`ui/finish.ts`), «Закончить» уже нажато
+    .style({ bottom: "comfort-bottom", right: THEME.pad, display: () => (mode.value === "walk" || mode.value === "camp" ? "flex" : "none"), $resting: resting })
     .class({ resting: () => mode.value === "walk" })
 
-  dot.class({ camp: () => mode.value === "camp" })
+  dot.class({ camp: () => mode.value === "camp" || mode.value === "finish" })
 
   // Отклик на смену режима: подпись мягко въезжает заново.
   bus.on("mode", (to) => {

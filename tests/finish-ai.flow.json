@@ -1,0 +1,16 @@
+{
+  "name": "finish-ai",
+  "fixtures": "finish-ai.fixtures.json",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 120, "expect": { "log": "[evt] hero go d=0.00" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
+    { "frames": 120, "expect": { "log": "[evt] hero sit n=1" } },
+    { "tap": "finish", "expect": { "log": "[evt] state camp→finish" } },
+    { "frames": 5, "expect": { "log": "[ai] journal source=ai" } },
+    { "frames": 1, "expect": { "log": "[evt] journal ai" } },
+    { "frames": 60, "expect": { "log": "[evt] finish card", "text": "Вечер у самой воды" } },
+    { "frames": 60, "expect": { "text": "Шли вдоль прибоя, считали чаек." }, "screenshot": "finish-ai.png" },
+    { "tap": "again", "expect": { "log": "[evt] again", "node": "onboarding" } }
+  ]
+}

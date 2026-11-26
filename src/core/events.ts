@@ -16,10 +16,12 @@ export type GameEvents = {
   thought: (lines: string[]) => void
   /** Просьба подбросить ветку в костёр (жест на привале, #38). Шлёт ui/device, ловит `scene/camp.ts`. */
   toss: () => void
+  /** Запись журнала за сессию готова (от ИИ или заготовка). Шлёт `ai/journal.ts`, показывает ui. */
+  journal: (entry: { title: string; text: string }) => void
 }
 
 type Handlers = { [K in keyof GameEvents]: GameEvents[K][] }
-const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [], toss: [] }
+const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [], toss: [], journal: [] }
 
 export const bus = {
   on<K extends keyof GameEvents>(name: K, fn: GameEvents[K]): () => void {

@@ -1,0 +1,13 @@
+{
+  "name": "finish-busy",
+  "fixtures": "finish-busy.fixtures.json",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
+    { "frames": 120, "expect": { "log": "[evt] hero m=" } },
+    { "tap": "finish", "expect": { "log": "[evt] state walk→finish" } },
+    { "frames": 5, "expect": { "log": "[ai] journal client-fallback: 429 busy" } },
+    { "frames": 1, "expect": { "log": "[evt] journal fallback" } },
+    { "frames": 240, "expect": { "log": "[evt] finish card", "text": "Лагерь на ночь" } }
+  ]
+}
