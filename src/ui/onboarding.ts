@@ -2,7 +2,17 @@
 // поле «над чем работаю» (с пометкой, что текст уходит в модель) + «В путь». Карточка снизу,
 // сцена видна над ней. Контракт: `onStart(task)` — ровно один раз на показ; «Закончить» в HUD
 // показывает онбординг снова (boot).
+import { distance } from "../core/state"
 import { THEME } from "./theme"
+
+/** С какого пути показывать «Пройдено вместе» (м): при первом запуске строки нет. */
+const TOTAL_FROM = 50
+
+/** Всего пройдено, по-русски: «0,07 км», «3,25 км», «12,4 км». */
+export const formatTotalKm = (meters: number): string => {
+  const km = meters / 1000
+  return km.toFixed(km < 10 ? 2 : 1).replace(".", ",") + " км"
+}
 
 type Onboarding = { widget: UIWidget; input: UIInput; button: UIButton }
 
@@ -66,13 +76,31 @@ const build = (): Onboarding => {
     })
     .onClick(() => start())
 
+  // Общие километры — тихо, под названием: тропа одна на все сессии.
+  const total = UIRow(
+    UIImage(assetIcon("lucide:route")).style({ width: 14, height: 14, tintColor: THEME.textFaint }),
+    UIText(() => "Пройдено вместе: " + formatTotalKm(distance.value))
+      .named("total-km")
+      .style({
+        fontFamily: THEME.family.body,
+        fontWeight: 600,
+        fontSize: THEME.font.small,
+        color: THEME.textDim,
+      }),
+  )
+    .named("total")
+    .style({ gap: 6, alignItems: "center", display: () => (distance.value >= TOTAL_FROM ? "flex" : "none") })
+
   const widget = UIWidget(
-    UIText("Потихоньку").style({
-      fontFamily: THEME.family.display,
-      fontWeight: 700,
-      fontSize: THEME.font.big,
-      color: THEME.accent,
-    }),
+    UIColumn(
+      UIText("Потихоньку").style({
+        fontFamily: THEME.family.display,
+        fontWeight: 700,
+        fontSize: THEME.font.big,
+        color: THEME.accent,
+      }),
+      total,
+    ).style({ gap: 4 }),
     UIColumn(
       hint(assetIcon("lucide:footprints"), "Положи телефон — он пойдёт."),
       hint(assetIcon("lucide:flame"), "Возьми — вы отдохнёте."),
