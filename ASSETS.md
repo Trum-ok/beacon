@@ -47,3 +47,5 @@ Defaultv, CC0 1.0; не цикл → кроссфейд-цикл (вариант
 
 - `assets/audio/crackle.wav` — треск ветки в огне (#38): «вух» бурым шумом + редеющие щелчки, 1.6 с,
   процедурно через ffmpeg в `_raw/audio/build-audio.sh` (своё, без исходников).
+- `assets/video/awake.mp4` — keep-awake: 64×64, тёмная заливка, 10 с при 5 fps, без звука, H.264 baseline
+  (~2 КБ), ffmpeg `color` → `src/device/awake.ts`.

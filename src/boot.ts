@@ -5,6 +5,7 @@ import { wireAi } from "./ai/thought"
 import { wireAudio } from "./audio/director"
 import { evt } from "./core/events"
 import { Game } from "./core/game"
+import { installKeepAwake } from "./device/awake"
 import { wireHaptics } from "./device/haptics"
 import { installHoldingSource } from "./device/holding"
 import { Look } from "./device/look"
@@ -48,6 +49,7 @@ export const boot = (): void => {
   mountThought(scene)
   mountCampHint(scene) // «Коснись огня» — пока не бросил ни одной ветки
   installHoldingSource(scene)
+  installKeepAwake(scene) // беззвучное видео держит экран всю сессию (эксперимент)
   scene.open()
   evt("boot")
 

@@ -9,7 +9,7 @@ main.ts                 *
 src/boot.ts             *
 src/core/*              *
 
-src/device/*            holding camp-play
+src/device/*            holding camp-play awake
 src/ui/camp.ts          camp-play
 
 src/scene/camp.ts       camp camp-x60 camp-play walk camera finish
