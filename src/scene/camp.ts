@@ -12,9 +12,10 @@ import { groundHeight, onOriginShift, trailDirection, trailPoint } from "./trail
 /** Место привала у тропы. `anchor` — точка тропы, `seat` — где сидит герой, `fire` — центр костра. */
 export type CampSpot = { d: number; anchor: Vec3; seat: Vec3; fire: Vec3 }
 
-const SEAT_SIDE = 1.9 // м — сиденье сбоку от оси тропы (за краем утоптанной полосы)
-const SEAT_AHEAD = 0.6 // м — и чуть впереди: герой сходит с тропы по диагонали
-const FIRE_GAP = 1.05 // м — от сиденья до центра костра
+// близко к месту остановки: от «взял» до «сидит у огня» — ~1,3 с (шаг ~0,8 м), костёр сразу в кадре
+const SEAT_SIDE = 0.8 // м — сиденье сбоку от оси тропы (у края утоптанной полосы, TRAIL_WIDTH / 2)
+const SEAT_AHEAD = 0.25 // м — и чуть впереди: герой сходит с тропы по диагонали
+const FIRE_GAP = 1.0 // м — от сиденья до центра костра (за краем тропы)
 
 const GROW_TIME = 0.55 // с — костёр «вырастает» с отскоком
 const DIE_TIME = 3 // с — огонь опадает до углей
