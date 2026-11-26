@@ -3,8 +3,10 @@
 //
 // Сколько держится план на ходу. Мерило — путь: план держится 22–66 м (20–60 с шага на ×1), то есть
 // реальное время делится на ускорение, но не короче 5–8 с — иначе на ×60 кадр мелькал бы раз в
-// полсекунды. Итог: ×1 — 20–60 с, ×2 — 10–30 с, ×10 и ×60 — 5–8 с. Удержание считается долей
-// (`holdLeft` 1 → 0), поэтому смена ускорения посреди плана сразу меняет оставшееся время.
+// полсекунды. Итог: ×1 — 20–60 с, ×2 — 10–30 с, ×10 и ×60 — 5–8 с. Первый план после «В путь» —
+// короче: 8–10 с на ×1 (на показе и записи без ускорения первая смена — в первые секунды).
+// Удержание считается долей (`holdLeft` 1 → 0), поэтому смена ускорения посреди плана сразу меняет
+// оставшееся время.
 // Переход между планами — не короче 2.4 с на ускорении (3 с на ×1).
 //
 // Переход — облёт вокруг героя по дуге (угол, радиус, высота): камера не проходит сквозь него, а он
@@ -24,7 +26,8 @@ import { groundHeight, onOriginShift, SEA_LEVEL, trailPoint } from "./trail"
 
 const HOLD_MIN = 20 // с на ×1 — сколько держится план на ходу (≈ 22–66 м пути)
 const HOLD_MAX = 60
-const HOLD_FIRST = 30 // первая смена в сессии — не позже: на показе всё случается в первую минуту
+const HOLD_FIRST_MIN = 8 // с на ×1 — первый план после «В путь»: на показе всё случается сразу
+const HOLD_FIRST_MAX = 10
 const HOLD_FAST_MIN = 5 // с — нижний предел удержания на ускорении
 const HOLD_FAST_MAX = 8
 const BLEND = 3 // с — переход между планами на ходу (×1)
@@ -49,9 +52,10 @@ const rand = (n: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-/** Реальные секунды удержания плана для доли `r` (0..1) при текущем ускорении (правило — в шапке). */
-const holdSeconds = (r: number, max: number): number =>
-  Math.max(mix(HOLD_FAST_MIN, HOLD_FAST_MAX, r), mix(HOLD_MIN, max, r) / Math.max(1, speed.value))
+/** Реальные секунды удержания плана для доли `r` (0..1) при текущем ускорении (правило — в шапке);
+ *  `min`–`max` — диапазон на ×1. */
+const holdSeconds = (r: number, min: number, max: number): number =>
+  Math.max(mix(HOLD_FAST_MIN, HOLD_FAST_MAX, r), mix(min, max, r) / Math.max(1, speed.value))
 
 /** Смесь двух поз — облёт вокруг героя `pivot`: камера идёт по дуге (угол, радиус, высота),
  *  а цель раскладывается в осях «от камеры к герою» (вдоль, вбок, вверх) и смешивается в них.
@@ -123,6 +127,7 @@ export class CameraRig extends System<"cameraRig"> {
   private blendTime = BLEND
   private holdLeft = 1 // доля удержания плана на ходу, 1 → 0
   private holdR = 0 // 0..1 — длительность этого удержания (см. `holdSeconds`)
+  private holdMin = HOLD_MIN // с на ×1 — диапазон этого удержания
   private holdMax = HOLD_MAX
   private changes = 0
   private holds = 0 // сколько раз выбирали длительность — номер для `rand`
@@ -189,16 +194,17 @@ export class CameraRig extends System<"cameraRig"> {
       if (m === "camp") this.cut(CAMP, BLEND_CAMP, c)
       else if (m === "walk") {
         const first = from === "start" || from === ""
-        this.newHold(first ? HOLD_FIRST : HOLD_MAX)
+        if (first) this.newHold(HOLD_FIRST_MIN, HOLD_FIRST_MAX)
+        else this.newHold()
         // с онбординга и с привала — всегда средний план сзади: герой трогается / идёт к тропе
         this.cut(BEHIND, first ? BLEND_GO : BLEND_BACK, c)
       } else if (from !== "") this.cut(START, BLEND_BACK, c) // онбординг после «Закончить»
       return
     }
     if (m !== "walk") return
-    this.holdLeft -= dt / holdSeconds(this.holdR, this.holdMax)
+    this.holdLeft -= dt / holdSeconds(this.holdR, this.holdMin, this.holdMax)
     if (this.holdLeft > 0) return
-    this.newHold(HOLD_MAX)
+    this.newHold()
     this.cut(this.nextWalk(), speed.value > 1 ? BLEND_FAST : BLEND, c)
   }
 
@@ -223,7 +229,7 @@ export class CameraRig extends System<"cameraRig"> {
   }
 
   private log(): void {
-    const hold = mode.value === "walk" ? ` hold=${holdSeconds(this.holdR, this.holdMax).toFixed(1)}s` : ""
+    const hold = mode.value === "walk" ? ` hold=${holdSeconds(this.holdR, this.holdMin, this.holdMax).toFixed(1)}s` : ""
     evt("shot", `${this.shot.name} n=${this.changes}${hold}`)
   }
 
@@ -233,9 +239,10 @@ export class CameraRig extends System<"cameraRig"> {
     return WALK_SHOTS[(i + 1) % WALK_SHOTS.length]
   }
 
-  private newHold(max: number): void {
+  private newHold(min = HOLD_MIN, max = HOLD_MAX): void {
     this.holds += 1
     this.holdR = rand(this.holds)
+    this.holdMin = min
     this.holdMax = max
     this.holdLeft = 1
   }
