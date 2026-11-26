@@ -14,6 +14,7 @@
 import { bus, evt } from "../core/events"
 import { distance, fireHit, mode } from "../core/state"
 import { campFocus } from "./shots"
+import { dusk } from "./world"
 import { groundHeight, onOriginShift, trailDirection, trailPoint } from "./trail"
 
 /** Место привала у тропы. `anchor` — точка тропы, `seat` — где сидит герой, `fire` — центр костра. */
@@ -30,7 +31,9 @@ const EMBERS_TIME = 40 // с — угли тлеют, потом костёр в
 const UNLOAD_BEHIND = 60 // м — или раньше, если герой ушёл так далеко
 
 const LIGHT = 220000 // лм — под дневным солнцем (100 клк) огонь иначе не греет цветом
-const LIGHT_RANGE = 6 // м
+const LIGHT_RANGE = 8 // м — вечером (`dusk`) свет костра должен доставать до героя и земли вокруг
+/** Вечером в лагере огонь ярче во столько раз (поверх мерцания): главный свет кадра. */
+const DUSK_BOOST = 2.4
 const FIRE_COLOR = "#ff9440"
 
 const COLORS = {
@@ -111,6 +114,7 @@ export class Campfire extends System<"campfire"> {
   private core!: Particles
   private sparks!: Particles
   private smoke!: Particles
+  private smokeEve = false
   private glow!: Light
   private ember!: Mesh
 
@@ -414,13 +418,20 @@ export class Campfire extends System<"campfire"> {
     // ветка: огонь поднимается и плавно опадает (квадрат — быстрый пик, долгий хвост)
     this.boost = Math.max(0, this.boost - dt / FLARE_TIME)
     const b = this.boost * this.boost
-    this.glow.intensity = LIGHT * (h * flicker * flare * (1 + 2 * b) + smolder * 0.3)
+    this.glow.intensity = LIGHT * (1 + DUSK_BOOST * dusk.w) * (h * flicker * flare * (1 + 2 * b) + smolder * 0.3)
     const c = this.center
     this.glow.position = [c.x + 0.04 * Math.sin(tt * 5.1), c.y + 0.55 + 0.05 * Math.sin(tt * 7.9), c.z + 0.04 * Math.cos(tt * 4.3)]
     this.flames.rate = 75 * h * (1 + 2.2 * b)
     this.core.rate = 40 * h * (1 + 2 * b)
     this.sparks.rate = 7 * h * flicker * (1 + 6 * b)
     this.smoke.rate = 1.5 + 2.5 * h + 5 * b
+    // вечером светлый дым светится в сумерках — темнее и прозрачнее (меняется только на пороге)
+    const eve = dusk.w > 0.5
+    if (eve !== this.smokeEve) {
+      this.smokeEve = eve
+      this.smoke.color = eve ? "#6e625c" : "#d9d4cc"
+      this.smoke.opacity = curve(eve ? 0.09 : 0.22).fade(0.15, 0.6)
+    }
     this.roar(this.boost > 0.35)
     this.updateBranches(dt)
   }
