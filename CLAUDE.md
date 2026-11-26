@@ -4,7 +4,8 @@
 документация — в skill `lecodes` (`.claude/skills/lecodes/`): загрузить его перед любой работой с
 кодом. Задачи, доска, вливание в master и публикация — skill `gh-dojo`.
 
-Перед «готово»: `bash .claude/skills/lecodes/scripts/verify.sh` зелёный + скриншот просмотрен.
+Перед «готово»: `bash .claude/skills/lecodes/scripts/verify.sh` зелёный + скриншот просмотрен. В ветке —
+`verify.sh --changed` (только затронутые flow), полный — перед вливанием.
 
 ## О проекте
 
@@ -43,64 +44,17 @@
 
 - Приложение горизонтальное (`app.setOrientation("landscape")`, телефон лежит боком): UI и планы камеры —
   под широкий кадр (текст справа, мир слева), тесты (`"width": 844, "height": 390` в flow) и кадры — 844×390.
-- Состояния (`StateMachine`): идёт / привал / рекап / финиш.
-- «Взял / положил» — `device.motion` с задержкой и гистерезисом. Где датчиков нет (симулятор, веб,
-  headless) — касание экрана; переходы пишутся в лог `[evt] …` для тестов.
+- Состояния (`StateMachine`): идёт / привал / рекап / финиш. «Взял / положил» — `device.motion` с задержкой и
+  гистерезисом. Где датчиков нет (симулятор, веб, headless) — касание экрана; переходы пишутся в лог `[evt] …`.
 - ИИ — только в `*.server.ts` через `ai.send<T>` (типы и каталоги — `DESIGN.md` → «Роль ИИ»).
-- Области: `scene` — тропа, биомы, свет, герой, камера, частицы; `ui` — онбординг, HUD, журнал;
-  `device` — детектор, вибрация, жизненный цикл; `ai` — серверные функции и фоллбэки; `audio` —
-  обёртка звука и эмбиенты. Области не импортируют друг друга (кроме scene → scene): общаются
-  через ядро — signal'ы `core/state.ts` и шину `bus` (`core/events.ts`).
-- Файлы (`main.ts` → `src/boot.ts`, единственное место, где перечислены системы и слушатели):
-  - `core/` — `events.ts`: `bus` (hold / mode / sit / thought / journal), `evt()` для `[evt] …`, тип `Mode`;
-    `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`
-    (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `sessionBiomes`, `task`, `seed`;
-    `save.ts`: `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
-    `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал → финиш (лагерь), `begin(task)` /
-    `finish()` / `again()`, тикает часы; `journal.ts`: `localStorage` `trail.journal` — список сессий
-    `{date, km, biomes, task, title, text}`; `biomes.ts`: русские названия биомов (чистый, и для сервера).
-  - `scene/` — `world.ts`: `createWorld()` (небо, солнце, туман, тонмаппинг), system `Sky` — атмосфера
-    биома за героем, пишет signal `biome` (`[evt] biome <id> d=<км>`); `trail.ts`:
-    `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, `trailOffset`, `progressAt`, `onOriginShift`
-    (плавающий центр мира, перенос раз в 4 км — кто хранит координаты сцены, подписывается), system
-    `Trail` (куски впереди/сзади); `path.ts`: математика тропы и рельефа от сида; `chunk.ts`: один кусок;
-    `flora.ts`: растительность по биомам (`FLORA`); `biome.ts`: профили пляж → джунгли → луга, участки
-    2–6 км от сида по продвижению s, `blendAt(seed, s)` — пара + вес на стыке 500 м (рельеф, земля, флора,
-    небо смешиваются по нему; море — только у пляжа); отладка: F7 — к следующему стыку; `geo.ts`/`materials.ts`/`noise.ts`: low-poly меши,
-    материалы по цвету, шум с сидом; `hero.ts`: system
-    `Hero` (пишет `distance` только на тропе, `position`/`heading`/`pace`/`sitting`; на привале отходит к
-    костру и садится, зажигает и гасит его); `camp.ts`: system `Campfire` (костёр из примитивов, огонь и
-    искры частицами — прямо в сцене, не детьми узла: так не рисуются; свет), `campSpot(d)` — место
-    привала со стороны дюн, `campfirePosition()` → `campFocus`; `camera.ts`: system `CameraRig` — режиссёр (смена планов, облёт, лог `[evt] shot …`); `shots.ts`: планы `WALK_SHOTS` / `CAMP`, `campFocus.get` — точка фокуса привала.
-  - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
-    `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
-    `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`; `finish.ts`:
-    `mountFinish(scene, onAgain)` — карточка итога в лагере (после `bus "sit"`), запись по `bus "journal"`, «Ещё путь».
-  - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
-    свободной части сцены (кнопки HUD его не получают); `haptics.ts`: `haptic(style, why)` — единственный
-    вызов `device.vibrate`, `wireHaptics()` — импульс на привал / с привала (лог `[evt] haptic …`).
-  - Привал (#38): `device/look.ts` — system `Look`, наклон (`attitude`) + свайп → `look` (пределы `LOOK_LIMIT`),
-    камера поворачивает взгляд; `touch.ts` различает свайп (> 14 pt) / тап по огню (`fireHit`, ставит
-    `scene/camp.ts`) → `bus "toss"` / тап мимо → «положил»; кнопка `toss` — `ui/camp.ts`; ветка (физика) →
-    `bus "flare"` → треск `crackle` (`audio/`), `haptic heavy branch`. Тап по огню ловится через 0,9 с после «сел».
-  - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop/volume/unlock` (`audio`, где есть, иначе
-    `AudioPlayer`; кроссфейд, пауза при сворачивании); `catalog.ts`: id → файл, громкость, группа;
-    `director.ts`: `wireAudio(scene)` — кто что играет. Файлы — `assets/audio/`, сборка — `_raw/audio/build-audio.sh`.
-  - `ai/` — `camp.ts`: типы, заготовки `FALLBACK_THOUGHTS`, `cleanThought` (общие для клиента и
-    сервера); `thought.server.ts`: `thinkAtCamp` через `ai.send<CampThought>`, на `AiError` — заготовка;
-    `thought.ts`: `campThought()` (никогда не бросает: таймаут 2.5 с, не чаще раза в 5 с) и `wireAi()`
-    (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ;
-    `journal-shared.ts` / `journal.server.ts` (`writeJournal`) / `journal.ts` (`wireJournal()`, таймаут 3 с) —
-    запись журнала в финише так же.
-- Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
-  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить» → «Ещё путь»; `audio` — эмбиент и костёр;
-  `save` — пройти, «Закончить», перезапуск — тот же километр; `camp` — костёр, герой отходит/садится/
-  встаёт, путь стоит, разворот на полпути (`hero sit n=2`: номер привала — логи копятся за весь кейс);
-  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures);
-  `finish*` — лагерь и итог: герой сел → карточка → «Ещё путь»; ответ ИИ, busy, серверный `call`;
-  `camp-play` — привал: свайп → `look`, ветка кнопкой и тапом по огню → land/flare/haptic, тап мимо → идёт.
-  «Положил» на привале в тестах — тап `(300, 300)`: `(200, 500)` бывает огнём (там — ветка).
-  `biomes` — F7 к стыку, ×60 → `[evt] biome jungle`, привал, ещё стык → `meadow`.
+- `main.ts` → `src/boot.ts` — единственное место, где перечислены системы и слушатели. Области не импортируют
+  друг друга (кроме scene → scene): общаются через ядро — signal'ы `core/state.ts` и шину `bus` (`core/events.ts`).
+  Файлы, экспорты, подписки и тесты области — `src/<область>/README.md`. `core` — signal'ы, `bus`/`evt()`, `Game`,
+  часы, сохранение, журнал; `scene` — тропа, биомы, свет, герой, костёр, камера, частицы; `ui` — онбординг, HUD,
+  мысль, кнопка привала, итог; `device` — «взял / положил», жесты привала, вибрация, жизненный цикл; `ai` —
+  серверные функции и фоллбэки; `audio` — обёртка звука, каталог, эмбиенты.
+- Тесты — `tests/*.flow.json` (почти все начинаются с тапа `start`; что проверяет каждый — README области). «Положил»
+  на привале — тап `(300, 300)`: `(200, 500)` бывает огнём (там — ветка); второй привал — `hero sit n=2` (логи копятся).
 
 ### Не делаем
 
@@ -144,6 +98,7 @@
   `lecodes publish`. **В основной checkout manifest не класть и `lecodes link` там не делать**: CLI ищет
   корень вверх по `.lecodes/manifest.json`, и все ворктри в `.claude/worktrees/` начнут собирать и
   тестировать код основного checkout.
+- Аудит и уборка ворктри — `bash .claude/skills/orchestrator/scripts/wt-status.sh` (`--clean`), вливание — `land.sh`.
 - `lecodes dev` — одновременно только один. Пока он работает, `render` и `call` всех сессий ходят в
   его бэкенд и его данные; `lecodes test` — нет, у него всегда своя база.
 
