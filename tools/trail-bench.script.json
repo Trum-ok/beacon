@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "frames": 10, "screenshot": "d0.png" },
+    { "key": "KeyO", "ms": 16, "expect": { "log": "[evt] bench overview" } },
+    { "frames": 2, "screenshot": "d0-top.png" },
+    { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] bench d=500" } },
+    { "frames": 40, "screenshot": "d500-top.png" },
+    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] bench d=5000" } },
+    { "frames": 40, "screenshot": "d5000-top.png" },
+    { "key": "KeyP", "ms": 16, "expect": { "log": "[evt] bench follow" } },
+    { "frames": 2, "screenshot": "d5000.png" },
+    { "key": "Digit4", "ms": 16, "expect": { "log": "[evt] bench d=50000" } },
+    { "frames": 40, "screenshot": "d50000.png" }
+  ]
+}

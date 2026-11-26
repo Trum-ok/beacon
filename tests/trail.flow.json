@@ -1,0 +1,7 @@
+{
+  "name": "trail",
+  "steps": [
+    { "frames": 3, "expect": { "log": "[evt] trail seed=1 @1km=16.07,0.89,-948.82" } },
+    { "frames": 3, "expect": { "log": "[evt] trail ready d=0 chunks=9" } }
+  ]
+}
