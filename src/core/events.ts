@@ -1,0 +1,35 @@
+// Общая шина событий: области не знают друг о друге, только об этих событиях.
+// SDK не даёт общего Emitter (только у scene/node/aspect свои), поэтому — свой маленький.
+
+/** Режим путешествия = состояние StateMachine (`core/game.ts`). recap / finish — позже. */
+export type Mode = "start" | "walk" | "camp"
+
+export type GameEvents = {
+  /** Единое событие «взял / положил»: true — взял (привал), false — положил (идёт). */
+  hold: (held: boolean) => void
+  /** Переход StateMachine; `from` = "" при первом входе. */
+  mode: (to: Mode, from: Mode | "") => void
+  /** Мысль героя готова (от ИИ или фоллбэк) — показывает ui. */
+  thought: (lines: string[]) => void
+}
+
+type Handlers = { [K in keyof GameEvents]: GameEvents[K][] }
+const handlers: Handlers = { hold: [], mode: [], thought: [] }
+
+export const bus = {
+  on<K extends keyof GameEvents>(name: K, fn: GameEvents[K]): () => void {
+    handlers[name].push(fn)
+    return () => bus.off(name, fn)
+  },
+  off<K extends keyof GameEvents>(name: K, fn: GameEvents[K]): void {
+    const list = handlers[name] as GameEvents[K][]
+    const i = list.indexOf(fn)
+    if (i >= 0) list.splice(i, 1)
+  },
+  emit<K extends keyof GameEvents>(name: K, ...args: Parameters<GameEvents[K]>): void {
+    for (const fn of [...handlers[name]]) (fn as (...a: Parameters<GameEvents[K]>) => void)(...args)
+  },
+}
+
+/** Строка для flow-тестов: `[evt] pickup touch`, `[evt] state walk→camp`. */
+export const evt = (...parts: Array<string | number>): void => console.log("[evt] " + parts.join(" "))

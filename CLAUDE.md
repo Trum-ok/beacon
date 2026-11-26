@@ -47,7 +47,23 @@
 - ИИ — только в `*.server.ts` через `ai.send<T>` (типы и каталоги — `DESIGN.md` → «Роль ИИ»).
 - Области: `scene` — тропа, биомы, свет, герой, камера, частицы; `ui` — онбординг, HUD, журнал;
   `device` — детектор, вибрация, жизненный цикл; `ai` — серверные функции и фоллбэки; `audio` —
-  обёртка звука и эмбиенты. Файлы каждой области — вписать сюда при первой разбивке.
+  обёртка звука и эмбиенты. Области не импортируют друг друга (кроме scene → scene): общаются
+  через ядро — signal'ы `core/state.ts` и шину `bus` (`core/events.ts`).
+- Файлы (`main.ts` → `src/boot.ts`, единственное место, где перечислены системы и слушатели):
+  - `core/` — `events.ts`: `bus` (hold / mode / thought), `evt()` для `[evt] …`, тип `Mode`;
+    `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`,
+    `task`, `seed`; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
+    `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал, `begin(task)`, тикает часы.
+  - `scene/` — `world.ts`: `createWorld()` (небо, солнце, земля, палитра); `trail.ts`:
+    `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, system `Trail` (визуал); `hero.ts`: system
+    `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig`.
+  - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene)`; `onboarding.ts`: `showOnboarding(scene, onStart)`.
+  - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
+    свободной части сцены (кнопки HUD его не получают).
+  - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop`; `director.ts`: `wireAudio()` — кто что играет.
+  - `ai/` — `thought.ts`: `campThought()` (никогда не бросает, фоллбэки) и `wireAi()`; серверная
+    часть — рядом, `ai/*.server.ts`.
+- Тесты: `tests/holding.flow.json` — старт → идёт → тап → привал → тап → идёт (`[evt] state a→b`).
 
 ### Не делаем
 
