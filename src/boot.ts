@@ -20,7 +20,7 @@ export const boot = (): void => {
     .system(CameraRig) // after Hero
 
   // слушатели — после того, как есть то, что они слушают
-  wireAudio()
+  wireAudio(scene)
   wireAi()
 
   const start = (taskText: string): void => scene.game.begin(taskText)
