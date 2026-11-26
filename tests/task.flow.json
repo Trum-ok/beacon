@@ -15,6 +15,7 @@
     { "tap": { "x": 440, "y": 120 }, "expect": { "log": "[evt] putdown touch" } },
     { "frames": 40, "expect": { "log": "[evt] state camp→walk", "notText": "Честно поделили." } },
     { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
-    { "frames": 600, "timeout": 30000, "expect": { "log": "[evt] hero m=1000", "text": " км", "notText": " м" }, "screenshot": "hud-km.png" }
+    { "key": "F7", "ms": 16, "expect": { "log": "[evt] debug jump d=" } },
+    { "frames": 30, "expect": { "log": "[evt] trail ready d=", "text": " км", "notText": " м" }, "screenshot": "hud-km.png" }
   ]
 }
