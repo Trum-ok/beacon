@@ -95,9 +95,27 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
   `platform = web`, датчиков нет.
 - Симулятор не держать запущенным надолго (`--time N --png` — разовый прогон). LeCodes app в
   симулятор здесь не ставился — `dev --ios` не проверен. adb на этом Маке нет → Android только по QR.
-- Публикация требует логина (`lecodes login` делает пользователь): `lecodes link --push --publish` или
-  `lecodes publish` → `https://<handle>.le.codes` + постоянная `le.codes/qr/<код>` (каждый publish
-  обновляет у всех). Телефон с приложением — нативно; без — страница установки (или браузер, если
-  включено в настройках публикации); компьютер — QR и телефон в рамке. Галерея le.store —
-  `store.le.codes/publish` (веб, нужен username). Релизы/откат, первый publish — skill `lecodes-ai`,
-  `reference/deploy.md`.
+- Публикация (проверено 2026-11-26, #10): `lecodes link --name "…"` (создаёт проект, файлы репо не
+  трогает) → `lecodes push --publish -m "…"` — ~4 с, `✓ Published 1.0.0 · https://<handle>.le.codes`
+  + `QR https://le.codes/qr/<handle>`; каждый publish обновляет ту же ссылку у всех.
+  - Компьютер: страница с QR, кнопками сторов и телефоном в рамке (iframe
+    `https://<handle>.le.codes/player/?src=/app.js`). Рамка видна при ширине окна ~800 px, на 1000 px не появилась.
+  - **Телефон без приложения** (Android UA, эмуляция): и `le.codes/qr/…`, и `https://<handle>.le.codes` →
+    «You need the le.codes app» + кнопка `intent://…package=com.letary.lecodes` + только App Store (Google Play
+    на этой странице нет). По умолчанию приложение в браузере **не запускается**.
+  - **Web version** — редактор le.codes → проект → Publishing → переключатель «Web version» (в CLI флага нет;
+    у «Little by Little» включён 2026-11-26). С ним на странице появляется «Open in browser» →
+    `https://<handle>.le.codes/` запускает **Web Lite** (`/lite/2/lite.js`), а не wasm-плеер. Загрузка шаблона
+    ~3,5 с: lite.js 127 КБ + app.js 17 КБ + шрифт 37 КБ.
+  - Web Lite **рисует 3D** (проверено локально `lecodes web build` + `web preview`: Scene, Mesh, Light,
+    `scene.widgets` — canvas), хотя `lecodes web --help` пишет «3D and 2D scenes are not shown yet» —
+    устарело. Сцена догружает `scene3d` ~300 КБ + IBL ~520 КБ. В Web Lite нет тумана, renderScale,
+    setDepthEffects, LOD, небо — плоский цвет (`docs/api/3d/scene.md`). `device.motion.available=false` —
+    «взял/положил» в браузере только касанием.
+  - Живой Android (2026-11-26): QR камерой с приложением LeCodes — проект открылся сразу; без приложения —
+    страница с предложением установить. iPhone не проверен.
+  - Обход без Web version: `https://<handle>.le.codes/player/?src=/app.js` — полный wasm-плеер прямо в мобильном
+    браузере (шаблонный UI работает, тап проходит). ~1,1 МБ (wasm 714 КБ, шрифт 221 КБ, player.js 147 КБ)
+    + сборка.
+  - Галерея le.store — `store.le.codes/publish` (веб, нужен username). Релизы/откат, первый publish — skill
+    `lecodes-ai`, `reference/deploy.md`.

@@ -1,0 +1,11 @@
+{
+  "name": "thought-busy",
+  "fixtures": "thought-busy.fixtures.json",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 5, "expect": { "log": "[evt] state start→walk" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 5, "expect": { "log": "[ai] thought client-fallback: 429 busy" } },
+    { "frames": 5, "expect": { "log": "[evt] thought 2", "text": "Хорошо идём.\nПосидим немного." } }
+  ]
+}
