@@ -55,8 +55,12 @@
     (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `task`, `seed`;
     `save.ts`: `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
     `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал, `begin(task)`, тикает часы.
-  - `scene/` — `world.ts`: `createWorld()` (небо, солнце, земля, палитра); `trail.ts`:
-    `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, system `Trail` (визуал); `hero.ts`: system
+  - `scene/` — `world.ts`: `createWorld()` (небо, солнце, туман, тонмаппинг); `trail.ts`:
+    `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, `trailOffset`, `progressAt`, `onOriginShift`
+    (плавающий центр мира, перенос раз в 4 км — кто хранит координаты сцены, подписывается), system
+    `Trail` (куски впереди/сзади); `path.ts`: математика тропы и рельефа от сида; `chunk.ts`: один кусок;
+    `flora.ts`: растительность; `biome.ts`: палитра; `geo.ts`/`materials.ts`/`noise.ts`: low-poly меши,
+    материалы по цвету, шум с сидом; `hero.ts`: system
     `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig`.
   - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
     `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
