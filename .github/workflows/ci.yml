@@ -9,6 +9,15 @@ on:
 permissions:
   contents: read
 
+# Версия CLI — та же, что у разработчика (`lecodes --version`); Dependabot её не ведёт.
+env:
+  LECODES_CLI_VERSION: 2.14.7
+  LECODES_YES: "1"
+  NO_COLOR: "1"
+  # Хост и matc ни типам, ни headless-тестам не нужны — `lecodes update` их пропускает.
+  LECODES_DESKTOP_EXE: /bin/false
+  LECODES_MATC: /bin/false
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -30,13 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      LECODES_CLI_VERSION: 2.14.3
       TYPESCRIPT_VERSION: 7.0.2
-      LECODES_YES: "1"
-      NO_COLOR: "1"
-      # Хост и matc для проверки типов не нужны — `lecodes update` их пропускает.
-      LECODES_DESKTOP_EXE: /bin/false
-      LECODES_MATC: /bin/false
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -50,3 +53,32 @@ jobs:
           test -f .lecodes/types/global.d.ts
       - name: tsc --noEmit
         run: npx -y -p "typescript@${TYPESCRIPT_VERSION}" tsc --noEmit -p .
+
+  flow-tests:
+    name: lecodes test (headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: CLI lecodes
+        run: |
+          npm install -g "lecodes-cli@${LECODES_CLI_VERSION}"
+          lecodes --version
+      - name: Типы SDK и корень проекта, без логина и сети к le.codes
+        run: |
+          mkdir -p .lecodes/types
+          lecodes update --local --no-cli --no-shells
+      - name: Flow-тесты (tests/*.flow.json)
+        # Нужные пиры (lecodes-headless и др.) CLI ставит сам при первом запуске (LECODES_YES).
+        run: lecodes test
+      - name: Кадры упавших шагов
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flow-artifacts
+          path: tests/.artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
