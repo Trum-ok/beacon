@@ -26,7 +26,8 @@ export const THEME = {
   pad: 16,
   /** Минимальная зона касания кнопки, pt (HIG / Material: 44–48). Визуально кнопка может быть меньше. */
   touch: 44,
-  font: { small: 14, body: 17, big: 26, tiny: 12 },
+  /** `hint` — подсказки и пояснения: мельче 13 на телефоне не читается. */
+  font: { small: 14, body: 17, big: 26, hint: 13 },
   family: { body: BODY, display: DISPLAY },
   /** Длительности откликов, мс. */
   ms: { press: 120, swap: 220, enter: 380, exit: 260 },

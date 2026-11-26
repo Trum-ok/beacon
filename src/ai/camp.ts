@@ -36,9 +36,46 @@ export const FALLBACK_THOUGHTS: CampThought[] = [
   { lines: ["Привал — тоже часть дороги."] },
 ]
 
-/** Заготовка №n: подряд без повторов, по кругу. Детерминированно — тест и повтор дают одно и то же. */
-export const fallbackThought = (n: number): CampThought =>
-  FALLBACK_THOUGHTS[Math.abs(Math.floor(n)) % FALLBACK_THOUGHTS.length]
+/**
+ * Заготовки с задачей человека — тот же голос: задача упоминается мимоходом, без советов и оценок,
+ * как идёт. `{task}` стоит в кавычках «…» и не склоняется — фраза верна для любой формулировки
+ * («дописать главу», «отчёт по продажам», «диплом»). Берутся, только когда задача есть.
+ */
+export const TASK_THOUGHTS: CampThought[] = [
+  { lines: ["У тебя — «{task}».", "У меня — костёр. Честно поделили."] },
+  { lines: ["Запишу в дневник:", "привал, костёр, «{task}»."] },
+  { lines: ["«{task}» тоже присело погреться."] },
+  { lines: ["Помню про «{task}».", "Пусть полежит рядом с рюкзаком."] },
+  { lines: ["«{task}»…", "Звучит как название тропы."] },
+  { lines: ["Шёл и думал про твоё «{task}».", "Ничего не надумал — я же путник."] },
+]
+
+/** Задача в мысли — не длиннее стольких символов (с «…»): строка мысли остаётся короче 60. */
+export const TASK_IN_THOUGHT_MAX = 24
+
+/** Задача для подстановки: в одну строку, без кавычек по краям; длинная — по слову и с «…». */
+export const taskForThought = (task: string): string => {
+  const t = cleanLine(task, 200).replace(/[«»"„“”]/g, "")
+  if (t.length <= TASK_IN_THOUGHT_MAX) return t
+  const cut = t.slice(0, TASK_IN_THOUGHT_MAX - 1)
+  const space = cut.lastIndexOf(" ")
+  return (space >= TASK_IN_THOUGHT_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:—-]+$/, "") + "…"
+}
+
+/**
+ * Заготовка №n: подряд без повторов, по кругу. Детерминированно — тест и повтор дают одно и то же.
+ * С задачей — чётные номера (и первая мысль сессии, n=0) про задачу (`TASK_THOUGHTS` по кругу),
+ * нечётные — общие; без задачи — только общие.
+ */
+export const fallbackThought = (n: number, task = ""): CampThought => {
+  const i = Math.abs(Math.floor(n))
+  const t = taskForThought(task)
+  if (t && i % 2 === 0) {
+    const tpl = TASK_THOUGHTS[(i / 2) % TASK_THOUGHTS.length]
+    return { lines: tpl.lines.map((l) => l.replace("{task}", t)) }
+  }
+  return FALLBACK_THOUGHTS[i % FALLBACK_THOUGHTS.length]
+}
 
 /** Длина строки мысли на экране. */
 export const THOUGHT_MAX_CHARS = 70

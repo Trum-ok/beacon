@@ -2,7 +2,13 @@
   "name": "thought-server",
   "steps": [
     { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [2.4, "отчёт по продажам", 0],
-      "expect": { "result": { "source": "fallback", "reason": "unavailable", "data": { "lines": ["Хорошо идём.", "Посидим немного."] } } } },
+      "expect": { "result": { "source": "fallback", "reason": "unavailable", "data": { "lines": ["У тебя — «отчёт по продажам».", "У меня — костёр. Честно поделили."] } } } },
+    { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [2.4, "отчёт по продажам", 1],
+      "expect": { "result": { "source": "fallback", "data": { "lines": ["Ветер пахнет травой."] } } } },
+    { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [1, "  «Глава седьмая: возвращение домой через перевал»  ", 2],
+      "expect": { "result": { "source": "fallback", "data": { "lines": ["Запишу в дневник:", "привал, костёр, «Глава седьмая…»."] } } } },
+    { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [0, "", 0],
+      "expect": { "result": { "source": "fallback", "data": { "lines": ["Хорошо идём.", "Посидим немного."] } } } },
     { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [0, "", 19],
       "expect": { "result": { "source": "fallback", "data": { "lines": ["Ветер пахнет травой."] } } } }
   ]

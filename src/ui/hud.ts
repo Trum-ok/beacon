@@ -1,5 +1,5 @@
 // HUD поверх 3D: сверху — режим и километры слева, ускорение ×1 / ×10 / ×60 справа; снизу справа —
-// «Закончить». Центр экрана свободен: тап по сцене — «взял / положил» (`device/touch.ts`), а
+// «Закончить»; под километрами — тихая строка задачи «над чем работаю» (если она есть). Центр экрана свободен: тап по сцене — «взял / положил» (`device/touch.ts`), а
 // UIButton забирает тап себе. Пока телефон лежит (идёт), HUD приглушён; на привале — в полную силу.
 // HUD читает signal'ы ядра; ускорение — `setSpeed`, конец сессии — колбэк `onFinish` из boot.
 // Зона касания каждой кнопки — не меньше THEME.touch (44 pt): у ускорения кнопка 44×44 прозрачная,
@@ -7,8 +7,8 @@
 import { setSpeed, speed } from "../core/clock"
 import type { Mode } from "../core/events"
 import { bus } from "../core/events"
-import { mode, sessionDistance } from "../core/state"
-import { formatKm } from "./format"
+import { mode, sessionDistance, task } from "../core/state"
+import { formatDistance } from "./format"
 import { THEME } from "./theme"
 
 const MODE_LABEL: Record<Mode, string> = { start: "старт", walk: "идёт", camp: "привал" }
@@ -67,7 +67,8 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
   const modeText = UIText(() => MODE_LABEL[mode.value])
     .named("hud-mode")
     .style({ ...label(THEME.font.small, 600), color: THEME.textDim })
-  const km = UIText(() => formatKm(sessionDistance.value)) // за эту сессию; всего — на онбординге
+  // За эту сессию: до километра — метры, чтобы на ×1 было видно, что путь идёт; всего — на онбординге.
+  const km = UIText(() => formatDistance(sessionDistance.value))
     .named("hud-km")
     .style({ ...label(THEME.font.body, 800), fontFamily: THEME.family.display })
   const dot = UIColumn().style({
@@ -81,6 +82,27 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
   const stats = UIRow(dot, km, modeText)
     .named("hud-stats")
     .style({ ...pill, px: 14, gap: 8 })
+
+  // Задача — под километрами, своей пилюлей поменьше: напоминание «мы вместе над этим», не заголовок.
+  // Длинная — в одну строку с многоточием; без задачи строки нет.
+  const taskLine = UIRow(
+    UIImage(assetIcon("lucide:pencil-line")).style({ width: 14, height: 14, tintColor: THEME.accent }),
+    UIText(() => task.value)
+      .named("hud-task")
+      .style({ ...label(THEME.font.small, 600), color: THEME.textDim, textWrap: "nowrap", flexShrink: 1 }),
+  )
+    .named("hud-task-pill")
+    .style({
+      bgColor: THEME.panel,
+      borderRadius: 999,
+      height: 30,
+      px: 12,
+      gap: 6,
+      alignItems: "center",
+      alignSelf: "flex-start",
+      maxWidth: "72%",
+      display: () => (task.value ? "flex" : "none"),
+    })
 
   const speeds = UIRow(SPEEDS.map(speedButton))
     .named("hud-speed")
@@ -106,7 +128,10 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
   const resting = { opacity: 0.7, duration: 600 }
 
   const top = UIWidget(
-    UIRow(stats, speeds).style({ justifyContent: "space-between", alignItems: "center", gap: 8 }),
+    UIColumn(
+      UIRow(stats, speeds).style({ justifyContent: "space-between", alignItems: "center", gap: 8 }),
+      taskLine,
+    ).style({ gap: 6 }),
   )
     .named("hud")
     .style({ top: "comfort-top", left: THEME.pad, right: THEME.pad, display: visible, $resting: resting })

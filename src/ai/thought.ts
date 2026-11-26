@@ -35,7 +35,7 @@ let lastShownAt = -Infinity // clock.now последней показанной
 /** Мысль для привала. Никогда не бросает и не висит дольше `AI_TIMEOUT_MS`. */
 export const campThought = async (ctx: CampContext): Promise<CampThought> => {
   const n = asked++
-  const fallback = fallbackThought(n)
+  const fallback = fallbackThought(n, ctx.task)
   const now = Date.now()
   if (now - lastAskMs < AI_MIN_GAP_MS) {
     console.log("[ai] thought client-fallback: rate")

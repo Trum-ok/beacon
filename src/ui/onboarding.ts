@@ -3,12 +3,11 @@
 // сцена видна над ней. Контракт: `onStart(task)` — ровно один раз на показ; «Закончить» в HUD
 // показывает онбординг снова (boot).
 import { distance } from "../core/state"
-import { formatKm } from "./format"
+import { formatDistance } from "./format"
 import { THEME } from "./theme"
 
 /** С какого пути показывать «Пройдено вместе» (м): при первом запуске строки нет. */
 const TOTAL_FROM = 50
-
 
 type Onboarding = { widget: UIWidget; input: UIInput; button: UIButton }
 
@@ -72,16 +71,17 @@ const build = (): Onboarding => {
     })
     .onClick(() => start())
 
-  // Общие километры — тихо, под названием: тропа одна на все сессии.
+  // Общий путь — под названием, тем же акцентом: единственный итог прошлых сессий, тропа одна на всех.
+  // Заметно, но тише заголовка: тело, а не display, и на ступень мельче.
   const total = UIRow(
-    UIImage(assetIcon("lucide:route")).style({ width: 14, height: 14, tintColor: THEME.textFaint }),
-    UIText(() => "Пройдено вместе: " + formatKm(distance.value))
+    UIImage(assetIcon("lucide:route")).style({ width: 18, height: 18, tintColor: THEME.accent }),
+    UIText(() => "Пройдено вместе: " + formatDistance(distance.value))
       .named("total-km")
       .style({
         fontFamily: THEME.family.body,
-        fontWeight: 600,
-        fontSize: THEME.font.small,
-        color: THEME.textDim,
+        fontWeight: 700,
+        fontSize: THEME.font.body,
+        color: THEME.accent,
       }),
   )
     .named("total")
@@ -96,7 +96,7 @@ const build = (): Onboarding => {
         color: THEME.accent,
       }),
       total,
-    ).style({ gap: 4 }),
+    ).style({ gap: 6 }),
     UIColumn(
       hint(assetIcon("lucide:footprints"), "Положи телефон — он пойдёт."),
       hint(assetIcon("lucide:flame"), "Возьми — вы отдохнёте."),
@@ -111,8 +111,10 @@ const build = (): Onboarding => {
       input,
       UIText("Текст уйдёт в языковую модель — из него герой сложит мысли на привале.").style({
         fontFamily: THEME.family.body,
-        fontSize: THEME.font.tiny,
-        color: THEME.textFaint,
+        fontWeight: 600,
+        fontSize: THEME.font.hint,
+        lineHeight: "1.35em",
+        color: THEME.textDim,
       }),
     ).style({ gap: 6 }),
     button,

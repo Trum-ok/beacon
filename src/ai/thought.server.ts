@@ -35,7 +35,7 @@ const describe = (km: number, task: string): string => {
  * Никогда не отвечает ошибкой ИИ: на любой `AiError`, кроме `invalid`, — заготовка с `reason`.
  */
 export async function thinkAtCamp(km: number, task: string, n: number): Promise<Sourced<CampThought>> {
-  const fallback = fallbackThought(n)
+  const fallback = fallbackThought(n, task)
   try {
     const { data } = await ai.send<CampThought>({
       system: SYSTEM,

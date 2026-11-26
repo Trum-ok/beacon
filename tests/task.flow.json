@@ -1,0 +1,18 @@
+{
+  "name": "task",
+  "steps": [
+    { "expect": { "node": "onboarding" } },
+    { "type": "task", "text": "дописать главу" },
+    { "tap": "start", "expect": { "log": "[evt] begin task" } },
+    { "frames": 5, "expect": { "log": "[evt] state start→walk", "node": "hud-task", "text": "0 м", "notText": "км" } },
+    { "frames": 240, "expect": { "log": "[evt] hero go", "text": "дописать главу", "notText": "км" }, "screenshot": "hud-task.png" },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 5, "expect": { "log": "[ai] thought source=fallback reason=unavailable" } },
+    { "frames": 5, "expect": { "log": "[evt] thought 2", "text": "У тебя — «дописать главу».\nУ меня — костёр. Честно поделили." } },
+    { "frames": 90, "screenshot": "thought-task.png" },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] putdown touch" } },
+    { "frames": 40, "expect": { "log": "[evt] state camp→walk", "notText": "Честно поделили." } },
+    { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
+    { "frames": 600, "timeout": 30000, "expect": { "log": "[evt] hero m=1000", "text": " км", "notText": " м" }, "screenshot": "hud-km.png" }
+  ]
+}
