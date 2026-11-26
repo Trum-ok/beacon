@@ -1,0 +1,15 @@
+{
+  "name": "walk",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 5, "expect": { "log": "[evt] hero go d=0.00" } },
+    { "frames": 700, "expect": { "log": "[evt] hero m=10" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
+    { "frames": 60, "expect": { "log": "[evt] hero stop d=" } },
+    { "frames": 600 },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "frames": 5, "expect": { "log": "[evt] hero go", "notText": "привал" } },
+    { "frames": 1, "expect": { "log": "camp=+0.00" } },
+    { "frames": 700, "expect": { "log": "[evt] hero m=20" } }
+  ]
+}

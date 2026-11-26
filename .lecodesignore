@@ -8,3 +8,4 @@ local/
 tests/.shots/
 .github/
 .DS_Store
+.git

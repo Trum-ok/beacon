@@ -1,37 +1,100 @@
-// Мысль героя на привале. ИИ — только в `*.server.ts` через `ai.send<T>` (DESIGN.md → «Роль ИИ»):
-// #22 добавляет `ai/thought.server.ts` и зовёт его из `campThought`. Герой никогда не ждёт ИИ:
-// любая ошибка → заранее написанная фраза. Показ мысли — ui, по событию `bus` "thought".
+// Мысль героя на привале — клиентская сторона образца вызова ИИ.
+// Сервер (`thought.server.ts`) закрывает `AiError`; здесь — всё, что ломается по дороге: offline
+// (status 0), 500, 429 транспорта и таймаут. Герой никогда не ждёт ИИ: привал идёт своим ходом,
+// мысль появляется, когда готова, а опоздавший ответ выбрасывается. Показ — ui по `bus` "thought".
+import { clock } from "../core/clock"
 import { bus, evt } from "../core/events"
-import { distance, task } from "../core/state"
+import { mode, sessionDistance, task } from "../core/state"
+import { fallbackThought, type CampContext, type CampThought } from "./camp"
+import { thinkAtCamp } from "./thought.server"
 
-/** Ответ модели (DESIGN.md → «Роль ИИ»). */
-export type CampThought = { lines: string[] }
+export { FALLBACK_THOUGHTS, type CampContext, type CampThought } from "./camp"
 
-/** Что знает герой на привале — уходит в модель. */
-export type CampContext = { km: number; task: string }
+/** Дольше ответа не ждём: дальше — заготовка, поздний ответ выбрасываем. С `ASK_AFTER_MS` мысль
+ *  появляется не позже ~3 с от начала привала. */
+export const AI_TIMEOUT_MS = 2500
 
-/** Заранее написанные мысли: тёплые, короткие, без лозунгов и оценок. */
-export const FALLBACK_THOUGHTS: CampThought[] = [
-  { lines: ["Хорошо идём.", "Посидим немного."] },
-  { lines: ["Ветер пахнет травой."] },
-  { lines: ["Костёр сегодня тихий."] },
-]
+/** Привал короче этого — не повод думать вслух (и тратить запрос). Герой как раз садится. */
+export const ASK_AFTER_MS = 700
 
-let next = 0
-const fallback = (): CampThought => FALLBACK_THOUGHTS[next++ % FALLBACK_THOUGHTS.length]
+/** Лимит платформы: один запрос ИИ раз в 5 с с устройства (иначе `busy`). Чаще — сразу заготовка. */
+export const AI_MIN_GAP_MS = 5000
 
-/** Мысль для привала. Никогда не бросает. Заглушка: только фоллбэк. */
-export const campThought = async (_ctx: CampContext): Promise<CampThought> => {
-  return fallback()
+/**
+ * Как часто герой думает вслух: на первом привале сессии — всегда (всё ключевое — в первую минуту),
+ * дальше — не чаще раза в 8 минут ИГРОВОГО времени (`clock.now`, идёт и на привале). При ×1 это
+ * «иногда», когда человек часто берёт телефон; при ускорении ×60 для показа — раз в ~8 с, то есть
+ * примерно каждый второй привал. Не вероятность: правило предсказуемо и проверяется тестом.
+ */
+export const THOUGHT_EVERY_S = 8 * 60
+
+let asked = 0 // сколько мыслей запрошено за сессию — номер заготовки, без повторов подряд
+let lastAskMs = -Infinity // Date.now() последнего запроса к ИИ
+let lastShownAt = -Infinity // clock.now последней показанной мысли
+
+/** Мысль для привала. Никогда не бросает и не висит дольше `AI_TIMEOUT_MS`. */
+export const campThought = async (ctx: CampContext): Promise<CampThought> => {
+  const n = asked++
+  const fallback = fallbackThought(n)
+  const now = Date.now()
+  if (now - lastAskMs < AI_MIN_GAP_MS) {
+    console.log("[ai] thought client-fallback: rate")
+    return fallback
+  }
+  lastAskMs = now
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((done) => {
+    timer = setTimeout(() => done(null), AI_TIMEOUT_MS)
+  })
+  try {
+    const r = await Promise.race([thinkAtCamp(ctx.km, ctx.task, n), timeout])
+    if (!r) {
+      console.log("[ai] thought client-fallback: timeout")
+      return fallback
+    }
+    console.log(`[ai] thought source=${r.source}${r.reason ? " reason=" + r.reason : ""}`)
+    return r.data
+  } catch (e) {
+    // сюда — offline (0), 500 (invalid / наш баг), 429 транспорта, и AiError, если сервер его не поймал
+    const why = e instanceof RpcError ? `${e.status}${e.ai ? " " + e.ai : ""}` : String(e)
+    console.log(`[ai] thought client-fallback: ${why}`)
+    return fallback
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
-/** Подписка: на начале привала — мысль → `bus` "thought". Когда звать ИИ (не каждый привал) — #22. */
+/** Пора ли думать вслух на этом привале (см. `THOUGHT_EVERY_S`). */
+const isTimeToThink = (): boolean => clock.now - lastShownAt >= THOUGHT_EVERY_S
+
+/** Подписка: в начале привала (не каждого) — мысль → `[evt] thought N` и `bus` "thought". */
 export const wireAi = (): void => {
-  bus.on("mode", (to) => {
+  let camp = 0 // номер привала: ответ, пришедший после ухода с привала, выбрасываем
+  bus.on("mode", (to, from) => {
+    if (from === "start") {
+      // новая сессия
+      asked = 0
+      lastShownAt = -Infinity
+    }
     if (to !== "camp") return
-    campThought({ km: distance.value / 1000, task: task.value }).then((t) => {
-      evt("thought", t.lines.length)
-      bus.emit("thought", t.lines)
-    })
+    const mine = ++camp
+    if (!isTimeToThink()) {
+      evt("thought", "skip", `${Math.round(clock.now - lastShownAt)}s`)
+      return
+    }
+    // Короткое касание (глянул и положил) запрос не тратит: спрашиваем, если привал продлился.
+    setTimeout(() => {
+      if (mine !== camp || mode.value !== "camp") return
+      campThought({ km: sessionDistance.value / 1000, task: task.value }).then((t) => {
+        if (mine !== camp || mode.value !== "camp") {
+          evt("thought", "late")
+          return
+        }
+        lastShownAt = clock.now
+        evt("thought", t.lines.length)
+        bus.emit("thought", t.lines)
+      })
+    }, ASK_AFTER_MS)
   })
 }

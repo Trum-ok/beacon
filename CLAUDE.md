@@ -51,19 +51,29 @@
   через ядро — signal'ы `core/state.ts` и шину `bus` (`core/events.ts`).
 - Файлы (`main.ts` → `src/boot.ts`, единственное место, где перечислены системы и слушатели):
   - `core/` — `events.ts`: `bus` (hold / mode / thought), `evt()` для `[evt] …`, тип `Mode`;
-    `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`,
-    `task`, `seed`; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
+    `state.ts`: `holding` + `setHolding()` (единственный вход «взял / положил»), `mode`, `distance`
+    (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `task`, `seed`;
+    `save.ts`: `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
     `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал, `begin(task)`, тикает часы.
   - `scene/` — `world.ts`: `createWorld()` (небо, солнце, земля, палитра); `trail.ts`:
     `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, system `Trail` (визуал); `hero.ts`: system
     `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig`.
-  - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene)`; `onboarding.ts`: `showOnboarding(scene, onStart)`.
+  - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
+    `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
+    `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`.
   - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
     свободной части сцены (кнопки HUD его не получают).
-  - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop`; `director.ts`: `wireAudio()` — кто что играет.
-  - `ai/` — `thought.ts`: `campThought()` (никогда не бросает, фоллбэки) и `wireAi()`; серверная
-    часть — рядом, `ai/*.server.ts`.
-- Тесты: `tests/holding.flow.json` — старт → идёт → тап → привал → тап → идёт (`[evt] state a→b`).
+  - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop/volume/unlock` (`audio`, где есть, иначе
+    `AudioPlayer`; кроссфейд, пауза при сворачивании); `catalog.ts`: id → файл, громкость, группа;
+    `director.ts`: `wireAudio(scene)` — кто что играет. Файлы — `assets/audio/`, сборка — `_raw/audio/build-audio.sh`.
+  - `ai/` — `camp.ts`: типы, заготовки `FALLBACK_THOUGHTS`, `cleanThought` (общие для клиента и
+    сервера); `thought.server.ts`: `thinkAtCamp` через `ai.send<CampThought>`, на `AiError` — заготовка;
+    `thought.ts`: `campThought()` (никогда не бросает: таймаут 2.5 с, не чаще раза в 5 с) и `wireAi()`
+    (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ.
+- Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
+  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр;
+  `save` — пройти, «Закончить», перезапуск — тот же километр;
+  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures).
 
 ### Не делаем
 
@@ -101,8 +111,12 @@
   `git branch -d <ветка>`, без `--force` и `-D`: отказ значит, что там есть невлитое, — оставить и
   сказать пользователю. Смотреть при старте своей работы и после `gh dojo done`.
 - `.lecodes/` у каждого checkout свой. В свежем ворктри его нет — `verify.sh` сам делает
-  `lecodes update`. Привязка к le.codes есть только в основном checkout, поэтому `lecodes push` и
-  `publish` делаются там, после `git pull`.
+  `lecodes update`. Привязка к le.codes (`.lecodes/manifest.json`, проект `lr52rs10`) — только в папке
+  публикации `/Users/trum/code/misk/larp-publish` (detached-ворктри master **вне** основного checkout).
+  `lecodes push` и `publish` — только там: `git fetch origin`, `git checkout --detach origin/master`, потом
+  `lecodes publish`. **В основной checkout manifest не класть и `lecodes link` там не делать**: CLI ищет
+  корень вверх по `.lecodes/manifest.json`, и все ворктри в `.claude/worktrees/` начнут собирать и
+  тестировать код основного checkout.
 - `lecodes dev` — одновременно только один. Пока он работает, `render` и `call` всех сессий ходят в
   его бэкенд и его данные; `lecodes test` — нет, у него всегда своя база.
 

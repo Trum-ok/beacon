@@ -1,0 +1,11 @@
+{
+  "src/ai/thought.server.ts#thinkAtCamp": {
+    "json": {
+      "ok": true,
+      "result": {
+        "source": "ai",
+        "data": { "lines": ["Отчёт подождёт у огня.", "Я пока посчитаю искры."] }
+      }
+    }
+  }
+}

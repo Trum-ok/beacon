@@ -1,0 +1,5 @@
+{
+  "src/ai/thought.server.ts#thinkAtCamp": {
+    "json": { "ok": false, "status": 429, "message": "Too many requests at once", "ai": "busy" }
+  }
+}

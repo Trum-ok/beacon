@@ -11,6 +11,7 @@ import { Trail } from "./scene/trail"
 import { createWorld } from "./scene/world"
 import { mountHud } from "./ui/hud"
 import { showOnboarding } from "./ui/onboarding"
+import { mountThought } from "./ui/thought"
 
 export const boot = (): void => {
   const scene = createWorld()
@@ -20,13 +21,19 @@ export const boot = (): void => {
     .system(CameraRig) // after Hero
 
   // слушатели — после того, как есть то, что они слушают
-  wireAudio()
+  wireAudio(scene)
   wireAi()
 
-  mountHud(scene)
+  const start = (taskText: string): void => scene.game.begin(taskText)
+  // «Закончить»: сброс сессии и снова онбординг (лагерь и журнал — позже)
+  mountHud(scene, () => {
+    scene.game.reset()
+    showOnboarding(scene, start)
+  })
+  mountThought(scene)
   installHoldingSource(scene)
   scene.open()
   evt("boot")
 
-  showOnboarding(scene, (task) => scene.game.begin(task))
+  showOnboarding(scene, start)
 }

@@ -1,0 +1,75 @@
+{
+  "registry": "https://cdn.le.codes/fonts/v1",
+  "faces": {
+    "comfortaa@400": {
+      "id": "comfortaa",
+      "family": "Comfortaa",
+      "weight": 400,
+      "italic": false,
+      "hash": "c5633dc8323c",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/comfortaa-400.ttf"
+    },
+    "comfortaa@700": {
+      "id": "comfortaa",
+      "family": "Comfortaa",
+      "weight": 700,
+      "italic": false,
+      "hash": "990742fd8ec7",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/comfortaa-700.ttf"
+    },
+    "nunito@400": {
+      "id": "nunito",
+      "family": "Nunito",
+      "weight": 400,
+      "italic": false,
+      "hash": "9ecbdba35fa7",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/nunito-400.ttf"
+    },
+    "nunito@600": {
+      "id": "nunito",
+      "family": "Nunito",
+      "weight": 600,
+      "italic": false,
+      "hash": "1506fc96971e",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/nunito-600.ttf"
+    },
+    "nunito@700": {
+      "id": "nunito",
+      "family": "Nunito",
+      "weight": 700,
+      "italic": false,
+      "hash": "1a025dfce6e6",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/nunito-700.ttf"
+    },
+    "nunito@800": {
+      "id": "nunito",
+      "family": "Nunito",
+      "weight": 800,
+      "italic": false,
+      "hash": "c5776505c7b3",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/nunito-800.ttf"
+    }
+  },
+  "families": {
+    "comfortaa": {
+      "spdx": "OFL-1.1",
+      "title": "Comfortaa",
+      "url": "https://fonts.google.com/specimen/Comfortaa",
+      "attribution": null,
+      "modifiedNotice": false
+    },
+    "nunito": {
+      "spdx": "OFL-1.1",
+      "title": "Nunito",
+      "url": "https://fonts.google.com/specimen/Nunito",
+      "attribution": null,
+      "modifiedNotice": false
+    }
+  }
+}

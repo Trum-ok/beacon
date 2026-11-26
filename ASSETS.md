@@ -1,0 +1,46 @@
+# Сторонние ассеты и лицензии
+
+Реестр прав на всё стороннее в проекте (требование регламента). Правило: добавил, заменил или
+удалил сторонний файл → в том же коммите поправил строку здесь. Своё (сгенерированное кодом,
+нарисованное командой) не вносится, но можно отметить в конце.
+
+Ссылка — на страницу конкретного ассета или пака (не на главную сайта). Лицензия — точное название
+(CC0 1.0, CC BY 4.0, Mixamo / Adobe Terms…). Для CC BY автор обязателен, и его же показываем в титрах.
+Файл лицензии из архива лежит рядом с исходником: `_raw/<пак>/License.txt`.
+
+## Модели и анимации
+
+| Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
+|---|---|---|---|---|
+
+## Небо и текстуры
+
+| Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
+|---|---|---|---|---|
+
+## Звук
+
+Сборка всех звуков — `bash _raw/audio/build-audio.sh` (исходники — `_raw/audio/*_src.wav`).
+Пока исходника нет, по пути лежит процедурная заглушка (см. «Своё»).
+
+| Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
+|---|---|---|---|---|
+| `assets/audio/beach.wav` | https://freesound.org/people/amholma/sounds/376795/ «Gentle Waves – Quiet Beach» | amholma | CC0 1.0 | **файл кладёт пользователь** (`_raw/audio/beach_src.wav`); моно, loudnorm −20 LUFS (linear), кроссфейд-цикл 40 с из 0:10–0:54, WAV 32 кГц |
+| `assets/audio/campfire.wav` | https://freesound.org/people/soundofsong/sounds/650574/ «fire crackling loop» | soundofsong | CC0 1.0 | **файл кладёт пользователь** (`_raw/audio/campfire_src.wav`); моно, loudnorm −20 LUFS (linear), без обрезки (уже цикл), WAV 44.1 кГц |
+
+Запасной костёр (если основной не подойдёт): https://freesound.org/people/Defaultv/sounds/536935/ —
+Defaultv, CC0 1.0; не цикл → кроссфейд-цикл (вариант в `_raw/audio/build-audio.sh`).
+
+## Шрифты, иконки, прочее
+
+| Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
+|---|---|---|---|---|
+| `assets/fonts/nunito-*.ttf` (400, 600, 700, 800) | https://fonts.google.com/specimen/Nunito | Vernon Adams, Cyreal, Jacques Le Bailly | SIL OFL 1.1 | подтянуты `font()` при компиляции (`fonts.lock.json`, `FONT-NOTICES.md`) |
+| `assets/fonts/comfortaa-*.ttf` (400, 700) | https://fonts.google.com/specimen/Comfortaa | Johan Aakerlund | SIL OFL 1.1 | то же |
+| иконки footprints, flame, tent (`assetIcon`) | https://lucide.dev | Lucide Contributors | ISC | — |
+
+## Своё
+
+- Процедурные заглушки `assets/audio/beach.wav` (бурый + розовый шум, волна раз в 8 с) и
+  `assets/audio/campfire.wav` (гул + щелчки) — генерирует `_raw/audio/build-audio.sh` через ffmpeg,
+  пока нет исходников с freesound. После замены настоящими файлами строка уходит.
