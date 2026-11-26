@@ -14,7 +14,9 @@ export type SoundDef = {
 
 export const CATALOG = {
   "ambient-beach": { src: asset("../../assets/audio/beach.wav"), volume: 0.8, group: "ambient" },
-  /** Луг: ветер в траве (пока нет основы с птицами — только он; #37). */
+  /** Джунгли: утро — птицы, сверчки, насекомые (#37). Биом без своего эмбиента — луг (`director.ts`). */
+  "ambient-jungle": { src: asset("../../assets/audio/jungle.wav"), volume: 0.75, group: "ambient" },
+  /** Луг: поле с птицами и сверчками, под ним ветер в траве (#37). */
   "ambient-meadow": { src: asset("../../assets/audio/meadow.wav"), volume: 0.8, group: "ambient" },
   campfire: { src: asset("../../assets/audio/campfire.wav"), volume: 0.9 },
   /** Ветка упала в огонь: «вух» и густой треск, ~1.6 с, разово (#38). */
