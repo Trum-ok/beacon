@@ -1,6 +1,7 @@
 // Карточка итога в лагере (финиш): км сессии, биомы, задача, запись журнала (заголовок и текст),
-// общие км «Пройдено вместе» и «Ещё путь». Появляется снизу, когда герой сел у костра (`bus` "sit"),
-// — компактная, верх экрана с героем у огня остаётся видно. Запись журнала приходит по
+// общие км «Пройдено вместе» и «Ещё путь». Появляется справа, когда герой сел у костра (`bus` "sit"):
+// приложение горизонтальное, герой у огня — в левой половине кадра (план `CAMP`), карточка — сбоку от
+// него во всю высоту, по центру (в портрете — снизу). Запись журнала приходит по
 // `bus` "journal" (ИИ или заготовка, `ai/journal.ts`); пока её нет — тихое «пишу…», карточку это
 // не задерживает. Стиль — как у онбординга (`theme.ts`). Лог: `[evt] finish card`.
 // Контракт: `onAgain()` — ровно один раз на показ, когда человек нажал «Ещё путь».
@@ -107,24 +108,27 @@ export const mountFinish = (scene: Scene, onAgain: () => void): void => {
       $pressed: { transform: "scale(0.96)", bgColor: THEME.ember, duration: THEME.ms.press },
     })
 
-  // Компактно: карточка в нижней трети, герой у огня над ней остаётся в кадре.
-  const card = UIWidget(
+  const panel = UIColumn(
     UIColumn(head, taskRow).style({ gap: 4 }),
     entry,
     UIRow(total, button).style({ justifyContent: "space-between", alignItems: "center", gap: 10 }),
   )
+    .named("finish-panel")
+    .style({ px: 18, py: 16, gap: 12, borderRadius: 24, bgColor: THEME.panelSolid })
+
+  // Колонка справа во всю высоту, карточка в ней по центру; герой у огня — слева от неё. Колонка
+  // прозрачна (в лагере тап по сцене ничего не делает — `device/touch.ts`).
+  const card = UIWidget(panel)
     .named("finish-card")
     .style({
-      left: THEME.pad,
-      right: THEME.pad,
+      right: "comfort-right",
+      top: "comfort-top",
       bottom: "comfort-bottom",
-      px: 18,
-      py: 16,
-      gap: 12,
-      borderRadius: 24,
-      bgColor: THEME.panelSolid,
+      width: THEME.side + 20,
+      justifyContent: "center",
       opacity: 0,
       display: "none",
+      $portrait: { left: THEME.pad, width: "auto", justifyContent: "flex-end" },
     })
   scene.widgets.append(card)
 
@@ -137,9 +141,9 @@ export const mountFinish = (scene: Scene, onAgain: () => void): void => {
     if (shown || mode.peek() !== "finish") return
     shown = true
     evt("finish", "card")
-    card.style({ opacity: 0, transform: "translateY(48px)" })
+    card.style({ opacity: 0, transform: "translateX(48px)" })
     card.show()
-    card.animateTo({ opacity: 1, transform: "translateY(0px)", duration: 700 })
+    card.animateTo({ opacity: 1, transform: "translateX(0px)", duration: 700 })
   }
   const showSoon = (ms: number): void => {
     clearTimeout(pending)
@@ -150,7 +154,7 @@ export const mountFinish = (scene: Scene, onAgain: () => void): void => {
     clearTimeout(pending)
     if (!shown) return
     shown = false
-    card.animateTo({ opacity: 0, transform: "translateY(48px)", duration: THEME.ms.exit }).finished.then(() => {
+    card.animateTo({ opacity: 0, transform: "translateX(48px)", duration: THEME.ms.exit }).finished.then(() => {
       if (!shown) card.hide()
     })
   }

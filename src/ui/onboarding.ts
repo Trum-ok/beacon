@@ -1,6 +1,7 @@
 // Онбординг в один экран: «Положи телефон — он пойдёт. Возьми — вы отдохнёте» + необязательное
-// поле «над чем работаю» (с пометкой, что текст уходит в модель) + «В путь». Карточка снизу,
-// сцена видна над ней. Контракт: `onStart(task)` — ровно один раз на показ; «Закончить» в HUD
+// поле «над чем работаю» (с пометкой, что текст уходит в модель) + «В путь». Приложение горизонтальное:
+// карточка слева во всю высоту экрана (по центру), герой на тропе — справа от неё (план `START`). В
+// портрете (не основной) — карточка снизу во всю ширину. Контракт: `onStart(task)` — ровно один раз на показ; «Закончить» в HUD
 // показывает онбординг снова (boot).
 import { distance } from "../core/state"
 import { formatDistance } from "./format"
@@ -17,9 +18,9 @@ let pending: ((task: string) => void) | null = null
 const hint = (icon: SvgSource, text: string): UIRow =>
   UIRow(
     UIColumn(UIImage(icon).style({ width: 20, height: 20, tintColor: THEME.accent })).style({
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: 32,
+      height: 32,
+      borderRadius: 16,
       bgColor: THEME.field,
       alignItems: "center",
       justifyContent: "center",
@@ -31,13 +32,13 @@ const hint = (icon: SvgSource, text: string): UIRow =>
       color: THEME.text,
       flexShrink: 1,
     }),
-  ).style({ gap: 12, alignItems: "center" })
+  ).style({ gap: 10, alignItems: "center" })
 
 const build = (): Onboarding => {
   const input = UIInput()
     .named("task")
     .style({
-      height: 48,
+      height: THEME.touch,
       px: 14,
       borderRadius: 12,
       bgColor: THEME.field,
@@ -63,9 +64,9 @@ const build = (): Onboarding => {
   )
     .named("start")
     .style({
-      height: 54,
+      height: 50,
       gap: 10,
-      borderRadius: 27,
+      borderRadius: 25,
       bgColor: THEME.accent,
       $pressed: { transform: "scale(0.96)", bgColor: THEME.ember, duration: THEME.ms.press },
     })
@@ -87,7 +88,7 @@ const build = (): Onboarding => {
     .named("total")
     .style({ gap: 6, alignItems: "center", display: () => (distance.value >= TOTAL_FROM ? "flex" : "none") })
 
-  const widget = UIWidget(
+  const card = UIColumn(
     UIColumn(
       UIText("Потихоньку").style({
         fontFamily: THEME.family.display,
@@ -96,11 +97,11 @@ const build = (): Onboarding => {
         color: THEME.accent,
       }),
       total,
-    ).style({ gap: 6 }),
+    ).style({ gap: 4 }),
     UIColumn(
       hint(assetIcon("lucide:footprints"), "Положи телефон — он пойдёт."),
       hint(assetIcon("lucide:flame"), "Возьми — вы отдохнёте."),
-    ).style({ gap: 10 }),
+    ).style({ gap: 6 }),
     UIColumn(
       UIText("Над чем работаю — если хочется").style({
         fontFamily: THEME.family.body,
@@ -113,21 +114,26 @@ const build = (): Onboarding => {
         fontFamily: THEME.family.body,
         fontWeight: 600,
         fontSize: THEME.font.hint,
-        lineHeight: "1.35em",
+        lineHeight: "1.3em",
         color: THEME.textDim,
       }),
     ).style({ gap: 6 }),
     button,
   )
+    .named("onboarding-card")
+    .style({ p: 18, gap: 14, borderRadius: 24, bgColor: THEME.panelSolid })
+
+  // Колонка во всю высоту, карточка в ней по центру; сама колонка прозрачна (на старте тапы по сцене
+  // ничего не делают — `device/touch.ts`).
+  const widget = UIWidget(card)
     .named("onboarding")
     .style({
-      left: THEME.pad,
-      right: THEME.pad,
+      left: "comfort-left",
+      top: "comfort-top",
       bottom: "comfort-bottom",
-      p: 20,
-      gap: 18,
-      borderRadius: 24,
-      bgColor: THEME.panelSolid,
+      width: THEME.side,
+      justifyContent: "center",
+      $portrait: { right: THEME.pad, width: "auto", justifyContent: "flex-end" },
     })
 
   return { widget, input, button }
@@ -135,7 +141,7 @@ const build = (): Onboarding => {
 
 let current: Onboarding | null = null
 
-/** «В путь»: одна отправка на показ, потом карточка уезжает вниз. */
+/** «В путь»: одна отправка на показ, потом карточка уезжает влево. */
 const start = (): void => {
   const cb = pending
   if (!cb || !current) return
@@ -145,7 +151,7 @@ const start = (): void => {
   input.blur()
   device.vibrate("light")
   widget
-    .animateTo({ opacity: 0, transform: "translateY(40px)", duration: THEME.ms.exit, commit: false })
+    .animateTo({ opacity: 0, transform: "translateX(-40px)", duration: THEME.ms.exit, commit: false })
     .finished.then(() => {
       if (pending === null) widget.hide() // если за время анимации его не показали снова
     })
@@ -163,7 +169,7 @@ export const showOnboarding = (scene: Scene, onStart: (task: string) => void): v
   current = card
   pending = onStart
   card.input.value = ""
-  card.widget.style({ opacity: 1, transform: "translateY(0px)" })
+  card.widget.style({ opacity: 1, transform: "translateX(0px)" })
   card.widget.show()
-  card.widget.animateFrom({ opacity: 0, transform: "translateY(40px)", duration: THEME.ms.enter })
+  card.widget.animateFrom({ opacity: 0, transform: "translateX(-40px)", duration: THEME.ms.enter })
 }

@@ -31,7 +31,7 @@ export const mountCampActions = (scene: Scene): void => {
     .named("camp-actions")
     .style({
       bottom: "comfort-bottom",
-      left: THEME.pad,
+      left: "comfort-left",
       display: () => (mode.value === "camp" ? "flex" : "none"),
     })
 
