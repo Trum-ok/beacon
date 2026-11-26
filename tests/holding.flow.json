@@ -1,6 +1,7 @@
 {
   "name": "holding",
   "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
     { "frames": 5, "expect": { "log": "[evt] state start→walk", "text": "идёт" } },
     { "frames": 60, "expect": { "notText": "0.00 км" } },
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },

@@ -23,10 +23,15 @@ export const boot = (): void => {
   wireAudio()
   wireAi()
 
-  mountHud(scene)
+  const start = (taskText: string): void => scene.game.begin(taskText)
+  // «Закончить»: сброс сессии и снова онбординг (лагерь и журнал — позже)
+  mountHud(scene, () => {
+    scene.game.reset()
+    showOnboarding(scene, start)
+  })
   installHoldingSource(scene)
   scene.open()
   evt("boot")
 
-  showOnboarding(scene, (task) => scene.game.begin(task))
+  showOnboarding(scene, start)
 }

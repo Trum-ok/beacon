@@ -1,9 +1,9 @@
 // Правила путешествия: StateMachine start → идёт ⇄ привал (рекап и финиш — позже).
 // Режим следует за `holding` через guard'ы, поэтому неважно, кто источник (касание или датчики)
 // и держали ли телефон в момент старта. Game тикает часы и раньше всех в кадре.
-import { clock } from "./clock"
+import { clock, setSpeed } from "./clock"
 import { bus, evt, type Mode } from "./events"
-import { holding, mode, task } from "./state"
+import { distance, holding, mode, task } from "./state"
 
 type FlowCtx = Record<string, never>
 
@@ -36,6 +36,17 @@ export class Game extends System<"game"> {
     clock.reset()
     evt("begin", task.value ? "task" : "no-task")
     this.fsm.send("begin")
+  }
+
+  /** «Закончить» → снова онбординг: режим start, путь 0, ×1. Лагерь и журнал — позже.
+   *  `holding` не трогаем: он зеркалит руки человека, а не сессию. */
+  reset(): void {
+    if (this.fsm.state !== "start") this.fsm.go("start")
+    task.value = ""
+    distance.value = 0
+    clock.reset()
+    setSpeed(1)
+    evt("reset")
   }
 
   update(dt: number): void {

@@ -19,7 +19,7 @@ export const setHolding = (held: boolean, source: HoldSource): void => {
 /** Текущий режим — зеркало StateMachine. Пишет только `core/game.ts`. */
 export const mode = signal<Mode>("start")
 
-/** Пройдено за сессию, метры. Пишет только герой (`scene/hero.ts`). */
+/** Пройдено за сессию, метры. Пишет герой (`scene/hero.ts`); обнуляет `Game.reset`. */
 export const distance = signal(0)
 
 /** «Над чем работаю» из онбординга, может быть пустым. Пишет `Game.begin`. */
