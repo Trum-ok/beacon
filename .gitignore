@@ -22,3 +22,6 @@ design/comments/
 
 # ворктри параллельных сессий и субагентов
 .claude/worktrees/
+
+# исходники звука (лицензии — ASSETS.md; сборка — _raw/audio/build-audio.sh)
+_raw/audio/*_src.*

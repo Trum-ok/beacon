@@ -5,6 +5,10 @@
 # Исходники (скачать вручную с freesound — нужен вход; лицензии и ссылки — ASSETS.md):
 #   _raw/audio/beach_src.wav     ← amholma «Gentle Waves – Quiet Beach»  https://freesound.org/s/376795/
 #   _raw/audio/campfire_src.wav  ← soundofsong «fire crackling loop»     https://freesound.org/s/650574/
+#   _raw/audio/jungle_src.wav    ← seventhsamurai «Jungle ambience. Nagarhole» https://freesound.org/s/644886/
+#   _raw/audio/meadow_src.mp3    ← TRP «Field, meadow, insects, crickets…»   https://freesound.org/s/576367/
+#   _raw/audio/wind_src.ogg      ← BigSoundBank «Wind in Tall Grass» (0908)  https://bigsoundbank.com/wind-in-tall-grass-s0908.html
+# Джунгли и луг: без исходника готовый файл в assets/ не трогается (заглушки нет — он уже в git).
 # Если исходника нет — собирается процедурная заглушка (шум), чтобы сборка и тесты жили без файлов:
 # `asset('./…')` — литерал, нет файла = ошибка сборки.
 #
@@ -89,5 +93,27 @@ anoisesrc=color=brown:amplitude=0.9:sample_rate=22050:duration=1.6:seed=5,lowpas
 aevalsrc='if(lt(random(0),0.06*exp(-2.2*t)+0.004),(random(1)-0.5)*2,0)':s=22050:d=1.6,highpass=f=1200,lowpass=f=7500,volume=1.6[crack];\
 [whoomp][crack]amix=inputs=2:normalize=0,alimiter=limit=0.89:level=false,afade=t=out:st=1.3:d=0.3[o]" \
   -map "[o]" -ac 1 -c:a pcm_s16le "$OUT/crackle.wav"
+
+# --- Джунгли: ambient-jungle → assets/audio/jungle.wav (#37) ---
+# Исходник 0:56, утро: птицы, сверчки. S/L подобраны мимо стуков (автор предупреждает о шорохах).
+if [ -f "$RAW/jungle_src.wav" ]; then
+  norm "$RAW/jungle_src.wav" "$TMP/jungle.wav" 48000
+  xfade_loop "$TMP/jungle.wav" "$OUT/jungle.wav" "${JUNGLE_S:-4}" "${JUNGLE_L:-40}" 4 32000
+else
+  echo "… нет $RAW/jungle_src.wav → assets/audio/jungle.wav как есть"
+fi
+
+# --- Луг: ambient-meadow → assets/audio/meadow.wav (#37) ---
+# Основа — поле с птицами и сверчками (1:52), под неё ветер в траве на −9 дБ: «светло и просторно».
+if [ -f "$RAW/meadow_src.mp3" ] && [ -f "$RAW/wind_src.ogg" ]; then
+  ffmpeg -hide_banner -loglevel error -y -i "$RAW/meadow_src.mp3" -i "$RAW/wind_src.ogg" -filter_complex "\
+[0:a]aformat=channel_layouts=mono,aresample=48000[f];\
+[1:a]aformat=channel_layouts=mono,aresample=48000,volume=-9dB[w];\
+[f][w]amix=inputs=2:normalize=0:duration=shortest[o]" -map "[o]" -c:a pcm_s16le "$TMP/meadow_mix.wav"
+  norm "$TMP/meadow_mix.wav" "$TMP/meadow.wav" 48000
+  xfade_loop "$TMP/meadow.wav" "$OUT/meadow.wav" "${MEADOW_S:-6}" "${MEADOW_L:-45}" 4 32000
+else
+  echo "… нет $RAW/meadow_src.mp3 или $RAW/wind_src.ogg → assets/audio/meadow.wav как есть"
+fi
 
 du -h "$OUT"/*
