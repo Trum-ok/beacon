@@ -17,7 +17,7 @@
     { "frames": 20, "screenshot": "look.png" },
     { "frames": 150, "expect": { "log": "[evt] look center", "text": "привал" } },
 
-    { "tap": { "x": 262, "y": 262 }, "expect": { "log": "[evt] branch toss n=1" } },
+    { "tap": { "x": 387, "y": 255 }, "expect": { "log": "[evt] branch toss n=1" } },
     { "frames": 15, "screenshot": "toss.png" },
     { "frames": 60, "expect": { "log": "[evt] branch land n=1" } },
     { "frames": 1, "expect": { "log": "[evt] camp flare" } },
@@ -26,7 +26,7 @@
     { "frames": 1, "expect": { "log": "[evt] hint fire hide" } },
     { "frames": 10, "screenshot": "flare.png" },
 
-    { "tap": { "x": 262, "y": 262 }, "expect": { "log": "[evt] branch toss n=2", "text": "привал" } },
+    { "tap": { "x": 387, "y": 255 }, "expect": { "log": "[evt] branch toss n=2", "text": "привал" } },
     { "frames": 60, "expect": { "log": "[evt] branch land n=2" } },
     { "frames": 460, "expect": { "log": "[evt] branch burnt n=2" } },
 

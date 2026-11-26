@@ -1,5 +1,5 @@
 // Камера-режиссёр. Третье лицо; на ходу сама меняет план, на привале — план «на костёр»,
-// на онбординге — общий план, где герой слева от карточки. Планы — `shots.ts`.
+// в лагере — тот же ракурс с местом под карточку итога, на онбординге — общий план, где герой слева от карточки. Планы — `shots.ts`.
 //
 // Сколько держится план на ходу. Мерило — путь: план держится 22–66 м (20–60 с шага на ×1), то есть
 // реальное время делится на ускорение, но не короче 5–8 с — иначе на ×60 кадр мелькал бы раз в
@@ -22,13 +22,15 @@
 // в кадре, а за ними поворачивается мир; взгляд вдобавок чуть ведёт в сторону наклона (LOOK_GAZE). Вне
 // привала цель — 0, и камера плавно возвращается к плану.
 //
+// Где на экране макушка героя — `heroHead` (для пузыря мысли), пишется вне хода и ещё секунду после.
+//
 // Лог для тестов: `[evt] shot <имя> n=<номер смены> [hold=<с до следующей смены>s]` (n=0 — при запуске);
 // `[evt] shot look yaw=… pitch=…` — показанный поворот взгляда сдвинулся на ≥ 10°.
 import { speed } from "../core/clock"
 import { evt } from "../core/events"
-import { distance, LOOK_LIMIT, look, mode } from "../core/state"
+import { distance, heroHead, LOOK_LIMIT, look, mode } from "../core/state"
 import { Hero } from "./hero"
-import { BEHIND, CAMP, campFocus, START, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
+import { BEHIND, CAMP, campFocus, FINISH, START, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
 import { groundHeight, onOriginShift, SEA_LEVEL, trailPoint } from "./trail"
 
 const HOLD_MIN = 20 // с на ×1 — сколько держится план на ходу (≈ 22–66 м пути)
@@ -49,6 +51,8 @@ const MIN_RADIUS = 3.5 // м — по земле от героя: ближе к�
 const LOOK_RATE = 7 // 1/с — сглаживание осмотра: за пальцем без рывков, наклон без дрожи
 const LOOK_LOG_STEP = 10 // ° — как часто писать `shot look`
 const LOOK_GAZE = 0.25 // доля осмотра, на которую взгляд ещё и поворачивается (точка облёта уходит от центра)
+const HEAD_UP = 0.3 // м над макушкой — откуда растёт хвост мысли
+const HEAD_GRACE = 1 // с после ухода с привала ещё пишем `heroHead`: пузырь гаснет на месте
 const LOOK_ORBIT_PITCH = 0.7 // доля тангажа на облёт по высоте: смотришь вверх — камера опускается
 
 const smootherstep = (g: number): number => g * g * g * (g * (g * 6 - 15) + 10)
@@ -153,6 +157,7 @@ export class CameraRig extends System<"cameraRig"> {
   private lookYaw = 0
   private lookPitch = 0
   private lookLogged = { yaw: 0, pitch: 0 }
+  private headFor = 0 // с — сколько ещё писать `heroHead`
 
   onAttach(): void {
     // Сглаженная поза хранится относительно героя — перенос центра мира её не касается;
@@ -198,6 +203,28 @@ export class CameraRig extends System<"cameraRig"> {
     if (this.blend >= 1) this.from = null
     this.last = pose
     this.apply(pose, c.hero, step)
+    this.head(hero, step)
+  }
+
+  /** Макушка героя на экран → `heroHead`. Только вне хода (+ HEAD_GRACE) и при сдвиге больше 0,5 px. */
+  private head(hero: Hero, dt: number): void {
+    this.headFor = mode.value === "walk" ? Math.max(0, this.headFor - dt) : HEAD_GRACE
+    if (this.headFor <= 0) return
+    const cam = this.scene.camera
+    const p = hero.position
+    const top = new Vec3(p.x, p.y + Hero.HEIGHT * (1 - Hero.SIT_DROP * hero.sitting) + HEAD_UP, p.z)
+    if (cam.forward.dot(top.sub(cam.worldPosition)) <= 0) {
+      if (heroHead.peek() !== null) heroHead.value = null
+      return
+    }
+    const w = device.width
+    const h = device.height
+    const ndc = Mat4.perspective(cam.fov * DEG2RAD, w / h, cam.near, cam.far).mul(cam.worldMatrix.invert()).transformPoint(top)
+    const x = ((ndc.x + 1) / 2) * w
+    const y = ((1 - ndc.y) / 2) * h
+    const was = heroHead.peek()
+    if (was && Math.abs(was.x - x) < 0.5 && Math.abs(was.y - y) < 0.5) return
+    heroHead.value = { x, y }
   }
 
   /** Решает, какой план сейчас: по режиму и по таймеру на ходу. */
@@ -206,7 +233,8 @@ export class CameraRig extends System<"cameraRig"> {
     if (m !== this.lastMode) {
       const from = this.lastMode
       this.lastMode = m
-      if (m === "camp" || m === "finish") this.cut(CAMP, BLEND_CAMP, c) // лагерь — тот же план
+      if (m === "camp") this.cut(CAMP, BLEND_CAMP, c)
+      else if (m === "finish") this.cut(FINISH, BLEND_CAMP, c) // лагерь: тот же ракурс, место под карточку
       else if (m === "walk") {
         const first = from === "start" || from === ""
         if (first) this.newHold(HOLD_FIRST_MIN, HOLD_FIRST_MAX)

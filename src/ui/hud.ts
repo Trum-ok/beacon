@@ -1,4 +1,4 @@
-// HUD поверх 3D (приложение горизонтальное; поля — `comfort-*`, вырез в ландшафте учтён): сверху — режим и километры слева, ускорение ×1 / ×10 / ×60 справа; снизу справа —
+// HUD поверх 3D (приложение горизонтальное; поля — `comfort-*`, вырез в ландшафте учтён): сверху — режим и километры слева, ускорение ×1 / ×10 / ×60 справа (только на ходу: на привале и в лагере времени не ускоряем); снизу справа —
 // «Закончить»; под километрами — тихая строка задачи «над чем работаю» (если она есть). Центр экрана свободен: тап по сцене — «взял / положил» (`device/touch.ts`), а
 // UIButton забирает тап себе. Пока телефон лежит (идёт), HUD приглушён; на привале — в полную силу.
 // HUD читает signal'ы ядра; ускорение — `setSpeed`, конец сессии — колбэк `onFinish` из boot.
@@ -106,7 +106,7 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
 
   const speeds = UIRow(SPEEDS.map(speedButton))
     .named("hud-speed")
-    .style({ ...pill, px: 2, gap: 0, display: () => (mode.value === "finish" ? "none" : "flex") })
+    .style({ ...pill, px: 2, gap: 0, display: () => (mode.value === "walk" ? "flex" : "none") })
 
   const finish = UIButton(
     UIImage(assetIcon("lucide:tent")).style({ width: 16, height: 16, tintColor: THEME.text }),

@@ -13,7 +13,8 @@
 // Привал откликается сразу: ускорение ×10–×60 двигает только шаг по тропе — остановка, отход и
 // посадка идут в реальном времени, «взял» → стоит за STOP_TIME, сидит за ~1,3 с.
 // Ветку бросает человек (из-под края кадра, «из руки»); герой откликается на вспышку (`bus "flare"`):
-// отшатывается от пламени, подпрыгивает и снова тянется к огню (STARTLE).
+// отшатывается от пламени, подпрыгивает и снова тянется к огню (STARTLE). Отклик непрерывный: новая
+// вспышка посреди прошлой не сбрасывает позу, а добирает её (и всё слабее — привыкает к частым веткам).
 import { clock, speed } from "../core/clock"
 import { bus, evt, type Mode } from "../core/events"
 import { distance, mode } from "../core/state"
@@ -52,6 +53,8 @@ const SIT_LEAN = 9 // ° — сидя чуть тянется к огню
 const STARTLE_TIME = 1.1 // с — отклик на вспышку от ветки
 const STARTLE_LEAN = 16 // ° — отшатывается назад
 const STARTLE_HOP = 0.06 // м — и подпрыгивает
+const STARTLE_UP = 14 // 1/с — как быстро отшатывается (рывок, но без скачка позы)
+const STARTLE_DOWN = 5 // 1/с — как мягко поза идёт за спадом
 
 const COLORS = {
   body: "#f2784b",
@@ -68,6 +71,10 @@ const yawOf = (dir: Vec3): number => (Math.atan2(-dir.x, -dir.z) * 180) / Math.P
 const onGround = (x: number, z: number): Vec3 => new Vec3(x, groundHeight(x, z), z)
 
 export class Hero extends System<"hero"> {
+  /** Рост и осадка сидя — для камеры (где макушка на экране). */
+  static readonly HEIGHT = HEIGHT
+  static readonly SIT_DROP = SIT_DROP
+
   private root!: Node // у ног, поворот
   private rig!: Node // покачивание, наклон, дыхание, посадка (опора — у ног)
   private pack!: Node
@@ -94,7 +101,8 @@ export class Hero extends System<"hero"> {
   private camps = 0 // сколько раз за запуск сходил к костру — номер в логах привала
   private wantCamp = false // режим «привал» (телефон в руках)
   private campAt = 0 // this.time, когда взяли телефон — для `in=` в логах
-  private startle = 0 // 1 → 0 — отклик на вспышку
+  private startle = 0 // 1 → 0 — сила отклика на вспышку (спадает линейно)
+  private jolt = 0 // показанный отклик: догоняет `startle` быстро вверх, мягко вниз
   private offFlare: (() => void) | null = null
 
   onAttach(): void {
@@ -141,7 +149,10 @@ export class Hero extends System<"hero"> {
       if (s) this.spot = { d: s.d, anchor: by(s.anchor), seat: by(s.seat), fire: by(s.fire) }
     })
 
-    this.offFlare = bus.on("flare", () => { if (this.seated) this.startle = 1 })
+    this.offFlare = bus.on("flare", () => {
+      // уже отшатнулся — добирает меньше: на частые ветки не дёргается, а держится чуть назад
+      if (this.seated) this.startle = Math.max(this.startle, 1 - 0.45 * this.jolt)
+    })
 
     this.yaw = yawOf(trailDirection(distance.value + LOOK_AHEAD))
     this.prevMode = mode.value
@@ -173,6 +184,8 @@ export class Hero extends System<"hero"> {
     // dt — реальные секунды кадра (плавность — в реальном времени); путь — в игровом `clock.dt`
     this.time += dt
     this.startle = Math.max(0, this.startle - dt / STARTLE_TIME)
+    const want = this.startle * this.startle * (3 - 2 * this.startle)
+    this.jolt += (want - this.jolt) * (1 - Math.exp(-(want > this.jolt ? STARTLE_UP : STARTLE_DOWN) * dt))
     const m = mode.value
     if (m !== this.prevMode) this.onMode(m, this.prevMode)
     this.prevMode = m
@@ -370,9 +383,8 @@ export class Hero extends System<"hero"> {
     // сидя: ниже и шире (заглушка позы «по-турецки»), чуть тянется к огню
     const sy = (1 - SIT_DROP * sit) * (1 + (step - 0.5) * 2 * SQUASH * pace + breath)
     const side = 1 / Math.sqrt(sy) // объём сохраняется
-    // вспышка: резко назад и вверх (первая треть), потом плавно обратно к огню
-    const g = 1 - this.startle
-    const jolt = this.startle > 0 ? (g < 0.25 ? Math.sin((g / 0.25) * (Math.PI / 2)) : Math.pow(this.startle / 0.75, 2)) : 0
+    // вспышка: быстро назад и вверх, потом плавно обратно к огню
+    const jolt = this.jolt
     this.rig.position = [0, BOB * step * pace + STARTLE_HOP * jolt, 0]
     this.rig.quaternion = Quat.fromEuler(-LEAN * pace - SIT_LEAN * sit + STARTLE_LEAN * jolt, 0, ROLL * Math.sin(this.phase) * pace)
     this.rig.scale = [side, sy * (1 + 0.06 * jolt), side]

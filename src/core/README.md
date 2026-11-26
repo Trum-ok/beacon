@@ -21,7 +21,8 @@
   - `biome` — биом под героем (id из `scene/biome.ts`), пишет только сцена (`Sky`);
   - привал (#38): `look` `{yaw, pitch}` — осмотр, пишет только `device/`, читает камера; `LOOK_LIMIT`
     — пределы осмотра; `fireHit.test(x, y)` — попадание касания в огонь, ставит `scene/camp.ts`,
-    спрашивает `device/touch.ts`.
+    спрашивает `device/touch.ts`; `heroHead` — макушка героя на экране (px), пишет `scene/camera.ts`
+    вне хода, читает пузырь мысли (`ui/thought.ts`).
 - `save.ts` — `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `loadSave()` /
   `writeSave()`.
 - `clock.ts` — игровые часы `clock.dt` / `clock.now` и ускорение `speed` / `setSpeed()` (ускоряет
