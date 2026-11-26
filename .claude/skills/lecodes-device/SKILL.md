@@ -97,6 +97,6 @@ init/sync/build` (Xcode / Android Studio); web — `dev --web`, web player, бр
 
 ## 6. Грабли
 
-- `lecodes web dev --https` (Web Lite, 3D/2D пока не показывает) обещает браузеру «motion sensors»,
+- `lecodes web dev --https` (Web Lite; 3D рисует, хотя `--help` говорит обратное — проверено #10) обещает браузеру «motion sensors»,
   но по `device.md` `device.motion` в вебе `available=false` — не рассчитывать.
 - iOS: переключатель «Без звука» глушит `AudioPlayer`; iOS останавливает его в фоне, Android — нет.
