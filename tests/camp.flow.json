@@ -11,7 +11,7 @@
     { "frames": 10, "expect": { "log": "[evt] hero leave n=1" } },
     { "frames": 60, "expect": { "log": "[evt] hero sit n=1" } },
     { "frames": 120 },
-    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "tap": { "x": 300, "y": 300 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 1, "expect": { "log": "[evt] haptic light walk" } },
     { "frames": 1, "expect": { "log": "[evt] camp embers" } },
     { "frames": 5, "expect": { "log": "[evt] hero stand n=1" } },
@@ -22,12 +22,12 @@
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
     { "frames": 60, "expect": { "log": "[evt] hero leave n=2" } },
     { "frames": 15 },
-    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "tap": { "x": 300, "y": 300 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 20 },
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
     { "frames": 1, "expect": { "log": "[evt] camp relight" } },
     { "frames": 60, "expect": { "log": "[evt] hero sit n=2" } },
-    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "tap": { "x": 300, "y": 300 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 60, "expect": { "log": "[evt] hero back n=2" } },
     { "frames": 5, "expect": { "text": "идёт" } }
   ]

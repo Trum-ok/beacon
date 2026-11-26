@@ -13,10 +13,12 @@ export const haptic = (style: HapticStyle, why: string): void => {
   evt("haptic", style, why)
 }
 
-/** Отклик на «взял / положил»: сели у костра — мягкий тычок, пошли дальше — лёгкий. */
+/** Отклик на «взял / положил»: сели у костра — мягкий тычок, пошли дальше — лёгкий; ветка в огне — плотный. */
 export const wireHaptics = (): void => {
   bus.on("mode", (to, from) => {
     if (from === "walk" && to === "camp") haptic("medium", "camp")
     else if (from === "camp" && to === "walk") haptic("light", "walk")
   })
+  // ветка упала в огонь — плотный толчок вместе со снопом искр
+  bus.on("flare", () => haptic("heavy", "branch"))
 }
