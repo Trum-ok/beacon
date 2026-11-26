@@ -11,6 +11,7 @@ import { Trail } from "./scene/trail"
 import { createWorld } from "./scene/world"
 import { mountHud } from "./ui/hud"
 import { showOnboarding } from "./ui/onboarding"
+import { mountThought } from "./ui/thought"
 
 export const boot = (): void => {
   const scene = createWorld()
@@ -24,6 +25,7 @@ export const boot = (): void => {
   wireAi()
 
   mountHud(scene)
+  mountThought(scene)
   installHoldingSource(scene)
   scene.open()
   evt("boot")

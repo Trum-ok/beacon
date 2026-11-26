@@ -1,0 +1,13 @@
+{
+  "name": "thought-timeout",
+  "fixtures": "thought-ai.fixtures.json",
+  "steps": [
+    { "frames": 5, "expect": { "log": "[evt] state start→walk" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 1, "expect": { "log": "[evt] state walk→camp" } },
+    { "clock": "+4s" },
+    { "frames": 5, "expect": { "log": "[ai] thought client-fallback: timeout" } },
+    { "frames": 60, "expect": { "log": "[evt] thought 2", "text": "Хорошо идём.\nПосидим немного.", "notText": "Отчёт подождёт у огня." } },
+    { "frames": 30, "expect": { "notText": "Отчёт подождёт у огня." } }
+  ]
+}

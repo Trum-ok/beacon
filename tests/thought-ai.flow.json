@@ -1,0 +1,12 @@
+{
+  "name": "thought-ai",
+  "fixtures": "thought-ai.fixtures.json",
+  "steps": [
+    { "frames": 5, "expect": { "log": "[evt] state start→walk" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 5, "expect": { "log": "[ai] thought source=ai" } },
+    { "frames": 60, "expect": { "log": "[evt] thought 2", "text": "Отчёт подождёт у огня.\nЯ пока посчитаю искры." }, "screenshot": "thought-ai.png" },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] putdown touch" } },
+    { "frames": 40, "expect": { "log": "[evt] state camp→walk", "notText": "Отчёт подождёт у огня." } }
+  ]
+}

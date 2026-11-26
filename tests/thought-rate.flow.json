@@ -1,0 +1,17 @@
+{
+  "name": "thought-rate",
+  "steps": [
+    { "frames": 5, "expect": { "log": "[evt] state start→walk" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 60, "expect": { "log": "[evt] thought 2", "text": "Посидим немного." } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] putdown touch" } },
+    { "frames": 40, "expect": { "notText": "Посидим немного." } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 60, "expect": { "log": "[evt] thought skip", "notText": "Посидим немного." } },
+    { "frames": 30000 },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] putdown touch" } },
+    { "frames": 10 },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 60, "expect": { "log": "[evt] thought 1", "text": "Ветер пахнет травой." } }
+  ]
+}

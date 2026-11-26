@@ -1,0 +1,9 @@
+{
+  "name": "thought-server",
+  "steps": [
+    { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [2.4, "отчёт по продажам", 0],
+      "expect": { "result": { "source": "fallback", "reason": "unavailable", "data": { "lines": ["Хорошо идём.", "Посидим немного."] } } } },
+    { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [0, "", 19],
+      "expect": { "result": { "source": "fallback", "data": { "lines": ["Ветер пахнет травой."] } } } }
+  ]
+}
