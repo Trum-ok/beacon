@@ -98,7 +98,7 @@
   `lecodes publish`. **В основной checkout manifest не класть и `lecodes link` там не делать**: CLI ищет
   корень вверх по `.lecodes/manifest.json`, и все ворктри в `.claude/worktrees/` начнут собирать и
   тестировать код основного checkout.
-- Аудит и уборка ворктри — `bash .claude/skills/orchestrator/scripts/wt-status.sh` (`--clean`), вливание — `land.sh`.
+- Аудит и уборка ворктри — `bash .claude/skills/orchestrator/scripts/wt-status.sh` (`--clean`), вливание — `bash .claude/skills/orchestrator/scripts/land.sh N…`.
 - `lecodes dev` — одновременно только один. Пока он работает, `render` и `call` всех сессий ходят в
   его бэкенд и его данные; `lecodes test` — нет, у него всегда своя база.
 
