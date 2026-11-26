@@ -40,3 +40,11 @@ export const task = signal("")
 /** Сид тропы: один сид — та же тропа где угодно. Создаётся при первом запуске и хранится
  *  (`core/save.ts`); в рантайме не меняется. */
 export const seed = signal(saved.seed)
+
+/** Биом, в котором сейчас герой: id из `scene/biome.ts` ("beach" | "jungle" | "meadow"). Пишет
+ *  только сцена (#37); ui и ai читают (итог сессии, журнал). */
+export const biome = signal("beach")
+
+/** Осмотр на привале (#38): смещение взгляда от плана, градусы. Пишет только `device/` (наклон
+ *  или свайп), читает камера; вне привала — 0. */
+export const look = signal({ yaw: 0, pitch: 0 })

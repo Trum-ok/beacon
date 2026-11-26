@@ -1,8 +1,9 @@
 // Общая шина событий: области не знают друг о друге, только об этих событиях.
 // SDK не даёт общего Emitter (только у scene/node/aspect свои), поэтому — свой маленький.
 
-/** Режим путешествия = состояние StateMachine (`core/game.ts`). recap / finish — позже. */
-export type Mode = "start" | "walk" | "camp"
+/** Режим путешествия = состояние StateMachine (`core/game.ts`). finish — лагерь после
+ *  «Закончить» (#31); recap — позже. */
+export type Mode = "start" | "walk" | "camp" | "finish"
 
 export type GameEvents = {
   /** Единое событие «взял / положил»: true — взял (привал), false — положил (идёт). */
@@ -13,10 +14,12 @@ export type GameEvents = {
   sit: (seated: boolean) => void
   /** Мысль героя готова (от ИИ или фоллбэк) — показывает ui. */
   thought: (lines: string[]) => void
+  /** Просьба подбросить ветку в костёр (жест на привале, #38). Шлёт ui/device, ловит `scene/camp.ts`. */
+  toss: () => void
 }
 
 type Handlers = { [K in keyof GameEvents]: GameEvents[K][] }
-const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [] }
+const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [], toss: [] }
 
 export const bus = {
   on<K extends keyof GameEvents>(name: K, fn: GameEvents[K]): () => void {
