@@ -1,5 +1,7 @@
 {
   "name": "finish-busy",
+  "width": 844,
+  "height": 390,
   "fixtures": "finish-busy.fixtures.json",
   "steps": [
     { "tap": "start", "expect": { "log": "[evt] begin no-task" } },

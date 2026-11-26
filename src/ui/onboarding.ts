@@ -1,7 +1,8 @@
 // Онбординг в один экран: «Положи телефон — он пойдёт. Возьми — вы отдохнёте» + необязательное
 // поле «над чем работаю» (с пометкой, что текст уходит в модель) + «В путь». Приложение горизонтальное:
-// карточка слева во всю высоту экрана (по центру), герой на тропе — справа от неё (план `START`). В
-// портрете (не основной) — карточка снизу во всю ширину. Контракт: `onStart(task)` — ровно один раз на показ; «Закончить» в HUD
+// карточка справа во всю высоту экрана (по центру), герой на тропе и море — слева от неё (план `START`).
+// Как и мысль на привале и итог в лагере: текст справа, мир слева. В портрете (не основной) — карточка
+// снизу во всю ширину. Контракт: `onStart(task)` — ровно один раз на показ; «Закончить» в HUD
 // показывает онбординг снова (boot).
 import { distance } from "../core/state"
 import { formatDistance } from "./format"
@@ -128,12 +129,12 @@ const build = (): Onboarding => {
   const widget = UIWidget(card)
     .named("onboarding")
     .style({
-      left: "comfort-left",
+      right: "comfort-right",
       top: "comfort-top",
       bottom: "comfort-bottom",
       width: THEME.side,
       justifyContent: "center",
-      $portrait: { right: THEME.pad, width: "auto", justifyContent: "flex-end" },
+      $portrait: { left: THEME.pad, width: "auto", justifyContent: "flex-end" },
     })
 
   return { widget, input, button }
@@ -141,7 +142,7 @@ const build = (): Onboarding => {
 
 let current: Onboarding | null = null
 
-/** «В путь»: одна отправка на показ, потом карточка уезжает влево. */
+/** «В путь»: одна отправка на показ, потом карточка уезжает вправо. */
 const start = (): void => {
   const cb = pending
   if (!cb || !current) return
@@ -151,7 +152,7 @@ const start = (): void => {
   input.blur()
   device.vibrate("light")
   widget
-    .animateTo({ opacity: 0, transform: "translateX(-40px)", duration: THEME.ms.exit, commit: false })
+    .animateTo({ opacity: 0, transform: "translateX(40px)", duration: THEME.ms.exit, commit: false })
     .finished.then(() => {
       if (pending === null) widget.hide() // если за время анимации его не показали снова
     })
@@ -171,5 +172,5 @@ export const showOnboarding = (scene: Scene, onStart: (task: string) => void): v
   card.input.value = ""
   card.widget.style({ opacity: 1, transform: "translateX(0px)" })
   card.widget.show()
-  card.widget.animateFrom({ opacity: 0, transform: "translateX(-40px)", duration: THEME.ms.enter })
+  card.widget.animateFrom({ opacity: 0, transform: "translateX(40px)", duration: THEME.ms.enter })
 }

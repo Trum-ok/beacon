@@ -1,10 +1,12 @@
 {
   "name": "thought-timeout",
+  "width": 844,
+  "height": 390,
   "fixtures": "thought-ai.fixtures.json",
   "steps": [
     { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
     { "frames": 5, "expect": { "log": "[evt] state start→walk" } },
-    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "tap": { "x": 420, "y": 200 }, "expect": { "log": "[evt] pickup touch" } },
     { "frames": 1, "expect": { "log": "[evt] state walk→camp" } },
     { "clock": "+4s" },
     { "frames": 5, "expect": { "log": "[ai] thought client-fallback: timeout" } },
