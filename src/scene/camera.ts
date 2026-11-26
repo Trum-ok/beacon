@@ -9,7 +9,7 @@ import { evt } from "../core/events"
 import { mode } from "../core/state"
 import { Hero } from "./hero"
 import { CAMP, campFocus, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
-import { groundHeight } from "./trail"
+import { groundHeight, onOriginShift, SEA_LEVEL } from "./trail"
 
 const HOLD_MIN = 20 // с — сколько держится план на ходу
 const HOLD_MAX = 60
@@ -17,7 +17,7 @@ const HOLD_FIRST = 30 // первая смена в сессии — не поз
 const BLEND = 3 // с — переход между планами на ходу
 const BLEND_CAMP = 2.2 // с — на привал и обратно (быстрее: это ответ на действие человека)
 const FOLLOW = 3 // 1/с — сглаживание позы относительно героя
-const CLEARANCE = 0.5 // м — камера не ниже земли + столько
+const CLEARANCE = 0.5 // м — камера не ниже земли (и воды) + столько
 
 const smootherstep = (g: number): number => g * g * g * (g * (g * 6 - 15) + 10)
 const wrapRad = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
@@ -108,6 +108,17 @@ export class CameraRig extends System<"cameraRig"> {
   private fov = 0
 
   onAttach(): void {
+    // Сглаженная поза хранится относительно героя — перенос центра мира её не касается;
+    // в координатах сцены между кадрами живёт только `last` (снимок для перехода).
+    onOriginShift((dx, dz) => {
+      const l = this.last
+      if (!l) return
+      this.last = {
+        eye: new Vec3(l.eye.x + dx, l.eye.y, l.eye.z + dz),
+        target: new Vec3(l.target.x + dx, l.target.y, l.target.z + dz),
+        fov: l.fov,
+      }
+    })
     evt("shot", `${this.shot.name} n=0`) // до старта: план держится, пока не пошёл
   }
 
@@ -215,7 +226,7 @@ export class CameraRig extends System<"cameraRig"> {
       this.fov = mix(this.fov, pose.fov, k)
     }
     const eye = hero.add(this.eyeOff)
-    eye.y = Math.max(eye.y, groundHeight(eye.x, eye.z) + CLEARANCE)
+    eye.y = Math.max(eye.y, Math.max(groundHeight(eye.x, eye.z), SEA_LEVEL) + CLEARANCE)
     const cam = this.scene.camera
     cam.position = [eye.x, eye.y, eye.z]
     const t = hero.add(this.targetOff)

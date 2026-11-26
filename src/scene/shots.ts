@@ -46,13 +46,14 @@ export const BEHIND: Shot = {
   }),
 }
 
-/** Сбоку на тропе: камера едет рядом чуть впереди, герой медленно её обгоняет. */
+/** Сбоку на тропе, со стороны моря (слева по ходу; справа дюны и пальмы — в них камере нельзя):
+ *  камера едет рядом чуть впереди, герой медленно её обгоняет; за ним — дюны. */
 export const SIDE: Shot = {
   name: "side",
   pose: (c) => {
     const lead = 2.5 - 2.5 * smoothstep(Math.min(1, c.time / 45)) // чуть впереди → вровень
     return {
-      eye: near(c, 8, 1.4, lead),
+      eye: near(c, -9.5, 1.5, lead),
       target: near(c, 0, 0.8, 0.6 * c.pace),
       fov: 35,
     }
@@ -66,7 +67,7 @@ export const WALK_SHOTS: Shot[] = [BEHIND, SIDE]
  *  `campFocus.get = () => camp.firePosition`. `null` — кадрируем одного героя. */
 export const campFocus: { get: () => Vec3 | null } = { get: () => null }
 
-/** Привал: тёплый средний план чуть сверху, сбоку-спереди; в кадре герой и костёр. */
+/** Привал: тёплый средний план чуть сверху, сбоку-спереди со стороны моря; в кадре герой и костёр. */
 export const CAMP: Shot = {
   name: "camp",
   pose: (c) => {
@@ -84,7 +85,7 @@ export const CAMP: Shot = {
     const axis = { ...c, heading: ax, right: new Vec3(-ax.z, 0, ax.x) }
     const orbit = 0.25 * Math.sin(c.time * 0.12) // медленно «дышит» вокруг
     return {
-      eye: near(axis, 5.2, 3, 3 + orbit, mid),
+      eye: near(axis, -5.2, 3, 3 + orbit, mid),
       target: near(axis, 0, 0.5, 0.5, mid),
       fov: 40,
     }
