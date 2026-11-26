@@ -27,6 +27,7 @@
 |---|---|---|---|---|
 | `assets/audio/beach.wav` | https://freesound.org/people/amholma/sounds/376795/ «Gentle Waves – Quiet Beach» | amholma | CC0 1.0 | **файл кладёт пользователь** (`_raw/audio/beach_src.wav`); моно, loudnorm −20 LUFS (linear), кроссфейд-цикл 40 с из 0:10–0:54, WAV 32 кГц |
 | `assets/audio/campfire.wav` | https://freesound.org/people/soundofsong/sounds/650574/ «fire crackling loop» | soundofsong | CC0 1.0 | **файл кладёт пользователь** (`_raw/audio/campfire_src.wav`); моно, loudnorm −20 LUFS (linear), без обрезки (уже цикл), WAV 44.1 кГц |
+| `assets/audio/meadow.wav` | https://bigsoundbank.com/wind-in-tall-grass-s0908.html «Wind in Tall Grass» (0908) | Joseph Sardin (BigSoundBank) | CC0 1.0 | `_raw/audio/wind_src.ogg`; моно, loudnorm −20 LUFS (linear), кроссфейд-цикл 45 с из 0:06–0:55, WAV 32 кГц. Луг и, пока нет своего, джунгли (#37) |
 
 Запасной костёр (если основной не подойдёт): https://freesound.org/people/Defaultv/sounds/536935/ —
 Defaultv, CC0 1.0; не цикл → кроссфейд-цикл (вариант в `_raw/audio/build-audio.sh`).

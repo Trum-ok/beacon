@@ -21,6 +21,8 @@ OUT=assets/audio
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$OUT"
+# ONLY="meadow jungle" — собрать только эти (без исходников пляж и костёр иначе станут заглушками).
+want() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
 
 # Громкость: двухпроходный loudnorm в linear-режиме = одна постоянная поправка (не «качает» уровень,
 # стык цикла не портится). -20 LUFS для обоих; баланс эмбиент/костёр — в коде (catalog.ts).
@@ -52,6 +54,7 @@ xfade_loop() { # in out S L X rate
 [xf][body]concat=n=2:v=0:a=1[o]" -map "[o]" -ar "$6" -c:a pcm_s16le "$2"
 }
 
+if want beach; then
 # --- Пляж: ambient-beach → assets/audio/beach.wav ---
 if [ -f "$RAW/beach_src.wav" ]; then
   # Исходник 1:40, не цикл. S=10 — пропустить вступление; L=40 — длина цикла; X=4 — кроссфейд.
@@ -68,7 +71,9 @@ anoisesrc=color=pink:amplitude=0.25:sample_rate=22050:duration=20:seed=11,highpa
   norm "$TMP/beach_ph.wav" "$TMP/beach.wav" 22050
   xfade_loop "$TMP/beach.wav" "$OUT/beach.wav" 0 16 2 22050   # L кратно периоду волны 8 с
 fi
+fi
 
+if want campfire; then
 # --- Костёр: campfire → assets/audio/campfire.wav ---
 if [ -f "$RAW/campfire_src.wav" ]; then
   # Исходник — уже цикл 5 с: только моно + громкость, без обрезки (обрезка сломает стык).
@@ -84,7 +89,9 @@ aevalsrc='if(lt(random(0),0.0012),(random(1)-0.5)*1.8,0)':s=22050:d=6,highpass=f
   norm "$TMP/fire_ph.wav" "$TMP/campfire.wav" 22050
   xfade_loop "$TMP/campfire.wav" "$OUT/campfire.wav" 0 4 1 22050
 fi
+fi
 
+if want crackle; then
 # --- Ветка в огне: crackle → assets/audio/crackle.wav (своё, процедурное, #38) ---
 # Разовый звук ~1.6 с: глухое «вух» (бурый шум, быстрая атака, спад) + густой треск щелчками, который
 # редеет. Не цикл и не loudnorm (на коротком звуке он мерит плохо) — пик ограничен лимитером.
@@ -93,7 +100,9 @@ anoisesrc=color=brown:amplitude=0.9:sample_rate=22050:duration=1.6:seed=5,lowpas
 aevalsrc='if(lt(random(0),0.06*exp(-2.2*t)+0.004),(random(1)-0.5)*2,0)':s=22050:d=1.6,highpass=f=1200,lowpass=f=7500,volume=1.6[crack];\
 [whoomp][crack]amix=inputs=2:normalize=0,alimiter=limit=0.89:level=false,afade=t=out:st=1.3:d=0.3[o]" \
   -map "[o]" -ac 1 -c:a pcm_s16le "$OUT/crackle.wav"
+fi
 
+if want jungle; then
 # --- Джунгли: ambient-jungle → assets/audio/jungle.wav (#37) ---
 # Исходник 0:56, утро: птицы, сверчки. S/L подобраны мимо стуков (автор предупреждает о шорохах).
 if [ -f "$RAW/jungle_src.wav" ]; then
@@ -102,7 +111,9 @@ if [ -f "$RAW/jungle_src.wav" ]; then
 else
   echo "… нет $RAW/jungle_src.wav → assets/audio/jungle.wav как есть"
 fi
+fi
 
+if want meadow; then
 # --- Луг: ambient-meadow → assets/audio/meadow.wav (#37) ---
 # Основа — поле с птицами и сверчками (1:52), под неё ветер в траве на −9 дБ: «светло и просторно».
 if [ -f "$RAW/meadow_src.mp3" ] && [ -f "$RAW/wind_src.ogg" ]; then
@@ -112,8 +123,14 @@ if [ -f "$RAW/meadow_src.mp3" ] && [ -f "$RAW/wind_src.ogg" ]; then
 [f][w]amix=inputs=2:normalize=0:duration=shortest[o]" -map "[o]" -c:a pcm_s16le "$TMP/meadow_mix.wav"
   norm "$TMP/meadow_mix.wav" "$TMP/meadow.wav" 48000
   xfade_loop "$TMP/meadow.wav" "$OUT/meadow.wav" "${MEADOW_S:-6}" "${MEADOW_L:-45}" 4 32000
+elif [ -f "$RAW/wind_src.ogg" ]; then
+  # Пока нет основы с птицами — один ветер в траве (1:25): лучше, чем прибой вне пляжа.
+  echo "… нет $RAW/meadow_src.mp3 → луг из одного ветра"
+  norm "$RAW/wind_src.ogg" "$TMP/meadow.wav" 48000
+  xfade_loop "$TMP/meadow.wav" "$OUT/meadow.wav" "${MEADOW_S:-6}" "${MEADOW_L:-45}" 4 32000
 else
   echo "… нет $RAW/meadow_src.mp3 или $RAW/wind_src.ogg → assets/audio/meadow.wav как есть"
+fi
 fi
 
 du -h "$OUT"/*

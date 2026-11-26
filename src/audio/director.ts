@@ -6,7 +6,7 @@
 // лагерь (финиш) — как привал; «Ещё путь» — костёр затихает.
 // ветка в огне (`bus "flare"`) — разовый треск.
 // смена биома (signal `biome`) — `sound.loop("ambient-<биом>", { fade })`: эмбиенты в одной
-// группе, прежний уйдёт кроссфейдом сам. Нет своего файла у биома — звучит пляжный.
+// группе, прежний уйдёт кроссфейдом сам. Нет своего файла у биома — луг (ветер), не прибой.
 import { bus } from "../core/events"
 import { biome, mode } from "../core/state"
 import { soundDef } from "./catalog"
@@ -16,8 +16,8 @@ const CAMP_AMBIENT_VOLUME = 0.45
 /** Кроссфейд эмбиентов на стыке биомов, с: стык — сотни метров, спешить некуда. */
 const BIOME_FADE = 6
 
-/** Эмбиент биома из каталога; нет своего — пляжный. */
-const ambientOf = (id: string): string => (soundDef(`ambient-${id}`) ? `ambient-${id}` : "ambient-beach")
+/** Эмбиент биома из каталога; нет своего — луг (прибой вне пляжа ломает смену биома). */
+const ambientOf = (id: string): string => (soundDef(`ambient-${id}`) ? `ambient-${id}` : "ambient-meadow")
 
 export const wireAudio = (scene: Scene): void => {
   installSound(scene)

@@ -14,6 +14,8 @@ export type SoundDef = {
 
 export const CATALOG = {
   "ambient-beach": { src: asset("../../assets/audio/beach.wav"), volume: 0.8, group: "ambient" },
+  /** Луг: ветер в траве (пока нет основы с птицами — только он; #37). */
+  "ambient-meadow": { src: asset("../../assets/audio/meadow.wav"), volume: 0.8, group: "ambient" },
   campfire: { src: asset("../../assets/audio/campfire.wav"), volume: 0.9 },
   /** Ветка упала в огонь: «вух» и густой треск, ~1.6 с, разово (#38). */
   crackle: { src: asset("../../assets/audio/crackle.wav"), volume: 1 },
