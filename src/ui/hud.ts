@@ -1,4 +1,4 @@
-// HUD поверх 3D: сверху — режим и километры слева, ускорение ×1 / ×10 / ×60 справа; снизу справа —
+// HUD поверх 3D (приложение горизонтальное; поля — `comfort-*`, вырез в ландшафте учтён): сверху — режим и километры слева, ускорение ×1 / ×10 / ×60 справа; снизу справа —
 // «Закончить»; под километрами — тихая строка задачи «над чем работаю» (если она есть). Центр экрана свободен: тап по сцене — «взял / положил» (`device/touch.ts`), а
 // UIButton забирает тап себе. Пока телефон лежит (идёт), HUD приглушён; на привале — в полную силу.
 // HUD читает signal'ы ядра; ускорение — `setSpeed`, конец сессии — колбэк `onFinish` из boot.
@@ -100,7 +100,7 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
       gap: 6,
       alignItems: "center",
       alignSelf: "flex-start",
-      maxWidth: "72%",
+      maxWidth: 320,
       display: () => (task.value ? "flex" : "none"),
     })
 
@@ -134,13 +134,13 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
     ).style({ gap: 6 }),
   )
     .named("hud")
-    .style({ top: "comfort-top", left: THEME.pad, right: THEME.pad, display: visible, $resting: resting })
+    .style({ top: "comfort-top", left: "comfort-left", right: "comfort-right", display: visible, $resting: resting })
     .class({ resting: () => mode.value === "walk" })
 
   const bottom = UIWidget(finish)
     .named("hud-bottom")
     // в лагере снизу — карточка итога (`ui/finish.ts`), «Закончить» уже нажато
-    .style({ bottom: "comfort-bottom", right: THEME.pad, display: () => (mode.value === "walk" || mode.value === "camp" ? "flex" : "none"), $resting: resting })
+    .style({ bottom: "comfort-bottom", right: "comfort-right", display: () => (mode.value === "walk" || mode.value === "camp" ? "flex" : "none"), $resting: resting })
     .class({ resting: () => mode.value === "walk" })
 
   dot.class({ camp: () => mode.value === "camp" || mode.value === "finish" })

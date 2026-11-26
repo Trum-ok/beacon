@@ -5,8 +5,11 @@
 #   --3d: скриншот через `render --desktop` (настоящие 3D-пиксели, ~6 с) вместо headless
 # Выполняет все шаги, даже если какой-то упал; код выхода ненулевой, если упал хоть один.
 # Скриншот — в tests/.shots/verify.png (шаблон lecodes init держит его в .gitignore).
+# Вьюпорт кадра — ландшафт 844×390 («Потихоньку» горизонтальное); другой — VERIFY_SIZE=390x844.
+# Вьюпорт тестов задаёт сам flow-файл (`"width": 844, "height": 390` в конверте).
 
 export LECODES_YES=1 NO_COLOR=1
+size="${VERIFY_SIZE:-844x390}"
 png=1; host=""
 if [ "${1:-}" = "--no-png" ]; then png=0; shift
 elif [ "${1:-}" = "--3d" ]; then host="--desktop"; shift; fi
@@ -41,7 +44,7 @@ else printf '\n── lecodes test %s\n' "$*"; echo "$out" | tail -60; echo "✗
 
 if [ $png = 1 ]; then
   mkdir -p tests/.shots
-  if out=$(lecodes render $host --png tests/.shots/verify.png 2>&1); then ok+=("render ${host:-headless} → tests/.shots/verify.png")
+  if out=$(lecodes render $host --width "${size%x*}" --height "${size#*x}" --png tests/.shots/verify.png 2>&1); then ok+=("render ${host:-headless} $size → tests/.shots/verify.png")
   else printf '\n── render %s → tests/.shots/verify.png\n' "${host:-headless}"; echo "$out" | tail -20; echo "✗ render упал"; fail=1; fi
 fi
 

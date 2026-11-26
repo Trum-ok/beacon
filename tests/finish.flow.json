@@ -1,5 +1,7 @@
 {
   "name": "finish",
+  "width": 844,
+  "height": 390,
   "steps": [
     { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
     { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },

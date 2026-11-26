@@ -1,5 +1,6 @@
-// Мысль героя на привале: мягко проявляется внизу экрана, гаснет при уходе с привала.
-// Центр экрана — тап «взял / положил», верх — HUD, поэтому мысль в нижней трети. Текст без
+// Мысль героя на привале: мягко проявляется, гаснет при уходе с привала. Приложение горизонтальное:
+// герой с костром — в левой половине кадра (план `CAMP`), мысль — справа от них, между HUD сверху и
+// «Закончить» снизу (в портрете — в нижней трети). Текст без
 // кнопок и onTouchStart — касания по нему проходят в сцену (docs: runtime/touch.md).
 // Слушает только `bus` "thought" / "mode"; в ИИ и в игру не лезет.
 import { bus } from "../core/events"
@@ -20,14 +21,13 @@ export const mountThought = (scene: Scene): void => {
       fontSize: THEME.font.body,
       fontStyle: "italic",
       textAlign: "center",
-      lineHeight: "1.4em",
+      lineHeight: "1.35em",
     })
 
   const bubble = UIColumn(text)
     .named("thought-bubble")
     .style({
-      alignSelf: "center",
-      maxWidth: 320,
+      maxWidth: 300,
       bgColor: THEME.panel,
       borderRadius: THEME.radius,
       px: THEME.pad + 4,
@@ -37,11 +37,14 @@ export const mountThought = (scene: Scene): void => {
   const box = UIWidget(bubble)
     .named("thought")
     .style({
-      left: THEME.pad * 2,
-      right: THEME.pad * 2,
-      bottom: "safe-bottom",
-      pb: 96, // над жестовой полосой и будущими нижними кнопками
+      // справа, по вертикали — между ускорением сверху (44 + поле) и «Закончить» снизу
+      right: "comfort-right",
+      top: 64,
+      bottom: 72,
+      width: 300,
+      justifyContent: "center",
       alignItems: "center",
+      $portrait: { left: THEME.pad * 2, width: "auto", bottom: 96, justifyContent: "flex-end" },
       opacity: 0,
       display: "none",
     })

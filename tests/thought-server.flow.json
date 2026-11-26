@@ -1,5 +1,7 @@
 {
   "name": "thought-server",
+  "width": 844,
+  "height": 390,
   "steps": [
     { "call": "src/ai/thought.server.ts#thinkAtCamp", "as": "dev1", "args": [2.4, "отчёт по продажам", 0],
       "expect": { "result": { "source": "fallback", "reason": "unavailable", "data": { "lines": ["У тебя — «отчёт по продажам».", "У меня — костёр. Честно поделили."] } } } },

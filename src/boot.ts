@@ -20,6 +20,9 @@ import { showOnboarding } from "./ui/onboarding"
 import { mountThought } from "./ui/thought"
 
 export const boot = (): void => {
+  // Приложение горизонтальное: телефон лежит на столе боком. Desktop и headless вызов игнорируют —
+  // там вьюпорт задают тесты и verify.sh (844×390). Ориентация не скачет → не скачет и `attitude`.
+  app.setOrientation("landscape")
   const scene = createWorld()
     .system(Game) // правила и часы — первыми в кадре
     .system(Trail)

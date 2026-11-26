@@ -1,5 +1,7 @@
 {
   "name": "session",
+  "width": 844,
+  "height": 390,
   "steps": [
     { "expect": { "node": "onboarding", "text": "Положи телефон — он пойдёт." }, "screenshot": "onboarding.png" },
     { "type": "task", "text": "дописать главу" },

@@ -1,5 +1,7 @@
 {
   "name": "save",
+  "width": 844,
+  "height": 390,
   "clients": { "me": {} },
   "steps": [
     { "client": "me", "expect": { "log": "[evt] load seed=", "node": "onboarding", "notNode": "total" } },

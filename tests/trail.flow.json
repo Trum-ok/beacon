@@ -1,5 +1,7 @@
 {
   "name": "trail",
+  "width": 844,
+  "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] trail check seed=12345 1km=0.94,0.97,941.80 300km=-26.90,0.95,283116.26" } },
     { "frames": 1, "expect": { "log": "[evt] flora check seed=12345 palm=134 bush=373 rock=180 tuft=1204 corridor=0" } },
