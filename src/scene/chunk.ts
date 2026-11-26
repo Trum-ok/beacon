@@ -1,9 +1,11 @@
 // Кусок мира: полоса земли поперёк тропы на CHUNK метров продвижения + растительность на ней.
 // Земля — сетка в координатах (s, u): ряд вершин — отрезок при постоянном z, поэтому соседние
-// куски делят крайний ряд точно и швов нет. Строится по номеру куска и сиду — порядок не важен.
+// куски делят крайний ряд точно и швов нет. Грани плоские (low-poly), а цвет — из текстуры куска:
+// зоны (тропа, мокрый песок, трава) переходят плавно, без ступенек по треугольникам.
+// Строится по номеру куска и сиду — порядок не важен.
 import { biomeAt, type Biome } from "./biome"
 import { BEACH_FLORA, floraMesh } from "./flora"
-import { MeshBuilder, type Part } from "./geo"
+import { flatGeometry } from "./geo"
 import { litColor } from "./materials"
 import { lerp, noise2, rng, smooth } from "./noise"
 import { type pathFor, toScene, TRAIL_WIDTH } from "./path"
@@ -16,7 +18,7 @@ const ROW = 2
 /** Смещения столбцов сетки поперёк тропы, м: мельче у тропы, крупнее к краям (море — далеко). */
 const COLUMNS: number[] = (() => {
   const half = TRAIL_WIDTH / 2
-  const u = new Set<number>([0, half, -half, half + 0.35, -half - 0.35])
+  const u = new Set<number>([0, half, -half, half - 0.3, 0.3 - half, half + 0.35, -half - 0.35])
   const run = (from: number, to: number, step: number) => { for (let x = from; x <= to + 1e-6; x += step) u.add(Math.round(x * 100) / 100) }
   run(-110, -30, 8)
   run(-30, -2, 1.5)
@@ -41,24 +43,54 @@ export type Chunk = {
 
 type Path = ReturnType<typeof pathFor>
 
-/** Цвет грани земли по зоне: тропа, мокрый песок, дно, сухой песок с пятнами травы. x, z — истинные. */
-const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: number): string => {
-  const g = b.ground
-  const au = Math.abs(u)
-  if (au < TRAIL_WIDTH / 2) return g.trail
-  if (h < -0.5) return g.seabed
-  if (h < 0.28) return g.wet
-  if (u > 2.5) {
-    // трава — пятнами, чаще вглубь суши
-    const n = 0.5 + 0.5 * noise2(x / 9, z / 9, S + 5) + smooth(10, 45, u) * 0.35
-    if (n > 1.0) return g.grass
-    if (n > 0.86) return g.grassDry
+/** Текселей текстуры земли на ячейку сетки (по каждой оси): переход цвета мягкий и внутри ячейки. */
+const TEX_K = 3
+/** Размер текстуры земли куска: тексель — точка сетки (s, u), вершина сетки — центр своего текселя. */
+const TEX_W = (COLUMNS.length - 1) * TEX_K + 1
+const TEX_H = (CHUNK / ROW) * TEX_K + 1
+
+type Rgb = [number, number, number]
+const rgb = (hex: string): Rgb => {
+  const n = parseInt(hex.slice(1, 7), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+const palettes = new Map<string, Record<keyof Biome["ground"], Rgb>>()
+const palette = (b: Biome) => {
+  let p = palettes.get(b.name)
+  if (!p) {
+    p = Object.fromEntries(Object.entries(b.ground).map(([k, v]) => [k, rgb(v)])) as Record<keyof Biome["ground"], Rgb>
+    palettes.set(b.name, p)
   }
-  return noise2(x / 9, z / 9, S + 9) > 0.4 ? g.sandLight : g.sand
+  return p
 }
 
-/** Земля куска: вершины — от якоря (ax, s0), цвета — по истинным координатам. */
-const buildGround = (path: Path, index: number, b: Biome, ax: number): Part[] => {
+/** Цвет земли в истинной точке: зоны (тропа, дно, мокрый песок, трава, песок) смешиваются плавно.
+ *  Пишет r, g, b в `out` с позиции `o`. */
+const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: number, out: Uint8Array, o: number): void => {
+  const p = palette(b)
+  const c: Rgb = [...p.sand]
+  const mix = (to: Rgb, w: number) => {
+    if (w <= 0) return
+    for (let k = 0; k < 3; k++) c[k] += (to[k] - c[k]) * w
+  }
+  mix(p.sandLight, smooth(0.3, 0.55, noise2(x / 9, z / 9, S + 9)))
+  // трава — пятнами, чаще вглубь суши; у тропы не растёт
+  const dune = smooth(2.5, 5, u)
+  if (dune > 0) {
+    const n = 0.5 + 0.5 * noise2(x / 9, z / 9, S + 5) + smooth(10, 45, u) * 0.35
+    mix(p.grassDry, smooth(0.8, 0.92, n) * dune)
+    mix(p.grass, smooth(0.94, 1.06, n) * dune)
+  }
+  mix(p.wet, 1 - smooth(0.1, 0.4, h))
+  mix(p.seabed, 1 - smooth(-0.8, -0.3, h))
+  const half = TRAIL_WIDTH / 2
+  mix(p.trail, 1 - smooth(half - 0.15, half + 0.15, Math.abs(u)))
+  out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255
+}
+
+/** Земля куска: одна сетка с плоскими гранями (вершины от якоря ax, s0) и текстура её цветов
+ *  (по истинным координатам). Крайние ряды соседних кусков совпадают — и вершины, и тексели. */
+const buildGround = (path: Path, index: number, b: Biome, ax: number): { geometry: Geometry; pixels: Uint8Array } => {
   const S = path.seed
   const s0 = index * CHUNK
   const rows = CHUNK / ROW + 1
@@ -74,23 +106,59 @@ const buildGround = (path: Path, index: number, b: Biome, ax: number): Part[] =>
       P[o] = x - ax; P[o + 1] = path.height(x, s); P[o + 2] = -(s - s0)
     }
   }
-  const v = (r: number, c: number): number[] => { const o = (r * cols + c) * 3; return [P[o], P[o + 1], P[o + 2]] }
-  const mb = new MeshBuilder()
-  const face = (p: number[], q: number[], w: number[], u: number) => {
-    const x = ax + (p[0] + q[0] + w[0]) / 3
-    const z = -s0 + (p[2] + q[2] + w[2]) / 3
-    mb.tri(p, q, w, groundColor(b, S, x, z, u, (p[1] + q[1] + w[1]) / 3))
+  const pos: number[] = []
+  const uv: number[] = []
+  const vert = (r: number, c: number) => {
+    const o = (r * cols + c) * 3
+    pos.push(P[o], P[o + 1], P[o + 2])
+    // v = 0 — ПОСЛЕДНИЙ ряд данных `fromPixels` (проверено на desktop): ряд сетки r ↔ ряд текстуры r·K
+    uv.push((c * TEX_K + 0.5) / TEX_W, 1 - (r * TEX_K + 0.5) / TEX_H)
   }
   for (let r = 0; r + 1 < rows; r++) {
     for (let c = 0; c + 1 < cols; c++) {
-      const a = v(r, c), bb = v(r, c + 1), cc = v(r + 1, c), d = v(r + 1, c + 1)
-      const uMid = (COLUMNS[c] + COLUMNS[c + 1]) / 2
       // диагональ чередуется — меньше «ёлочки» на склонах
-      if ((r + c) % 2 === 0) { face(a, bb, cc, uMid); face(bb, d, cc, uMid) }
-      else { face(a, d, cc, uMid); face(a, bb, d, uMid) }
+      if ((r + c) % 2 === 0) { vert(r, c); vert(r, c + 1); vert(r + 1, c); vert(r, c + 1); vert(r + 1, c + 1); vert(r + 1, c) }
+      else { vert(r, c); vert(r + 1, c + 1); vert(r + 1, c); vert(r, c); vert(r, c + 1); vert(r + 1, c + 1) }
     }
   }
-  return mb.build()
+  // текстура: тексель (i, j) — точка между вершинами сетки, цвет — по истинной высоте рельефа
+  const pixels = new Uint8Array(TEX_W * TEX_H * 4)
+  for (let j = 0; j < TEX_H; j++) {
+    const s = s0 + (j * ROW) / TEX_K
+    const cx = path.centerX(s)
+    for (let i = 0; i < TEX_W; i++) {
+      const c = Math.min(Math.floor(i / TEX_K), cols - 2)
+      const u = lerp(COLUMNS[c], COLUMNS[c + 1], (i - c * TEX_K) / TEX_K)
+      const x = cx + u
+      groundColor(b, S, x, -s, u, path.height(x, s), pixels, (j * TEX_W + i) * 4)
+    }
+  }
+  return { geometry: flatGeometry(pos, uv), pixels }
+}
+
+/** Материалы земли кусков: свой на кусок (своя текстура), уходят в пул и переиспользуются —
+ *  сколько кусков живо одновременно, столько текстур и бывает. */
+type GroundSkin = { tex: Texture; mat: Material }
+const skins: GroundSkin[] = []
+/** Хост без `Texture.fromPixels` (headless): земля одним цветом песка. */
+let noPixels = false
+
+const groundSkin = (pixels: Uint8Array, b: Biome): { mat: Material; skin: GroundSkin | null } => {
+  const skin = skins.pop()
+  if (skin) {
+    skin.tex.update(0, 0, TEX_W, TEX_H, pixels)
+    return { mat: skin.mat, skin }
+  }
+  if (!noPixels) {
+    try {
+      const tex = Texture.fromPixels(TEX_W, TEX_H, pixels)
+      const s: GroundSkin = { tex, mat: Material.lit({ map: tex, roughness: 0.95 }) }
+      return { mat: s.mat, skin: s }
+    } catch {
+      noPixels = true
+    }
+  }
+  return { mat: litColor(b.ground.sand), skin: null }
 }
 
 /** Ближе стольких метров к камере крупное не остаётся (до поверхности сферы-заслонки). */
@@ -236,9 +304,9 @@ export const buildChunk = (path: Path, index: number): Chunk => {
   const b = biomeAt(s0)
   const node = new Node()
   node.name = `chunk${index}`
-  for (const part of buildGround(path, index, b, ax)) {
-    node.add(Mesh.from(part.geometry, { name: "ground", material: litColor(part.color), receiveShadows: true }))
-  }
+  const ground = buildGround(path, index, b, ax)
+  const { mat, skin } = groundSkin(ground.pixels, b)
+  node.add(Mesh.from(ground.geometry, { name: "ground", material: mat, receiveShadows: true }))
   const blockers: Blockers[] = []
   for (let k = 0; k < BEACH_FLORA.length; k++) {
     const { parts, blockers: bl } = plant(path, index, b, k, ax)
@@ -258,5 +326,9 @@ export const buildChunk = (path: Path, index: number): Chunk => {
     for (const k of blockers) away += clearKind(k, e, l, dt)
     return away
   }
-  return { index, node, place, clearView, destroy: () => node.destroy() }
+  const destroy = (): void => {
+    node.destroy()
+    if (skin) skins.push(skin)
+  }
+  return { index, node, place, clearView, destroy }
 }

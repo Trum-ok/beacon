@@ -1,6 +1,7 @@
 // Сборка low-poly мешей: плоское затенение (нормаль на грань), грани раскладываются по цветам.
 // Цвет вершин встроенные материалы не читают, а свой `.mat` не собирается под desktop-хост
 // (Metal: «not built for desktop» → падение), поэтому каждый цвет — своя часть со своим `Material.lit`.
+// Где нужен плавный переход цвета (земля) — `flatGeometry` с UV и текстура `Texture.fromPixels`.
 
 /** Трансформ примитива: масштаб → поворот (градусы, порядок Z, X, Y) → сдвиг. */
 export type Xf = { s?: number | [number, number, number]; r?: [number, number, number]; t?: [number, number, number] }
@@ -38,23 +39,28 @@ class FlatBuilder {
   }
 
   build(): Geometry {
-    const n = this.pos.length / 3
-    if (n > 65535) throw new Error(`FlatBuilder: ${n} вершин > 65535`)
-    const v = new Float32Array(this.pos)
-    const normals = new Float32Array(n * 3)
-    for (let i = 0; i < n; i += 3) {
-      const o = i * 3
-      const ux = v[o + 3] - v[o], uy = v[o + 4] - v[o + 1], uz = v[o + 5] - v[o + 2]
-      const wx = v[o + 6] - v[o], wy = v[o + 7] - v[o + 1], wz = v[o + 8] - v[o + 2]
-      let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx
-      const len = Math.hypot(nx, ny, nz) || 1
-      nx /= len; ny /= len; nz /= len
-      for (let k = 0; k < 3; k++) { normals[o + k * 3] = nx; normals[o + k * 3 + 1] = ny; normals[o + k * 3 + 2] = nz }
-    }
-    const indices = new Uint16Array(n)
-    for (let i = 0; i < n; i++) indices[i] = i
-    return new Geometry(v, normals, indices, new Float32Array(n * 2))
+    return flatGeometry(this.pos)
   }
+}
+
+/** Треугольники подряд (по 9 чисел) → Geometry с плоскими нормалями; `uv` — по 2 числа на вершину. */
+export const flatGeometry = (pos: ArrayLike<number>, uv?: ArrayLike<number>): Geometry => {
+  const n = pos.length / 3
+  if (n > 65535) throw new Error(`flatGeometry: ${n} вершин > 65535`)
+  const v = new Float32Array(pos)
+  const normals = new Float32Array(n * 3)
+  for (let i = 0; i < n; i += 3) {
+    const o = i * 3
+    const ux = v[o + 3] - v[o], uy = v[o + 4] - v[o + 1], uz = v[o + 5] - v[o + 2]
+    const wx = v[o + 6] - v[o], wy = v[o + 7] - v[o + 1], wz = v[o + 8] - v[o + 2]
+    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx
+    const len = Math.hypot(nx, ny, nz) || 1
+    nx /= len; ny /= len; nz /= len
+    for (let k = 0; k < 3; k++) { normals[o + k * 3] = nx; normals[o + k * 3 + 1] = ny; normals[o + k * 3 + 2] = nz }
+  }
+  const indices = new Uint16Array(n)
+  for (let i = 0; i < n; i++) indices[i] = i
+  return new Geometry(v, normals, indices, uv ? new Float32Array(uv) : new Float32Array(n * 2))
 }
 
 /** Набор треугольников, разложенных по цветам. */
