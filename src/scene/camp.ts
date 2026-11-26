@@ -6,7 +6,7 @@
 // Логи: `[evt] camp fire x=… z=…`, `[evt] camp relight`, `[evt] camp embers`, `[evt] camp gone`.
 import { evt } from "../core/events"
 import { distance } from "../core/state"
-import { groundHeight, trailDirection, trailPoint } from "./trail"
+import { groundHeight, onOriginShift, trailDirection, trailPoint } from "./trail"
 
 /** Место привала у тропы. `anchor` — точка тропы, `seat` — где сидит герой, `fire` — центр костра. */
 export type CampSpot = { d: number; anchor: Vec3; seat: Vec3; fire: Vec3 }
@@ -42,18 +42,19 @@ export const campfirePosition = (): Vec3 | null => (firePos ? new Vec3(firePos) 
 
 const onGround = (x: number, z: number): Vec3 => new Vec3(x, groundHeight(x, z), z)
 
-/** Привал на дистанции `d`: сиденье слева от тропы, костёр ещё дальше влево. */
+/** Привал на дистанции `d`: сиденье справа от тропы — со стороны дюн, подальше от воды
+ *  (`trailOffset` > 0), костёр ещё правее. */
 export const campSpot = (d: number): CampSpot => {
   const a = trailPoint(d)
   const f = trailDirection(d)
-  const left = new Vec3(f.z, 0, -f.x) // слева по ходу
-  const sx = a.x + left.x * SEAT_SIDE + f.x * SEAT_AHEAD
-  const sz = a.z + left.z * SEAT_SIDE + f.z * SEAT_AHEAD
+  const right = new Vec3(-f.z, 0, f.x) // справа по ходу — дюны
+  const sx = a.x + right.x * SEAT_SIDE + f.x * SEAT_AHEAD
+  const sz = a.z + right.z * SEAT_SIDE + f.z * SEAT_AHEAD
   return {
     d,
     anchor: onGround(a.x, a.z),
     seat: onGround(sx, sz),
-    fire: onGround(sx + left.x * FIRE_GAP, sz + left.z * FIRE_GAP),
+    fire: onGround(sx + right.x * FIRE_GAP, sz + right.z * FIRE_GAP),
   }
 }
 
@@ -80,6 +81,9 @@ export class Campfire extends System<"campfire"> {
   private heat = 0 // 0 — холодный, 1 — горит в полную силу; огонь и свет — от него
   private spotD = 0
   private attached = false
+  private center = new Vec3(0, 0, 0) // где стоит костёр, координаты сцены
+  private fx: Node[] = []
+  private unshift: (() => void) | null = null
   private emberLevel: keyof typeof EMBER_NITS | "" = ""
 
   onAttach(): void {
@@ -150,10 +154,10 @@ export class Campfire extends System<"campfire"> {
     })
     this.body.add(this.ember)
 
-    // огонь: широкие оранжевые языки + жёлто-белое ядро; аддитивно — светится
+    // огонь: оранжевые языки (alpha — днём аддитив выгорает в белое) + жёлтое аддитивное ядро
     this.flames = new Particles({
-      blend: "add",
-      emissive: 1.6,
+      blend: "alpha",
+      emissive: 0.5,
       rate: 0,
       maxParticles: 200,
       shape: { type: "circle", center: [0, 0.08, 0], radius: 0.16 },
@@ -162,13 +166,13 @@ export class Campfire extends System<"campfire"> {
       drag: 0.6,
       lifetime: { min: 0.45, max: 0.85 },
       size: curve({ min: 0.32, max: 0.46 }).from(0.6).via(0.25, 1).to(0.15),
-      color: colorCurve("#ff9a3a").from("#ffd36a").via(0.5, "#ff6a24").to("#c8200a"),
+      color: colorCurve("#ffffff").from("#ffe07a").via(0.5, "#ff6a24").to("#c8200a"),
       opacity: curve(0.9).fade(0.12, 0.55),
       noise: { strength: 0.25, frequency: 2, speed: 1.5, ramp: 1 },
     })
     this.core = new Particles({
       blend: "add",
-      emissive: 2.2,
+      emissive: 0,
       rate: 0,
       maxParticles: 120,
       shape: { type: "circle", center: [0, 0.1, 0], radius: 0.08 },
@@ -183,7 +187,7 @@ export class Campfire extends System<"campfire"> {
       blend: "add",
       render: "stretch",
       stretch: 0.06,
-      emissive: 3,
+      emissive: 0.8,
       rate: 0,
       maxParticles: 200,
       shape: { type: "circle", center: [0, 0.25, 0], radius: 0.12 },
@@ -192,7 +196,7 @@ export class Campfire extends System<"campfire"> {
       drag: 0.9,
       lifetime: { min: 0.9, max: 1.8 },
       size: curve(0.035).to(0.2),
-      color: colorCurve("#ffcf6a").via(0.6, "#ff7a2a").to("#ff3a00"),
+      color: colorCurve("#ffffff").from("#ffd77a").via(0.6, "#ff7a2a").to("#ff3a00"),
       noise: { strength: 0.7, frequency: 1.5, speed: 1, ramp: 1 },
     })
     // дымок: редкий, светлый, лениво поднимается — читается и днём
@@ -210,9 +214,30 @@ export class Campfire extends System<"campfire"> {
     })
 
     this.glow = Light.point({ intensity: 0, color: FIRE_COLOR, range: LIGHT_RANGE, baked: false })
-    this.glow.position = [0, 0.55, 0]
 
-    this.root.add(this.body, this.flames, this.core, this.sparks, this.smoke, this.glow)
+    // частицы и свет — прямо в сцену, не детьми root: на desktop-хосте (2.2.8) Particles внутри
+    // узла не рисуются (проверено стендом), поэтому их позиции ведёт `place()`
+    this.root.add(this.body)
+    this.fx = [this.flames, this.core, this.sparks, this.smoke, this.glow]
+    this.unshift = onOriginShift((dx, dz) => {
+      if (this.phase === "none") return
+      const c = this.center
+      this.place(new Vec3(c.x + dx, c.y, c.z + dz))
+      if (firePos) firePos = new Vec3(this.center)
+    })
+  }
+
+  onDetach(): void {
+    this.unshift?.()
+    if (this.attached) this.unload()
+  }
+
+  /** Поставить костёр (узел с камнями и эмиттеры) в точку сцены `p` у земли. */
+  private place(p: Vec3): void {
+    this.center = new Vec3(p)
+    this.root.position = [p.x, p.y, p.z]
+    for (const fx of this.fx) if (fx !== this.glow) fx.position = [p.x, p.y, p.z]
+    this.glow.position = [p.x, p.y + 0.55, p.z]
   }
 
   /** Огонь сейчас есть (горит или опадает) — то, что видит человек. */
@@ -222,7 +247,7 @@ export class Campfire extends System<"campfire"> {
   ignite(spot: CampSpot): void {
     const p = spot.fire
     const here = this.attached
-      && Math.hypot(p.x - this.root.position.x, p.z - this.root.position.z) < 0.5
+      && Math.hypot(p.x - this.center.x, p.z - this.center.z) < 0.5
     this.spotD = spot.d
     firePos = new Vec3(p)
     if (here && this.phase === "burning") return
@@ -234,9 +259,9 @@ export class Campfire extends System<"campfire"> {
       evt("camp", "relight")
       return
     }
-    this.root.position = [p.x, p.y, p.z]
+    this.place(p)
     if (!this.attached) {
-      this.scene.add(this.root)
+      this.scene.add(this.root, ...this.fx)
       this.attached = true
     }
     this.phase = "burning"
@@ -297,7 +322,8 @@ export class Campfire extends System<"campfire"> {
     const flare = this.phase === "burning" ? 1 + 0.9 * Math.max(0, 1 - this.age / 0.6) : 1
     const smolder = this.phase === "embers" ? 0.12 + 0.05 * Math.sin(tt * 1.3) : 0
     this.glow.intensity = LIGHT * (h * flicker * flare + smolder * 0.3)
-    this.glow.position = [0.04 * Math.sin(tt * 5.1), 0.55 + 0.05 * Math.sin(tt * 7.9), 0.04 * Math.cos(tt * 4.3)]
+    const c = this.center
+    this.glow.position = [c.x + 0.04 * Math.sin(tt * 5.1), c.y + 0.55 + 0.05 * Math.sin(tt * 7.9), c.z + 0.04 * Math.cos(tt * 4.3)]
     this.flames.rate = 55 * h
     this.core.rate = 40 * h
     this.sparks.rate = 7 * h * flicker
@@ -316,7 +342,7 @@ export class Campfire extends System<"campfire"> {
   }
 
   private unload(): void {
-    if (this.attached) this.scene.remove(this.root)
+    if (this.attached) for (const n of [this.root, ...this.fx]) this.scene.remove(n)
     this.attached = false
     this.phase = "none"
     this.heat = 0

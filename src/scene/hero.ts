@@ -13,7 +13,7 @@ import { clock, speed } from "../core/clock"
 import { evt, type Mode } from "../core/events"
 import { distance, mode } from "../core/state"
 import { Campfire, campSpot, type CampSpot } from "./camp"
-import { groundHeight, trailDirection, trailPoint } from "./trail"
+import { groundHeight, onOriginShift, trailDirection, trailPoint } from "./trail"
 
 /** Скорость шага, м/с игрового времени (≈ 4 км/ч — спокойным шагом). */
 export const WALK_SPEED = 1.1
@@ -79,6 +79,7 @@ export class Hero extends System<"hero"> {
   private stride = 0 // 0..1 — сила шага на отрезке (для покачивания и скорости)
   private sit = 0 // 0 — стоит, 1 — сидит (линейно; поза — smoothstep)
   private seated = false
+  private unshift: (() => void) | null = null
   private camps = 0 // сколько раз за запуск сходил к костру — номер в логах привала
 
   onAttach(): void {
@@ -116,11 +117,22 @@ export class Hero extends System<"hero"> {
     this.root.add(this.rig)
     this.scene.add(this.root)
 
+    // плавающий центр мира (#16): всё, что хранится в координатах сцены, сдвинуть вместе с ним
+    this.unshift = onOriginShift((dx, dz) => {
+      const by = (v: Vec3) => new Vec3(v.x + dx, v.y, v.z + dz)
+      this.anchor = by(this.anchor)
+      this.pos = by(this.pos)
+      const s = this.spot
+      if (s) this.spot = { d: s.d, anchor: by(s.anchor), seat: by(s.seat), fire: by(s.fire) }
+    })
+
     this.yaw = yawOf(trailDirection(distance.value + LOOK_AHEAD))
     this.prevMode = mode.value
     this.lastMark = Math.floor(distance.value / MARK)
     this.place(0)
   }
+
+  onDetach(): void { this.unshift?.() }
 
   /** Где герой сейчас (у ног), мировые координаты; высота — по земле. На привале — у костра. */
   get position(): Vec3 { return new Vec3(this.pos) }
