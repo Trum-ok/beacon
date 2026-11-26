@@ -61,12 +61,16 @@
     `Trail` (куски впереди/сзади); `path.ts`: математика тропы и рельефа от сида; `chunk.ts`: один кусок;
     `flora.ts`: растительность; `biome.ts`: палитра; `geo.ts`/`materials.ts`/`noise.ts`: low-poly меши,
     материалы по цвету, шум с сидом; `hero.ts`: system
-    `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig` — режиссёр (смена планов, облёт, лог `[evt] shot …`); `shots.ts`: планы `WALK_SHOTS` / `CAMP`, `campFocus.get` — точка фокуса привала.
+    `Hero` (пишет `distance` только на тропе, `position`/`heading`/`pace`/`sitting`; на привале отходит к
+    костру и садится, зажигает и гасит его); `camp.ts`: system `Campfire` (костёр из примитивов, огонь и
+    искры частицами — прямо в сцене, не детьми узла: так не рисуются; свет), `campSpot(d)` — место
+    привала со стороны дюн, `campfirePosition()` → `campFocus`; `camera.ts`: system `CameraRig` — режиссёр (смена планов, облёт, лог `[evt] shot …`); `shots.ts`: планы `WALK_SHOTS` / `CAMP`, `campFocus.get` — точка фокуса привала.
   - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
     `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
     `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`.
   - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
-    свободной части сцены (кнопки HUD его не получают).
+    свободной части сцены (кнопки HUD его не получают); `haptics.ts`: `haptic(style, why)` — единственный
+    вызов `device.vibrate`, `wireHaptics()` — импульс на привал / с привала (лог `[evt] haptic …`).
   - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop/volume/unlock` (`audio`, где есть, иначе
     `AudioPlayer`; кроссфейд, пауза при сворачивании); `catalog.ts`: id → файл, громкость, группа;
     `director.ts`: `wireAudio(scene)` — кто что играет. Файлы — `assets/audio/`, сборка — `_raw/audio/build-audio.sh`.
@@ -76,7 +80,8 @@
     (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ.
 - Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
   `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр;
-  `save` — пройти, «Закончить», перезапуск — тот же километр;
+  `save` — пройти, «Закончить», перезапуск — тот же километр; `camp` — костёр, герой отходит/садится/
+  встаёт, путь стоит, разворот на полпути (`hero sit n=2`: номер привала — логи копятся за весь кейс);
   `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures).
 
 ### Не делаем

@@ -6,6 +6,7 @@
 // Логи: `[evt] camp fire x=… z=…`, `[evt] camp relight`, `[evt] camp embers`, `[evt] camp gone`.
 import { evt } from "../core/events"
 import { distance } from "../core/state"
+import { campFocus } from "./shots"
 import { groundHeight, onOriginShift, trailDirection, trailPoint } from "./trail"
 
 /** Место привала у тропы. `anchor` — точка тропы, `seat` — где сидит герой, `fire` — центр костра. */
@@ -20,7 +21,7 @@ const DIE_TIME = 3 // с — огонь опадает до углей
 const EMBERS_TIME = 40 // с — угли тлеют, потом костёр выгружается
 const UNLOAD_BEHIND = 60 // м — или раньше, если герой ушёл так далеко
 
-const LIGHT = 90000 // лм — под дневным солнцем огонь иначе не светит
+const LIGHT = 220000 // лм — под дневным солнцем (100 клк) огонь иначе не греет цветом
 const LIGHT_RANGE = 6 // м
 const FIRE_COLOR = "#ff9440"
 
@@ -39,6 +40,9 @@ let firePos: Vec3 | null = null
 
 /** Центр горящего костра (у земли) или null, если сейчас огня нет. Для плана камеры привала. */
 export const campfirePosition = (): Vec3 | null => (firePos ? new Vec3(firePos) : null)
+
+// план камеры привала строится между героем и огнём
+campFocus.get = campfirePosition
 
 const onGround = (x: number, z: number): Vec3 => new Vec3(x, groundHeight(x, z), z)
 
@@ -154,32 +158,33 @@ export class Campfire extends System<"campfire"> {
     })
     this.body.add(this.ember)
 
-    // огонь: оранжевые языки (alpha — днём аддитив выгорает в белое) + жёлтое аддитивное ядро
+    // огонь: оранжевые языки + жёлтое ядро; alpha, не add — днём на песке аддитив выгорает в белое
     this.flames = new Particles({
       blend: "alpha",
-      emissive: 0.5,
+      emissive: 0.3,
       rate: 0,
-      maxParticles: 200,
+      maxParticles: 260,
       shape: { type: "circle", center: [0, 0.08, 0], radius: 0.16 },
       startVelocity: { dir: [0, 1, 0], speed: { min: 0.55, max: 1.0 }, spread: 0.25 },
       acceleration: [0, 0.6, 0],
       drag: 0.6,
       lifetime: { min: 0.45, max: 0.85 },
-      size: curve({ min: 0.32, max: 0.46 }).from(0.6).via(0.25, 1).to(0.15),
-      color: colorCurve("#ffffff").from("#ffe07a").via(0.5, "#ff6a24").to("#c8200a"),
-      opacity: curve(0.9).fade(0.12, 0.55),
+      size: curve({ min: 0.42, max: 0.58 }).from(0.6).via(0.25, 1).to(0.2),
+      color: colorCurve("#ffffff").from("#ffc23a").via(0.45, "#ff5a14").to("#c01800"),
+      opacity: curve(1).fade(0.08, 0.45),
       noise: { strength: 0.25, frequency: 2, speed: 1.5, ramp: 1 },
     })
     this.core = new Particles({
-      blend: "add",
-      emissive: 0,
+      blend: "alpha",
+      emissive: 0.6,
+      order: 1, // ядро поверх языков
       rate: 0,
       maxParticles: 120,
       shape: { type: "circle", center: [0, 0.1, 0], radius: 0.08 },
       startVelocity: { dir: [0, 1, 0], speed: { min: 0.4, max: 0.7 }, spread: 0.15 },
       lifetime: { min: 0.3, max: 0.5 },
       size: curve({ min: 0.18, max: 0.26 }).to(0.3),
-      color: colorCurve("#fff2b0").to("#ffb347"),
+      color: colorCurve("#ffffff").from("#fff3a0").to("#ffb020"),
       opacity: curve(1).fade(0.1, 0.5),
     })
     // искры: тонкие штрихи вверх, кружат и гаснут
@@ -324,7 +329,7 @@ export class Campfire extends System<"campfire"> {
     this.glow.intensity = LIGHT * (h * flicker * flare + smolder * 0.3)
     const c = this.center
     this.glow.position = [c.x + 0.04 * Math.sin(tt * 5.1), c.y + 0.55 + 0.05 * Math.sin(tt * 7.9), c.z + 0.04 * Math.cos(tt * 4.3)]
-    this.flames.rate = 55 * h
+    this.flames.rate = 75 * h
     this.core.rate = 40 * h
     this.sparks.rate = 7 * h * flicker
     this.smoke.rate = 1.5 + 2.5 * h

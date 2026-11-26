@@ -10,7 +10,7 @@
     { "frames": 60, "expect": { "log": "[evt] hero stop d=" } },
     { "frames": 10, "expect": { "log": "[evt] hero leave n=1" } },
     { "frames": 60, "expect": { "log": "[evt] hero sit n=1" } },
-    { "frames": 120, "screenshot": "camp.png" },
+    { "frames": 120 },
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
     { "frames": 1, "expect": { "log": "[evt] haptic light walk" } },
     { "frames": 1, "expect": { "log": "[evt] camp embers" } },
