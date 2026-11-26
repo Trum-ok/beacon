@@ -1,20 +1,31 @@
 // Тропа-коридор: наружу — геометрия тропы (`path.ts`), здесь — system `Trail`: куски мира вокруг героя.
 // Контракт для героя и камеры (не менять): trailPoint, trailDirection, groundHeight, TRAIL_WIDTH.
+// Координаты — сцены (с плавающим центром мира, см. `path.ts`): брать каждый кадр заново, а кто
+// хранит их между кадрами — подписаться на `onOriginShift`.
 import { evt } from "../core/events"
 import { distance, seed } from "../core/state"
 import { biomeAt } from "./biome"
 import { buildChunk, CHUNK, type Chunk } from "./chunk"
-import { progressAt, SEA_LEVEL, trailPoint } from "./path"
+import { maybeRebase, pathFor, progressAt, SEA_LEVEL } from "./path"
 
 export {
-  centerX, groundHeight, progressAt, SEA_LEVEL, shoreOffset, TRAIL_WIDTH, trailDirection, trailOffset, trailPoint,
+  groundHeight, onOriginShift, progressAt, SEA_LEVEL, TRAIL_WIDTH, trailDirection, trailOffset, trailPoint,
 } from "./path"
-
-// ── визуал: куски вокруг героя ────────────────────────────────────────────────────────────────
 
 /** Сколько метров мира держать позади и впереди героя (по продвижению s). */
 const BEHIND = 70
 const AHEAD = 170
+
+/** Сид и точки для проверки детерминизма (`tests/trail.flow.json`): тот же сид — те же числа. */
+const CHECK_SEED = 12345
+
+/** Отпечаток тропы сида: истинные координаты точки на пути `d` (x, высота, s). */
+const fingerprint = (s: number, d: number): string => {
+  const p = pathFor(s)
+  const at = p.progressAt(d)
+  const x = p.centerX(at)
+  return `${x.toFixed(2)},${p.height(x, at).toFixed(2)},${at.toFixed(2)}`
+}
 
 /** Визуал тропы: куски впереди строятся (по одному за кадр, ближние первыми), позади — уничтожаются. */
 export class Trail extends System<"trail"> {
@@ -32,6 +43,7 @@ export class Trail extends System<"trail"> {
       receiveShadows: true,
     })
     this.scene.add(this.sea)
+    evt("trail", "check", `seed=${CHECK_SEED}`, `1km=${fingerprint(CHECK_SEED, 1000)}`, `300km=${fingerprint(CHECK_SEED, 300000)}`)
     this.stream(8)
   }
 
@@ -46,6 +58,11 @@ export class Trail extends System<"trail"> {
   }
 
   update(): void {
+    // центр мира — к герою, если ушёл далеко (до героя и камеры: они в этом же кадре уже в новых координатах)
+    if (maybeRebase()) {
+      for (const c of this.chunks.values()) c.place()
+      evt("trail", "origin", `d=${Math.round(distance.value)}`)
+    }
     this.stream(1)
     // море — бесконечная плоскость под камерой; прибой — вода дышит, и полоса мокрого песка то
     // открывается, то уходит под воду
@@ -71,9 +88,7 @@ export class Trail extends System<"trail"> {
       // новый сид — другой мир: всё старое прочь
       this.seed = seed.value
       this.clear()
-      // отпечаток тропы: тот же сид обязан давать ту же точку (тест детерминизма)
-      const p = trailPoint(1000)
-      evt("trail", `seed=${this.seed}`, `@1km=${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`)
+      evt("trail", `seed=${this.seed}`, `d=${Math.round(distance.value)}`)
     }
     const want = this.wanted()
     const keep = new Set(want)
@@ -84,10 +99,11 @@ export class Trail extends System<"trail"> {
     }
     // ни одного куска рядом (старт, прыжок дистанции) — строим больше за раз, чтобы не было пустоты
     if (!this.chunks.has(want[0])) budget = Math.max(budget, 3)
+    const path = pathFor(this.seed)
     for (const i of want) {
       if (budget <= 0) break
       if (this.chunks.has(i)) continue
-      const c = buildChunk(i, this.seed)
+      const c = buildChunk(path, i)
       this.scene.add(c.node)
       this.chunks.set(i, c)
       budget--

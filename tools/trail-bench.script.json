@@ -5,11 +5,13 @@
     { "frames": 2, "screenshot": "d0-top.png" },
     { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] bench d=500" } },
     { "frames": 40, "screenshot": "d500-top.png" },
-    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] bench d=5000" } },
-    { "frames": 40, "screenshot": "d5000-top.png" },
+    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] trail origin d=5000" } },
+    { "frames": 40, "screenshot": "d5000-top.png", "expect": { "log": "[evt] trail ready d=5000" } },
     { "key": "KeyP", "ms": 16, "expect": { "log": "[evt] bench follow" } },
     { "frames": 2, "screenshot": "d5000.png" },
-    { "key": "Digit4", "ms": 16, "expect": { "log": "[evt] bench d=50000" } },
-    { "frames": 40, "screenshot": "d50000.png" }
+    { "key": "Digit5", "ms": 16, "expect": { "log": "[evt] bench d=300000" } },
+    { "frames": 40, "screenshot": "d300k.png", "expect": { "log": "[evt] trail ready d=300000" } },
+    { "key": "KeyW", "ms": 16 },
+    { "frames": 20, "screenshot": "d300k-40.png" }
   ]
 }

@@ -1,7 +1,7 @@
 // Стенд тропы: тот же мир, что в приложении, но дистанцию задаёт сценарий — проверить, что тропа
 // не рвётся на любом километре. Не часть приложения (main.ts его не импортирует).
 //   lecodes render --desktop --entry tools/trail-bench.ts --script tests/trail-bench.script.json
-// Клавиши: Digit1 — 0 м, Digit2 — 500 м, Digit3 — 5 км, Digit4 — 50 км, KeyW — +40 м,
+// Клавиши: Digit1 — 0 м, Digit2 — 500 м, Digit3 — 5 км, Digit4 — 50 км, Digit5 — 300 км, KeyW — +40 м,
 // KeyO — вид сверху-сбоку на коридор (камера стенда), KeyP — обратно за героем.
 import { distance } from "../src/core/state"
 import { CameraRig } from "../src/scene/camera"
@@ -37,6 +37,7 @@ Input.on("keydown", (e) => {
   if (e.code === "Digit2") jump(500)
   if (e.code === "Digit3") jump(5000)
   if (e.code === "Digit4") jump(50000)
+  if (e.code === "Digit5") jump(300000)
   if (e.code === "KeyW") jump(distance.value + 40)
   if (e.code === "KeyO") { overview = true; console.log("[evt] bench overview") }
   if (e.code === "KeyP") { overview = false; console.log("[evt] bench follow") }

@@ -54,7 +54,7 @@ const palm = (b: Biome): Part[] => {
     const r1 = 0.2 - (i + 1) * 0.014
     const tilt = Math.atan2(lean(i + 1) - lean(i), segH) * (180 / Math.PI)
     const seg = unitY(Geometry.cylinder({ radiusBottom: r0 * 1.15, radiusTop: r1, edges: 6 }))
-    mb.add(seg, [{ s: [1, segH * 1.06, 1], r: [0, 30 * i, -tilt], t: [lean(i), i * segH, 0] }], i % 2 ? f.trunk : f.trunkRing)
+    mb.add(seg, [{ s: [1, segH * 1.06, 1], r: [0, 0, -tilt], t: [lean(i), i * segH, 0] }], i % 2 ? f.trunk : f.trunkRing)
   }
   const top: [number, number, number] = [lean(N), N * segH, 0]
   const leaves = 7
