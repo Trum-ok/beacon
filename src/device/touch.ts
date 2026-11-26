@@ -37,7 +37,7 @@ export const installTouchHolding = (scene: Scene): void => {
     if (mode.value === "start" || mode.value === "finish") return // онбординг или лагерь на экране
     if (moved > SWIPE_PX) return // конец свайпа, не тап
     if (mode.value === "camp" && fireHit.test(ev.clientX, ev.clientY)) {
-      bus.emit("toss")
+      bus.emit("toss", ev.clientX)
       return
     }
     setHolding(!holding.value, "touch")

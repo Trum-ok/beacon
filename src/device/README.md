@@ -7,11 +7,12 @@
 - `touch.ts` — `installTouchHolding(scene)`: тап по свободной части сцены (кнопки HUD его не получают).
   На привале (#38) различает свайп (> 14 pt) → осмотр / тап по огню (`fireHit`, ставит `scene/camp.ts`)
   → `bus "toss"` / тап мимо → «положил». Тап по огню ловится через 0,9 с после «сел» (`SETTLED` в `scene/camp.ts`).
-- `look.ts` — system `Look` (привал, #38): наклон (`attitude`) + свайп (`swipeLook` / `endSwipeLook`) →
-  signal `look` (пределы `LOOK_LIMIT`), камера поворачивает взгляд.
+- `look.ts` — system `Look` (привал, #38): наклон (`attitude`, «ноль» медленно догоняет телефон) + свайп
+  (`swipeLook` / `endSwipeLook`) → signal `look` (пределы `LOOK_LIMIT`), камера облетает точку между героем
+  и огнём — они всегда в кадре.
 - `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`; `wireHaptics()` — импульс
   на привал / с привала и `haptic heavy branch` по `bus "flare"` (лог `[evt] haptic …`).
 
-Тесты: `holding` — идёт ⇄ привал по тапу; `camp-play` — привал: свайп → `look`, ветка кнопкой и тапом по
+Тесты: `holding` — идёт ⇄ привал по тапу; `camp-play` — привал: подсказка, свайп → `look`, ветка тапом по
 огню → land / flare / haptic, тап мимо → идёт. «Положил» на привале в тестах — тап `(300, 300)`:
 `(200, 500)` бывает огнём (там — ветка).

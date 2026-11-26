@@ -16,9 +16,11 @@
 // Ось планов на ходу — сглаженное направление тропы, а не взгляд героя: пока он ходит к костру
 // и обратно, план не крутится вместе с ним.
 //
-// Осмотр на привале (#38): `look` (наклон / свайп, пишет `device/look.ts`) поворачивает взгляд из той же
-// точки — поверх плана и его сглаживания, своим мягким сглаживанием, в пределах `LOOK_LIMIT`; вне
-// привала цель — 0, и взгляд плавно возвращается к плану.
+// Осмотр на привале (#38): `look` (наклон / свайп, пишет `device/look.ts`) облетает камерой точку между
+// героем и костром — поверх плана и его сглаживания, своим мягким сглаживанием, в пределах `LOOK_LIMIT`.
+// Вращается весь «штатив» (глаз и цель) вокруг этой точки, поэтому герой с огнём стоят на своём месте
+// в кадре, а за ними поворачивается мир; взгляд вдобавок чуть ведёт в сторону наклона (LOOK_GAZE). Вне
+// привала цель — 0, и камера плавно возвращается к плану.
 //
 // Лог для тестов: `[evt] shot <имя> n=<номер смены> [hold=<с до следующей смены>s]` (n=0 — при запуске);
 // `[evt] shot look yaw=… pitch=…` — показанный поворот взгляда сдвинулся на ≥ 10°.
@@ -46,6 +48,8 @@ const CLEARANCE = 0.5 // м — камера не ниже земли (и вод
 const MIN_RADIUS = 3.5 // м — по земле от героя: ближе камера не подходит
 const LOOK_RATE = 7 // 1/с — сглаживание осмотра: за пальцем без рывков, наклон без дрожи
 const LOOK_LOG_STEP = 10 // ° — как часто писать `shot look`
+const LOOK_GAZE = 0.25 // доля осмотра, на которую взгляд ещё и поворачивается (точка облёта уходит от центра)
+const LOOK_ORBIT_PITCH = 0.7 // доля тангажа на облёт по высоте: смотришь вверх — камера опускается
 
 const smootherstep = (g: number): number => g * g * g * (g * (g * 6 - 15) + 10)
 const wrapRad = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
@@ -291,17 +295,16 @@ export class CameraRig extends System<"cameraRig"> {
     this.eyeOff = shown.eye.sub(hero)
     this.targetOff = shown.target.sub(hero)
     this.fov = shown.fov
-    const eye = shown.eye
+    const { eye, target: t } = this.lookAround(shown.eye, shown.target, hero, dt)
     eye.y = Math.max(eye.y, Math.max(groundHeight(eye.x, eye.z), SEA_LEVEL) + CLEARANCE)
     const cam = this.scene.camera
     cam.position = [eye.x, eye.y, eye.z]
-    const t = this.lookAround(eye, shown.target, dt)
     cam.lookAt([t.x, t.y, t.z])
     if (Math.abs(cam.fov - this.fov) > 0.05) cam.fov = this.fov
   }
 
-  /** Цель взгляда с поворотом осмотра: рыскание вокруг вертикали глаза, тангаж — от горизонта. */
-  private lookAround(eye: Vec3, target: Vec3, dt: number): Vec3 {
+  /** Осмотр: облёт глаза и цели вокруг точки между героем и костром, плюс лёгкий поворот взгляда. */
+  private lookAround(eye: Vec3, target: Vec3, hero: Vec3, dt: number): { eye: Vec3; target: Vec3 } {
     const clamp = (v: number, lim: number) => Math.max(-lim, Math.min(lim, v))
     const want = mode.value === "camp" ? look.value : { yaw: 0, pitch: 0 }
     const k = 1 - Math.exp(-LOOK_RATE * dt)
@@ -316,17 +319,45 @@ export class CameraRig extends System<"cameraRig"> {
       this.lookLogged = { yaw: this.lookYaw, pitch: this.lookPitch }
       evt("shot", `look yaw=${Math.round(this.lookYaw)} pitch=${Math.round(this.lookPitch)}`)
     }
-    if (this.lookYaw === 0 && this.lookPitch === 0) return target
-    const dx = target.x - eye.x
-    const dy = target.y - eye.y
-    const dz = target.z - eye.z
+    if (this.lookYaw === 0 && this.lookPitch === 0) return { eye: new Vec3(eye), target }
+
+    const rad = Math.PI / 180
+    // точка облёта: между героем и огнём, на уровне груди сидящего
+    const fire = campFocus.get()
+    const pivot = fire
+      ? new Vec3((hero.x + fire.x) / 2, (hero.y + fire.y) / 2 + 0.5, (hero.z + fire.z) / 2)
+      : new Vec3(hero.x, hero.y + 0.5, hero.z)
+    // yaw > 0 — вправо: поворот вокруг Y на −yaw (положительный поворот ведёт −Z к −X, влево)
+    const a = -this.lookYaw * rad
+    const rotY = (v: Vec3): Vec3 => {
+      const dx = v.x - pivot.x
+      const dz = v.z - pivot.z
+      return new Vec3(pivot.x + dx * Math.cos(a) + dz * Math.sin(a), v.y, pivot.z + dz * Math.cos(a) - dx * Math.sin(a))
+    }
+    // по высоте: смотришь вверх — глаз опускается по дуге вокруг точки, кадр задирается
+    const e = rotY(eye)
+    {
+      const dx = e.x - pivot.x
+      const dz = e.z - pivot.z
+      const flat = Math.hypot(dx, dz) || 1
+      const len = Math.hypot(flat, e.y - pivot.y)
+      const elev = Math.atan2(e.y - pivot.y, flat) - this.lookPitch * LOOK_ORBIT_PITCH * rad
+      const h = Math.cos(elev) * len
+      e.x = pivot.x + (dx / flat) * h
+      e.z = pivot.z + (dz / flat) * h
+      e.y = pivot.y + Math.sin(elev) * len
+    }
+    const t0 = rotY(target)
+    // взгляд чуть ведёт в сторону осмотра: поворот цели вокруг глаза
+    const dx = t0.x - e.x
+    const dy = t0.y - e.y
+    const dz = t0.z - e.z
     const flat = Math.hypot(dx, dz)
     const len = Math.hypot(flat, dy)
-    // yaw > 0 — вправо: поворот вокруг Y на −yaw (положительный поворот ведёт −Z к −X, влево)
-    const a = (-this.lookYaw * Math.PI) / 180
-    const yaw = Math.atan2(dx, dz) + a
-    const elev = Math.atan2(dy, flat) + (this.lookPitch * Math.PI) / 180
+    const yaw = Math.atan2(dx, dz) - this.lookYaw * LOOK_GAZE * rad
+    const elev = Math.atan2(dy, flat) + this.lookPitch * (1 - LOOK_ORBIT_PITCH) * rad
     const h = Math.cos(elev) * len
-    return new Vec3(eye.x + Math.sin(yaw) * h, eye.y + Math.sin(elev) * len, eye.z + Math.cos(yaw) * h)
+    const t = new Vec3(e.x + Math.sin(yaw) * h, e.y + Math.sin(elev) * len, e.z + Math.cos(yaw) * h)
+    return { eye: e, target: t }
   }
 }

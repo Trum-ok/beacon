@@ -8,8 +8,9 @@
   «Закончить».
 - `onboarding.ts` — `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`.
 - `thought.ts` — `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`.
-- `camp.ts` — `mountCampActions(scene)` — кнопка `toss` «Ветку в костёр» на привале (#38) →
-  `bus "toss"`.
+- `camp.ts` — `mountCampHint(scene)` — кнопки нет, костёр и есть кнопка: подсказка «Коснись огня» на
+  привале, пока человек не бросил ни одной ветки (`bus "flare"` → больше не появляется, `localStorage`
+  `trail.tossed`) (#38, #42).
 - `finish.ts` — `mountFinish(scene, onAgain)` — карточка итога в лагере (после `bus "sit"`), запись по
   `bus "journal"`, «Ещё путь».
 

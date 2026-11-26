@@ -14,8 +14,9 @@ export type GameEvents = {
   sit: (seated: boolean) => void
   /** Мысль героя готова (от ИИ или фоллбэк) — показывает ui. */
   thought: (lines: string[]) => void
-  /** Просьба подбросить ветку в костёр (жест на привале, #38). Шлёт ui/device, ловит `scene/camp.ts`. */
-  toss: () => void
+  /** Просьба подбросить ветку в костёр (тап по огню на привале, #38). Шлёт `device/touch.ts`, ловит
+   *  `scene/camp.ts`; `x` — где коснулись (pt по экрану): ветка вылетает из-под пальца. */
+  toss: (x?: number) => void
   /** Запись журнала за сессию готова (от ИИ или заготовка). Шлёт `ai/journal.ts`, показывает ui. */
   journal: (entry: { title: string; text: string }) => void
   /** Ветка упала в огонь — костёр вспыхнул (#38). Шлёт `scene/camp.ts`; звук и вибрация — по нему. */

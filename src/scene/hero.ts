@@ -12,6 +12,8 @@
 // `in=` — реальные секунды от «взял» (у `stop` тоже). Сел — `bus` "sit" (true), начал вставать — false.
 // Привал откликается сразу: ускорение ×10–×60 двигает только шаг по тропе — остановка, отход и
 // посадка идут в реальном времени, «взял» → стоит за STOP_TIME, сидит за ~1,3 с.
+// Ветку бросает человек (из-под края кадра, «из руки»); герой откликается на вспышку (`bus "flare"`):
+// отшатывается от пламени, подпрыгивает и снова тянется к огню (STARTLE).
 import { clock, speed } from "../core/clock"
 import { bus, evt, type Mode } from "../core/events"
 import { distance, mode } from "../core/state"
@@ -47,6 +49,9 @@ const SIT_REACH = 0.35 // м — начинает садиться, не дой�
 const SIT_FACING = 25 // ° — садится, только когда повернулся к огню
 const SIT_DROP = 0.4 // доля высоты, на которую «оседает» капсула
 const SIT_LEAN = 9 // ° — сидя чуть тянется к огню
+const STARTLE_TIME = 1.1 // с — отклик на вспышку от ветки
+const STARTLE_LEAN = 16 // ° — отшатывается назад
+const STARTLE_HOP = 0.06 // м — и подпрыгивает
 
 const COLORS = {
   body: "#f2784b",
@@ -89,6 +94,8 @@ export class Hero extends System<"hero"> {
   private camps = 0 // сколько раз за запуск сходил к костру — номер в логах привала
   private wantCamp = false // режим «привал» (телефон в руках)
   private campAt = 0 // this.time, когда взяли телефон — для `in=` в логах
+  private startle = 0 // 1 → 0 — отклик на вспышку
+  private offFlare: (() => void) | null = null
 
   onAttach(): void {
     const lit = (color: string) => Material.lit({ color, roughness: 0.7 })
@@ -134,13 +141,18 @@ export class Hero extends System<"hero"> {
       if (s) this.spot = { d: s.d, anchor: by(s.anchor), seat: by(s.seat), fire: by(s.fire) }
     })
 
+    this.offFlare = bus.on("flare", () => { if (this.seated) this.startle = 1 })
+
     this.yaw = yawOf(trailDirection(distance.value + LOOK_AHEAD))
     this.prevMode = mode.value
     this.lastMark = Math.floor(distance.value / MARK)
     this.place(0)
   }
 
-  onDetach(): void { this.unshift?.() }
+  onDetach(): void {
+    this.unshift?.()
+    this.offFlare?.()
+  }
 
   /** Где герой сейчас (у ног), мировые координаты; высота — по земле. На привале — у костра. */
   get position(): Vec3 { return new Vec3(this.pos) }
@@ -160,6 +172,7 @@ export class Hero extends System<"hero"> {
   update(dt: number): void {
     // dt — реальные секунды кадра (плавность — в реальном времени); путь — в игровом `clock.dt`
     this.time += dt
+    this.startle = Math.max(0, this.startle - dt / STARTLE_TIME)
     const m = mode.value
     if (m !== this.prevMode) this.onMode(m, this.prevMode)
     this.prevMode = m
@@ -357,9 +370,12 @@ export class Hero extends System<"hero"> {
     // сидя: ниже и шире (заглушка позы «по-турецки»), чуть тянется к огню
     const sy = (1 - SIT_DROP * sit) * (1 + (step - 0.5) * 2 * SQUASH * pace + breath)
     const side = 1 / Math.sqrt(sy) // объём сохраняется
-    this.rig.position = [0, BOB * step * pace, 0]
-    this.rig.quaternion = Quat.fromEuler(-LEAN * pace - SIT_LEAN * sit, 0, ROLL * Math.sin(this.phase) * pace)
-    this.rig.scale = [side, sy, side]
+    // вспышка: резко назад и вверх (первая треть), потом плавно обратно к огню
+    const g = 1 - this.startle
+    const jolt = this.startle > 0 ? (g < 0.25 ? Math.sin((g / 0.25) * (Math.PI / 2)) : Math.pow(this.startle / 0.75, 2)) : 0
+    this.rig.position = [0, BOB * step * pace + STARTLE_HOP * jolt, 0]
+    this.rig.quaternion = Quat.fromEuler(-LEAN * pace - SIT_LEAN * sit + STARTLE_LEAN * jolt, 0, ROLL * Math.sin(this.phase) * pace)
+    this.rig.scale = [side, sy * (1 + 0.06 * jolt), side]
     // рюкзак чуть запаздывает за телом
     this.pack.position = [0, 0.82 + 0.025 * Math.sin(2 * this.phase - 0.9) * pace, 0.33]
   }

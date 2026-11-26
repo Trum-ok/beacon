@@ -1,22 +1,26 @@
 // Осмотр на привале (#38): пишет signal `look` (градусы от плана камеры; yaw > 0 — вправо, pitch > 0 —
-// вверх). Два источника складываются:
-// - наклон телефона — `device.motion.attitude` относительно положения на входе в привал (снимается
-//   через полсекунды, когда руки уже успокоились). Упёрся в предел — «ноль» сдвигается за телефоном
-//   (храповик): сменил позу — взгляд не застревает у края. Ориентация заперта в landscape (`boot.ts`):
+// вверх). Камера по нему облетает героя с костром (`scene/camera.ts`) — они всегда в кадре. Два
+// источника складываются:
+// - наклон телефона — `device.motion.attitude` относительно «ноля». «Ноль» снимается, когда руки уже
+//   успокоились (SETTLE), и потом медленно подтягивается за телефоном (RECENTER): наклонил — ракурс
+//   сменился, держишь так — он сам плавно возвращается к плану; поменял позу — взгляд не застревает у
+//   края. Возле предела — мягкое насыщение, без упора. Ориентация заперта в landscape (`boot.ts`):
 //   мировой кадр attitude уже учитывает поворот экрана, а «вперёд» телефона (−Z) от ориентации не
 //   зависит — пересчёта осей не нужно;
 // - свайп (где датчиков нет — единственный): мир тянется за пальцем, после отпускания взгляд
 //   держится миг и плавно возвращается к плану. Жест распознаёт `touch.ts`, сюда — только смещение.
-// Вне привала `look` = 0. Камера сама сглаживает и ограничивает (`scene/camera.ts`).
+// Вне привала `look` = 0. Камера сама сглаживает и ограничивает.
 // Логи: `[evt] look source=motion|swipe` (первый привал), `[evt] look yaw=… pitch=…` (сдвиг ≥ 8° от
 // прошлой записи), `[evt] look release yaw=… pitch=…` (палец отпущен), `[evt] look center`.
 import { evt } from "../core/events"
 import { LOOK_LIMIT, look, mode } from "../core/state"
 
-const SWIPE_DEG_PER_PX = 0.22 // предел ±15° ≈ 70 pt пальцем (в ландшафте 844 pt — меньше десятой части ширины)
+const SWIPE_DEG_PER_PX = 0.22 // предел ±20° ≈ 90 pt пальцем (в ландшафте 844 pt — около десятой части ширины)
 const RELEASE_HOLD = 0.35 // с — после отпускания взгляд ещё держится
 const RETURN_RATE = 2.2 // 1/с — потом плавно уходит к плану (~1,5 с)
-const SETTLE = 0.5 // с — от входа в привал до снятия «ноля» датчика
+const SETTLE = 1.1 // с — от «взял» до снятия «ноля» датчика: герой садится, рука уже не несёт телефон
+const RECENTER = 0.3 // 1/с — «ноль» догоняет телефон (~3 с): удержанный наклон плавно уходит в план
+const MOTION_GAIN = 0.9 // наклон телефона на 1° → осмотр на 0,9°
 const DEADZONE = 1.5 // ° — дрожь руки не качает камеру
 const LOG_STEP = 8 // ° — как часто писать `look yaw=…`
 
@@ -24,6 +28,8 @@ const clamp = (v: number, lim: number): number => Math.max(-lim, Math.min(lim, v
 const deg = (rad: number): number => (rad * 180) / Math.PI
 const wrapDeg = (a: number): number => ((((a + 180) % 360) + 360) % 360) - 180
 const dead = (v: number): number => (Math.abs(v) <= DEADZONE ? 0 : v - Math.sign(v) * DEADZONE)
+/** Мягкий предел: в середине — как есть, к краю плавно насыщается до ±lim. */
+const soft = (v: number, lim: number): number => lim * Math.tanh(v / lim)
 
 // свайп: смещение от `touch.ts`
 let swiping = false
@@ -64,8 +70,10 @@ export class Look extends System<"look"> {
   private base: { yaw: number; pitch: number } | null = null
   private motion = { yaw: 0, pitch: 0 }
   private logged = { yaw: 0, pitch: 0 }
+  private dt = 0
 
   update(dt: number): void {
+    this.dt = dt
     if (mode.value !== "camp") {
       if (this.inCamp >= 0) this.leave()
       return
@@ -127,19 +135,12 @@ export class Look extends System<"look"> {
       return
     }
     const b = this.base
-    // смотрит почти отвесно — рыскание не определено: держим прежнее
-    let yaw = a.flat ? this.motion.yaw : wrapDeg(a.yaw - b.yaw)
-    let pitch = a.pitch - b.pitch
-    // храповик: за пределом «ноль» едет за телефоном
-    if (Math.abs(yaw) > LOOK_LIMIT.yaw) {
-      b.yaw = wrapDeg(b.yaw + yaw - Math.sign(yaw) * LOOK_LIMIT.yaw)
-      yaw = Math.sign(yaw) * LOOK_LIMIT.yaw
-    }
-    if (Math.abs(pitch) > LOOK_LIMIT.pitch) {
-      b.pitch += pitch - Math.sign(pitch) * LOOK_LIMIT.pitch
-      pitch = Math.sign(pitch) * LOOK_LIMIT.pitch
-    }
-    this.motion = { yaw: dead(yaw), pitch: dead(pitch) }
+    // смотрит почти отвесно — рыскание не определено: «ноль» по рысканию не трогаем
+    if (!a.flat) b.yaw = wrapDeg(b.yaw + wrapDeg(a.yaw - b.yaw) * (1 - Math.exp(-RECENTER * this.dt)))
+    b.pitch += (a.pitch - b.pitch) * (1 - Math.exp(-RECENTER * this.dt))
+    const yaw = a.flat ? this.motion.yaw : soft(dead(wrapDeg(a.yaw - b.yaw)) * MOTION_GAIN, LOOK_LIMIT.yaw)
+    const pitch = soft(dead(a.pitch - b.pitch) * MOTION_GAIN, LOOK_LIMIT.pitch)
+    this.motion = { yaw, pitch }
   }
 
   private write(next: { yaw: number; pitch: number }): void {
