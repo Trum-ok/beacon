@@ -140,6 +140,8 @@ const PALM_DUNE = 10
 const BUSH_DUNE = 5.5
 /** Большой камень (масштаб больше) — как куст: только вне коридора. */
 const ROCK_BIG = 1.1
+/** Слева у тропы — полоса плана «спереди» (камера в u ≈ −2,6, низко): мелочь только левее. */
+const FRONT_LANE = -4.5
 
 /** Ствол пальмы — изгиб `palm()`: x = 0,045·i², i — номер сегмента 0,72 м. */
 const palmAt = (y: number): [number, number, number] => [0.045 * (y / 0.72) ** 2, y, 0]
@@ -299,15 +301,15 @@ export const JUNGLE_FLORA: FloraKind[] = [
     blockers: [[0, 1.5, 0, 0.5], [0, 3.5, 0, 0.45], [0, 5.5, 0, 0.4], [0, 7.4, 0, 2.6]],
   },
   {
-    name: "bigleaf", mesh: bigLeaf, perChunk: 14, u: [-16, 24], gap: [-12, 6.5], scale: [1, 1.8], sink: 0.08,
+    name: "bigleaf", mesh: bigLeaf, perChunk: 14, u: [-16, 24], gap: [-14, 6.5], scale: [1, 1.8], sink: 0.08,
     castShadows: true, big: () => true,
     fits: (u, h) => (u < SEA_CLEAR || u > 6.5) && h > 0.3,
-    blockers: [[0, 0.8, 0, 1.2]],
+    blockers: [[0, 0.9, 0, 1.9]], // листья расходятся на ~2 м от стебля
   },
   {
     // низкий — у самой тропы, кроме полосы плана «спереди» (u ≈ −2,6); что на луче к герою — уберёт `clearView`
     name: "fern", mesh: fern, perChunk: 20, u: [-13, 15], scale: [0.9, 1.8], sink: 0.04, castShadows: false,
-    fits: (u, h) => (u > 2.2 || u < -4.5) && h > 0.3 && !inFire(u),
+    fits: (u, h) => (u > 2.2 || u < FRONT_LANE) && h > 0.3 && !inFire(u),
     blockers: [[0, 0.35, 0, 1.0]],
   },
   {
@@ -318,7 +320,7 @@ export const JUNGLE_FLORA: FloraKind[] = [
   },
   {
     name: "tuft", mesh: tuft, perChunk: 14, u: [-16, 20], scale: [0.9, 1.6], sink: 0.02, castShadows: false,
-    fits: (u, h) => Math.abs(u) > 1.3 && h > 0.3 && !inFire(u),
+    fits: (u, h) => (u > 1.3 || u < FRONT_LANE) && h > 0.3 && !inFire(u),
   },
 ]
 
@@ -332,11 +334,12 @@ export const MEADOW_FLORA: FloraKind[] = [
   },
   {
     name: "flowers", mesh: flowers, perChunk: 24, u: [-15, 18], scale: [1, 1.7], sink: 0.02, castShadows: false,
-    fits: (u, h) => Math.abs(u) > 1.4 && h > 0.3 && !inFire(u),
+    fits: (u, h) => (u > 1.4 || u < FRONT_LANE) && h > 0.3 && !inFire(u),
+    blockers: [[0, 0.3, 0, 0.45]],
   },
   {
     name: "tuft", mesh: tuft, perChunk: 30, u: [-16, 22], scale: [0.8, 1.6], sink: 0.02, castShadows: false,
-    fits: (u, h) => Math.abs(u) > 1.3 && h > 0.3 && !inFire(u),
+    fits: (u, h) => (u > 1.3 || u < FRONT_LANE) && h > 0.3 && !inFire(u),
   },
   {
     name: "bush", mesh: bush, perChunk: 4, u: [-24, 30], gap: [SEA_CLEAR, BUSH_DUNE], scale: [0.6, 1.3], sink: 0.12,

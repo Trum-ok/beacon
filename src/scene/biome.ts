@@ -204,7 +204,7 @@ export const mixColor = (a: string, b: string, t: number): string => {
 }
 
 /** Атмосфера биома `bl`: небо, туман, окружение и солнце — смешаны по весу. Имя — доминирующего. */
-export type Atmosphere = Pick<Biome, "sky" | "fog" | "ambient" | "sun" | "water"> & { name: BiomeId; ground: string }
+export type Atmosphere = Pick<Biome, "sky" | "fog" | "ambient" | "sun"> & { name: BiomeId }
 
 export const atmosphereOf = (bl: Blend): Atmosphere => {
   const { a, b, t } = bl
@@ -223,13 +223,5 @@ export const atmosphereOf = (bl: Blend): Atmosphere => {
       intensity: lerp(a.sun.intensity, b.sun.intensity, t),
       direction: a.sun.direction,
     },
-    water: mixColor(a.water, b.water, t),
-    ground: mixColor(a.ground.sand, b.ground.sand, t),
   }
-}
-
-/** Профиль чистого биома на продвижении s (для того, у чего нет смешивания: меши флоры). */
-export const biomeAt = (seed: number, s: number): Biome => {
-  const bl = blendAt(seed, s)
-  return bl.t < 0.5 ? bl.a : bl.b
 }

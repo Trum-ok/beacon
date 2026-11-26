@@ -55,11 +55,14 @@
     (абсолютная позиция на тропе, м), `sessionStart`/`sessionDistance` (км сессии), `task`, `seed`;
     `save.ts`: `localStorage` `trail.save` = `{v, seed, d}` — только сид и позиция; `clock.ts`: игровые часы `clock.dt/now` и ускорение `speed`/`setSpeed()`;
     `game.ts`: system `Game` — StateMachine start → идёт ⇄ привал, `begin(task)`, тикает часы.
-  - `scene/` — `world.ts`: `createWorld()` (небо, солнце, туман, тонмаппинг); `trail.ts`:
+  - `scene/` — `world.ts`: `createWorld()` (небо, солнце, туман, тонмаппинг), system `Sky` — атмосфера
+    биома за героем, пишет signal `biome` (`[evt] biome <id> d=<км>`); `trail.ts`:
     `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, `trailOffset`, `progressAt`, `onOriginShift`
     (плавающий центр мира, перенос раз в 4 км — кто хранит координаты сцены, подписывается), system
     `Trail` (куски впереди/сзади); `path.ts`: математика тропы и рельефа от сида; `chunk.ts`: один кусок;
-    `flora.ts`: растительность; `biome.ts`: палитра; `geo.ts`/`materials.ts`/`noise.ts`: low-poly меши,
+    `flora.ts`: растительность по биомам (`FLORA`); `biome.ts`: профили пляж → джунгли → луга, участки
+    2–6 км от сида по продвижению s, `blendAt(seed, s)` — пара + вес на стыке 500 м (рельеф, земля, флора,
+    небо смешиваются по нему; море — только у пляжа); отладка: F7 — к следующему стыку; `geo.ts`/`materials.ts`/`noise.ts`: low-poly меши,
     материалы по цвету, шум с сидом; `hero.ts`: system
     `Hero` (пишет `distance` только на тропе, `position`/`heading`/`pace`/`sitting`; на привале отходит к
     костру и садится, зажигает и гасит его); `camp.ts`: system `Campfire` (костёр из примитивов, огонь и
@@ -82,7 +85,8 @@
   `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр;
   `save` — пройти, «Закончить», перезапуск — тот же километр; `camp` — костёр, герой отходит/садится/
   встаёт, путь стоит, разворот на полпути (`hero sit n=2`: номер привала — логи копятся за весь кейс);
-  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures).
+  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures);
+  `biomes` — F7 к стыку, ×60 → `[evt] biome jungle`, привал, ещё стык → `meadow`.
 
 ### Не делаем
 
