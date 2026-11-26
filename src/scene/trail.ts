@@ -5,7 +5,7 @@
 import { evt } from "../core/events"
 import { distance, mode, seed } from "../core/state"
 import { type BiomeId, blendAt, BLEND, mixColor, nextBoundary, weightOf } from "./biome"
-import { buildChunk, CHUNK, type Chunk, scatter } from "./chunk"
+import { buildChunk, CHUNK, type Chunk, clockMs, scatter } from "./chunk"
 import { FLORA } from "./flora"
 import { maybeRebase, pathFor, progressAt, SEA_LEVEL, trailPoint } from "./path"
 
@@ -52,6 +52,16 @@ const floraCheck = (s: number, chunks: number, id: BiomeId): string => {
 const JUMP_KEY = "F7"
 const STITCH_LEAD = 150
 
+/** Замер сборки кусков (#45): строка `[evt] chunk build …` на каждый построенный кусок (формат —
+ *  `src/scene/README.md`). F8 включает и выключает (desktop, сценарий: `{ "key": "F8", "ms": 16 }`);
+ *  на телефоне клавиш нет — PERF_AT_START = true и `lecodes dev` (логи телефона идут в терминал).
+ *  Вместе с замером включается `device.statsOverlay` (строка fps хоста). */
+const PERF_KEY = "F8"
+const PERF_AT_START = false
+
+/** Миллисекунды с одним знаком. */
+const ms1 = (v: number): string => v.toFixed(1)
+
 /** Визуал тропы: куски впереди строятся (по одному за кадр, ближние первыми), позади — уничтожаются. */
 export class Trail extends System<"trail"> {
   private chunks = new Map<number, Chunk>()
@@ -59,6 +69,7 @@ export class Trail extends System<"trail"> {
   private seed = Number.NaN
   private complete = false
   private cleared = 0
+  private perf = false
 
   private unkey?: () => void
   private seaKey = ""
@@ -80,9 +91,13 @@ export class Trail extends System<"trail"> {
     for (const id of ["jungle", "meadow"] as const) evt("flora", "check", id, `seed=${CHECK_SEED}`, floraCheck(CHECK_SEED, 32, id))
     const firstStitch = nextBoundary(CHECK_SEED, 0)
     evt("biome", "check", `seed=${CHECK_SEED}`, `first=${Math.round(firstStitch)}`, `next=${Math.round(nextBoundary(CHECK_SEED, firstStitch + 1))}`)
-    const onKey = (e: { code: string }): void => { if (e.code === JUMP_KEY) this.jump() }
+    const onKey = (e: { code: string }): void => {
+      if (e.code === JUMP_KEY) this.jump()
+      if (e.code === PERF_KEY) this.setPerf(!this.perf)
+    }
     Input.on("keydown", onKey)
     this.unkey = () => Input.off("keydown", onKey)
+    if (PERF_AT_START) this.setPerf(true)
     this.stream(8)
   }
 
@@ -102,6 +117,13 @@ export class Trail extends System<"trail"> {
     for (let i = 0; i < 4; i++) d += target - progressAt(d)
     distance.value = Math.max(distance.value, d)
     evt("debug", "jump", `d=${Math.round(distance.value)}`)
+  }
+
+  /** Отладка: замер сборки кусков (см. PERF_KEY). */
+  private setPerf(on: boolean): void {
+    this.perf = on
+    device.statsOverlay = on
+    evt("debug", "perf", on ? "on" : "off")
   }
 
   private clear(): void {
@@ -180,26 +202,49 @@ export class Trail extends System<"trail"> {
     }
     const want = this.wanted()
     const keep = new Set(want)
+    const t0 = clockMs()
+    const gone: number[] = []
     for (const [i, c] of this.chunks) {
       if (keep.has(i)) continue
       c.destroy()
       this.chunks.delete(i)
+      gone.push(i)
     }
+    const destroy = clockMs() - t0
     // ни одного куска рядом (старт, прыжок дистанции) — строим больше за раз, чтобы не было пустоты
     if (!this.chunks.has(want[0])) budget = Math.max(budget, 3)
     const path = pathFor(this.seed)
+    let built = 0
     for (const i of want) {
       if (budget <= 0) break
       if (this.chunks.has(i)) continue
       const c = buildChunk(path, i)
+      const ta = clockMs()
       this.scene.add(c.node)
+      const add = clockMs() - ta
       this.chunks.set(i, c)
       budget--
+      // уничтожение старых — в строке первого куска этого кадра (дальше в том же кадре — 0)
+      if (this.perf) this.logBuild(c, add, built === 0 ? destroy : 0, built === 0 ? gone.length : 0)
+      built++
     }
+    if (this.perf && gone.length && built === 0) evt("chunk", "drop", `i=${gone.join(",")}`, `ms=${ms1(destroy)}`, `frame=${Time.frame}`)
     // все нужные куски на месте — строка для тестов (после старта, прыжка, каждого нового куска)
     const complete = want.every((i) => this.chunks.has(i))
     if (complete && !this.complete) evt("trail", "ready", `d=${Math.round(distance.value)}`, `chunks=${this.chunks.size}`)
     this.complete = complete
+  }
+
+  /** Строка замера на построенный кусок (формат — `src/scene/README.md`). */
+  private logBuild(c: Chunk, add: number, destroy: number, gone: number): void {
+    const s = c.stats
+    evt(
+      "chunk", "build", `i=${c.index}`, `ms=${ms1(s.ms + add)}`,
+      `ground=${ms1(s.ground)}`, `tex=${ms1(s.tex)}`, `skin=${ms1(s.skin)}`, `mesh=${ms1(s.mesh)}`,
+      `flora=${ms1(s.flora)}`, `meshes=${s.meshes}`, `inst=${s.inst}`, `add=${ms1(add)}`,
+      `destroy=${ms1(destroy)}`, `gone=${gone}`, `blend=${s.blend ? 1 : 0}`, `first=${s.first.join(",") || "-"}`,
+      `frame=${Time.frame}`,
+    )
   }
 
   /** Сколько кусков сейчас в сцене (для отладки и тестов). */

@@ -18,9 +18,9 @@ src/scene/camera.ts     camp camp-x60 walk camera
 src/scene/shots.ts      camp camp-x60 walk camera
 
 src/scene/biome.ts      biomes trail walk
-src/scene/trail.ts      biomes trail walk task
+src/scene/trail.ts      biomes trail walk task chunk-perf
 src/scene/path.ts       biomes trail walk
-src/scene/chunk.ts      biomes trail walk
+src/scene/chunk.ts      biomes trail walk chunk-perf
 src/scene/flora.ts      biomes trail walk
 src/scene/world.ts      biomes trail walk
 # общие помощники сцены — обе группы

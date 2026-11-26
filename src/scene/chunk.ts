@@ -39,7 +39,43 @@ export type Chunk = {
   /** Поставить кусок на место в сцене (после постройки и после переноса центра мира). */
   place(): void
   destroy(): void
+  /** Сколько стоила постройка (замер #45; пишет в лог `Trail`, если замер включён). */
+  stats: BuildStats
 }
+
+/** Время этапов `buildChunk`, мс, и что в куске. */
+export type BuildStats = {
+  /** Всё `buildChunk` целиком. */
+  ms: number
+  /** Вершины сетки земли + `flatGeometry`. */
+  ground: number
+  /** Пиксели текстуры земли (цвета по рельефу и биомам). */
+  tex: number
+  /** `groundSkin`: `tex.update` из пула или новые `Texture.fromPixels` + `Material.lit`. */
+  skin: number
+  /** `Mesh.from` земли. */
+  mesh: number
+  /** `plant` по всем видам: расстановка, InstancedMesh, заслонки. */
+  flora: number
+  /** Сколько InstancedMesh и экземпляров в них всего. */
+  meshes: number
+  inst: number
+  /** Кусок на стыке биомов (в нём два биома). */
+  blend: boolean
+  /** Биомы, у которых в этом куске впервые за запуск сажается хоть один вид флоры (его меш строится
+   *  и уходит в кэш `floraMesh`, его InstancedMesh — первые в кадре). */
+  first: BiomeId[]
+}
+
+/** Часы замера, мс. `performance.now` (доли мс) есть только в headless; на desktop и телефоне его
+ *  нет (проверено, desktop 2.2.8) — там `Date.now`, шаг 1 мс. */
+export const clockMs: () => number = (() => {
+  const p = (globalThis as { performance?: { now?: () => number } }).performance
+  return p && typeof p.now === "function" ? () => p.now!() : () => Date.now()
+})()
+
+/** Виды «биом/номер вида», которые уже сажались в этом запуске (для `BuildStats.first`). */
+const planted = new Set<string>()
 
 type Path = ReturnType<typeof pathFor>
 
@@ -91,10 +127,9 @@ const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: nu
   mix(p.trail, 1 - smooth(half - 0.15, half + 0.15, Math.abs(u)))
 }
 
-/** Земля куска: одна сетка с плоскими гранями (вершины от якоря ax, s0) и текстура её цветов
- *  (по истинным координатам). Крайние ряды соседних кусков совпадают — и вершины, и тексели. */
-const buildGround = (path: Path, index: number, ax: number): { geometry: Geometry; pixels: Uint8Array } => {
-  const S = path.seed
+/** Земля куска: одна сетка с плоскими гранями (вершины от якоря ax, s0); цвета — `groundPixels`.
+ *  Крайние ряды соседних кусков совпадают — и вершины, и тексели. */
+const groundGeometry = (path: Path, index: number, ax: number): Geometry => {
   const s0 = index * CHUNK
   const rows = CHUNK / ROW + 1
   const cols = COLUMNS.length
@@ -124,6 +159,14 @@ const buildGround = (path: Path, index: number, ax: number): { geometry: Geometr
       else { vert(r, c); vert(r + 1, c + 1); vert(r + 1, c); vert(r, c); vert(r, c + 1); vert(r + 1, c + 1) }
     }
   }
+  return flatGeometry(pos, uv)
+}
+
+/** Текстура цветов земли куска (по истинным координатам). */
+const groundPixels = (path: Path, index: number): Uint8Array => {
+  const S = path.seed
+  const s0 = index * CHUNK
+  const cols = COLUMNS.length
   // текстура: тексель (i, j) — точка между вершинами сетки, цвет — по истинной высоте рельефа
   // на стыке биомов ряд смешивает цвета обоих по весу (вес — по продвижению ряда)
   const pixels = new Uint8Array(TEX_W * TEX_H * 4)
@@ -147,7 +190,7 @@ const buildGround = (path: Path, index: number, ax: number): { geometry: Geometr
       pixels[o] = ca[0]; pixels[o + 1] = ca[1]; pixels[o + 2] = ca[2]; pixels[o + 3] = 255
     }
   }
-  return { geometry: flatGeometry(pos, uv), pixels }
+  return pixels
 }
 
 /** Материалы земли кусков: свой на кусок (своя текстура), уходят в пул и переиспользуются —
@@ -321,6 +364,10 @@ const clearKind = (k: Blockers, e: Vec3, l: Vec3, dt: number): number => {
 /** Построить кусок `index` (продвижение [index·CHUNK, (index+1)·CHUNK]) для тропы `path`.
  *  Числа внутри куска маленькие (от якоря) — точность float32 не зависит от километража. */
 export const buildChunk = (path: Path, index: number): Chunk => {
+  const t0 = clockMs()
+  let t = t0
+  /** Сколько мс прошло с прошлой отметки (замер этапов). */
+  const lap = (): number => { const n = clockMs(); const d = n - t; t = n; return d }
   const s0 = index * CHUNK
   const ax = Math.round(path.centerX(s0))
   // биомы куска: на стыке их два (вес у каждого — свой в каждой точке), иначе один
@@ -333,17 +380,34 @@ export const buildChunk = (path: Path, index: number): Chunk => {
   }
   const node = new Node()
   node.name = `chunk${index}`
-  const ground = buildGround(path, index, ax)
-  const { mat, skin } = groundSkin(ground.pixels, head.t < 0.5 ? head.a : head.b)
-  node.add(Mesh.from(ground.geometry, { name: "ground", material: mat, receiveShadows: true }))
+  const first: BiomeId[] = []
+  lap()
+  const geometry = groundGeometry(path, index, ax)
+  const ground = lap()
+  const pixels = groundPixels(path, index)
+  const tex = lap()
+  const { mat, skin } = groundSkin(pixels, head.t < 0.5 ? head.a : head.b)
+  const skinMs = lap()
+  node.add(Mesh.from(geometry, { name: "ground", material: mat, receiveShadows: true }))
+  const mesh = lap()
   const blockers: Blockers[] = []
+  let meshes = 0
+  let inst = 0
   for (const b of biomes.values()) {
     for (let k = 0; k < FLORA[b.name].kinds.length; k++) {
       const { parts, blockers: bl } = plant(path, index, b, k, ax)
       if (parts.length) node.add(...parts)
+      const key = `${b.name}/${k}`
+      if (parts.length && !planted.has(key)) {
+        planted.add(key)
+        if (!first.includes(b.name)) first.push(b.name)
+      }
+      for (const p of parts) inst += p.count || 0
+      meshes += parts.length
       if (bl) blockers.push(bl)
     }
   }
+  const flora = lap()
   const place = (): void => {
     const [x, z] = toScene(ax, s0)
     node.position = [x, 0, z]
@@ -361,5 +425,8 @@ export const buildChunk = (path: Path, index: number): Chunk => {
     node.destroy()
     if (skin) skins.push(skin)
   }
-  return { index, node, place, clearView, destroy }
+  const stats: BuildStats = {
+    ms: clockMs() - t0, ground, tex, skin: skinMs, mesh, flora, meshes, inst, blend: biomes.size > 1, first,
+  }
+  return { index, node, place, clearView, destroy, stats }
 }
