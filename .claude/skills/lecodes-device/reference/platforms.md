@@ -95,9 +95,17 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
   `platform = web`, датчиков нет.
 - Симулятор не держать запущенным надолго (`--time N --png` — разовый прогон). LeCodes app в
   симулятор здесь не ставился — `dev --ios` не проверен. adb на этом Маке нет → Android только по QR.
-- Публикация требует логина (`lecodes login` делает пользователь): `lecodes link --push --publish` или
-  `lecodes publish` → `https://<handle>.le.codes` + постоянная `le.codes/qr/<код>` (каждый publish
-  обновляет у всех). Телефон с приложением — нативно; без — страница установки (или браузер, если
-  включено в настройках публикации); компьютер — QR и телефон в рамке. Галерея le.store —
-  `store.le.codes/publish` (веб, нужен username). Релизы/откат, первый publish — skill `lecodes-ai`,
-  `reference/deploy.md`.
+- Публикация (проверено 2026-11-26, #10): `lecodes link --name "…"` (создаёт проект, файлы репо не
+  трогает) → `lecodes push --publish -m "…"` — ~4 с, `✓ Published 1.0.0 · https://<handle>.le.codes`
+  + `QR https://le.codes/qr/<handle>`; каждый publish обновляет ту же ссылку у всех.
+  - Компьютер: страница с QR, кнопками сторов и телефоном в рамке (iframe
+    `https://<handle>.le.codes/player/?src=/app.js`). Рамка видна при ширине окна ~800 px, на 1000 px не появилась.
+  - **Телефон без приложения** (Android UA, эмуляция): и `le.codes/qr/…`, и `https://<handle>.le.codes` →
+    «You need the le.codes app» + кнопка `intent://…package=com.letary.lecodes` + только App Store (Google Play
+    на этой странице нет). Само приложение в браузере не запускается — запуск в браузере включается в
+    настройках публикации в редакторе le.codes (в CLI флага нет).
+  - Обход: `https://<handle>.le.codes/player/?src=/app.js` открывает веб-плеер прямо в мобильном браузере
+    (шаблонный UI работает, тап проходит). Вес плеера ~1,1 МБ (wasm 714 КБ, шрифт 221 КБ, player.js 147 КБ)
+    + сборка приложения.
+  - Галерея le.store — `store.le.codes/publish` (веб, нужен username). Релизы/откат, первый publish — skill
+    `lecodes-ai`, `reference/deploy.md`.

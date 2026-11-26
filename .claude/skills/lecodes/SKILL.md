@@ -20,8 +20,9 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 - **У `render` нет флага `--yes`** — только `LECODES_YES=1` (verify.sh ставит сам).
 - Headless `render` / `test` < 2 с, PNG смотреть Read. `render --desktop` (хост 2.2.8) — настоящие
   3D-пиксели, ~6 с/кадр; `render --sim` тоже работает. `lecodes assets` установлен.
-- **Логина в le.codes нет**: не работают push / publish / secrets / галерея и настоящий ИИ (локально
-  `ai.send` всегда `unavailable`). `lecodes login` открывает браузер — делает пользователь.
+- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Основной checkout привязан к
+  проекту «Little by Little» (`lr52rs10`): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`.
+  `push` / `publish` — только из основного checkout. Локально `ai.send` по-прежнему всегда `unavailable`.
 - Нет KTX-Software (`toktx`/`ktx`): `assets … --ktx2` и `terrain-pack` без `--png` падают (exit 2); в brew нет — .pkg с github.com/KhronosGroup/KTX-Software/releases, ставит пользователь.
 - `cmgen` (для `assets sky`) скачан.
 - `ffmpeg` без libvorbis («Encoder not found» для .ogg): `-c:a vorbis -strict -2 -ac 2` или MP3.
