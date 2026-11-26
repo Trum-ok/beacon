@@ -1,10 +1,34 @@
 // Кто что играет: слушает события игры и зовёт `sound`. Игра звук не вызывает — только это место.
-// Заглушка; эмбиенты биомов, костёр, шаги — #21.
+//
+// идёт   — эмбиент биома в полную громкость;
+// привал — эмбиент тише, поверх треск костра;
+// с привала дальше — костёр затухает, эмбиент возвращается.
+// Смена биома (когда тропа начнёт слать событие) — `sound.loop("ambient-<биом>", { fade })`:
+// эмбиенты в одной группе, прежний уйдёт кроссфейдом сам.
 import { bus } from "../core/events"
-import { sound } from "./sound"
+import { installSound, sound } from "./sound"
 
-export const wireAudio = (): void => {
-  bus.on("mode", (to) => {
-    if (to === "walk") sound.loop("ambient")
+/** Эмбиент текущего биома. Пока биом один — пляж. */
+const AMBIENT = "ambient-beach"
+const CAMP_AMBIENT_VOLUME = 0.45
+
+export const wireAudio = (scene: Scene): void => {
+  installSound(scene)
+
+  bus.on("mode", (to, from) => {
+    // «Начать» в онбординге — это касание: звук можно запускать (веб — из того же жеста)
+    if (from === "start") sound.unlock()
+
+    if (to === "walk") {
+      sound.loop(AMBIENT, { fade: 2.5 })
+      sound.volume(AMBIENT, 1, { fade: 2 })
+      sound.stop("campfire", { fade: 2.5 })
+    } else if (to === "camp") {
+      sound.loop("campfire", { fade: 1.5 })
+      sound.volume(AMBIENT, CAMP_AMBIENT_VOLUME, { fade: 1.5 })
+    }
   })
+
+  // взял / положил касанием — тоже жест (с датчиками это ничего не меняет: unlock идемпотентен)
+  bus.on("hold", () => sound.unlock())
 }
