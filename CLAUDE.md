@@ -58,16 +58,20 @@
     `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, system `Trail` (визуал); `hero.ts`: system
     `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig`.
   - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
-    `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`.
+    `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`; `thought.ts`:
+    `mountThought(scene)` — пузырь мысли героя на привале по `bus "thought"`.
   - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
     свободной части сцены (кнопки HUD его не получают).
   - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop/volume/unlock` (`audio`, где есть, иначе
     `AudioPlayer`; кроссфейд, пауза при сворачивании); `catalog.ts`: id → файл, громкость, группа;
     `director.ts`: `wireAudio(scene)` — кто что играет. Файлы — `assets/audio/`, сборка — `_raw/audio/build-audio.sh`.
-  - `ai/` — `thought.ts`: `campThought()` (никогда не бросает, фоллбэки) и `wireAi()`; серверная
-    часть — рядом, `ai/*.server.ts`.
+  - `ai/` — `camp.ts`: типы, заготовки `FALLBACK_THOUGHTS`, `cleanThought` (общие для клиента и
+    сервера); `thought.server.ts`: `thinkAtCamp` через `ai.send<CampThought>`, на `AiError` — заготовка;
+    `thought.ts`: `campThought()` (никогда не бросает: таймаут 2.5 с, не чаще раза в 5 с) и `wireAi()`
+    (первый привал — всегда, дальше не чаще раза в 8 игровых минут). Образец для остальных вызовов ИИ.
 - Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
-  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр.
+  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр;
+  `thought*` — мысль на привале: заготовка, ответ ИИ, busy, таймаут, частота, серверный `call` (fixtures).
 
 ### Не делаем
 

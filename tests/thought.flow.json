@@ -1,0 +1,14 @@
+{
+  "name": "thought",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 5, "expect": { "log": "[evt] state start→walk" } },
+    { "frames": 30 },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] pickup touch" } },
+    { "frames": 5, "expect": { "log": "[ai] thought source=fallback reason=unavailable" } },
+    { "frames": 5, "expect": { "log": "[evt] thought 2", "text": "Хорошо идём.\nПосидим немного." } },
+    { "frames": 90, "screenshot": "thought.png" },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] putdown touch" } },
+    { "frames": 40, "expect": { "log": "[evt] state camp→walk", "notText": "Посидим немного." } }
+  ]
+}
