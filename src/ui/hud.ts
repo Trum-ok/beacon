@@ -5,7 +5,7 @@
 import { setSpeed, speed } from "../core/clock"
 import type { Mode } from "../core/events"
 import { bus } from "../core/events"
-import { distance, mode } from "../core/state"
+import { mode, sessionDistance } from "../core/state"
 import { THEME } from "./theme"
 
 const MODE_LABEL: Record<Mode, string> = { start: "старт", walk: "идёт", camp: "привал" }
@@ -13,7 +13,7 @@ const MODE_LABEL: Record<Mode, string> = { start: "старт", walk: "идёт"
 /** Множители ускорения в переключателе. */
 export const SPEEDS = [1, 10, 60] as const
 
-/** Километры для показа: «0.00 км». */
+/** Километры сессии для HUD: «0.00 км». */
 export const formatKm = (meters: number): string => (meters / 1000).toFixed(2) + " км"
 
 const label = (size: number, weight = 700) => ({
@@ -60,7 +60,7 @@ export const mountHud = (scene: Scene, onFinish: () => void): void => {
   const modeText = UIText(() => MODE_LABEL[mode.value])
     .named("hud-mode")
     .style({ ...label(THEME.font.small, 600), color: THEME.textDim })
-  const km = UIText(() => formatKm(distance.value))
+  const km = UIText(() => formatKm(sessionDistance.value)) // за эту сессию; всего — на онбординге
     .named("hud-km")
     .style({ ...label(THEME.font.body, 800), fontFamily: THEME.family.display })
   const dot = UIColumn().style({
