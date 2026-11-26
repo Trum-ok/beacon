@@ -28,6 +28,10 @@ const COLUMNS: number[] = (() => {
 
 export type Chunk = {
   index: number
+  /** Убрать из кадра то, что у самой камеры или между камерой и героем (координаты сцены).
+   *  Плавно: экземпляр сжимается за FADE с и прячется; ушла камера — вырастает обратно.
+   *  Возвращает, сколько экземпляров сейчас убрано. */
+  clearView(eye: Vec3, look: Vec3, dt: number): number
   /** Корень куска: земля и растительность — его дети (координаты от якоря куска), уничтожаются вместе. */
   node: Node
   /** Поставить кусок на место в сцене (после постройки и после переноса центра мира). */
@@ -89,33 +93,139 @@ const buildGround = (path: Path, index: number, b: Biome, ax: number): Part[] =>
   return mb.build()
 }
 
-/** Расставить вид растительности на куске: детерминированно, свой поток случайности.
- *  По InstancedMesh на часть-цвет меша, у всех частей одни и те же места (от якоря куска). */
-const plant = (path: Path, index: number, b: Biome, kindIndex: number, ax: number): InstancedMesh[] => {
+/** Ближе стольких метров к камере крупное не остаётся (до поверхности сферы-заслонки). */
+const NEAR = 2
+/** Запас, чтобы на границе не мигало: вернуть, когда отошло дальше на столько. */
+const HYST = 0.6
+/** За сколько секунд (реальных) экземпляр уходит и возвращается. */
+const FADE = 0.35
+
+/** Экземпляры вида на куске, которые могут заслонить кадр, и их состояние. */
+type Blockers = {
+  parts: InstancedMesh[]
+  places: InstanceTransform[]
+  scales: number[]
+  /** Сферы-заслонки всех экземпляров подряд: x, y, z, r (от якоря куска). */
+  spheres: Float32Array
+  per: number
+  /** Основание экземпляра и радиус, дальше которого от него заслонок нет — быстрый отсев. */
+  reach: Float32Array
+  /** 1 — на месте, 0 — убран; и куда идёт. */
+  fade: Float32Array
+  away: Uint8Array
+}
+
+type Planted = { parts: InstancedMesh[]; blockers: Blockers | null }
+
+/** Где стоят экземпляры вида на куске: детерминированно от сида, свой поток случайности.
+ *  `u` — смещение поперёк тропы, `x`, `s`, `h` — истинные координаты и высота земли. */
+export const scatter = (path: Path, index: number, kindIndex: number) => {
   const kind = BEACH_FLORA[kindIndex]
   const s0 = index * CHUNK
   const r = rng(path.seed, index * 16 + kindIndex)
-  const places: InstanceTransform[] = []
+  const out: Array<{ s: number; u: number; x: number; h: number; sc: number; q: Quat }> = []
   for (let k = 0; k < kind.perChunk; k++) {
     // все случайные числа берутся всегда — отбраковка не сдвигает поток
     const s = s0 + r() * CHUNK
     const u = lerp(kind.u[0], kind.u[1], r())
-    const yaw = r() * 360
+    const t = r()
     const sc = lerp(kind.scale[0], kind.scale[1], r())
     const tilt = (r() - 0.5) * 10
     const x = path.centerX(s) + u
     const h = path.height(x, s)
-    if (!kind.fits(u, h)) continue
-    places.push({ position: [x - ax, h - kind.sink * sc, -(s - s0)], rotation: Quat.fromEuler(tilt, yaw, 0), scale: sc })
+    if (!kind.fits(u, h, sc)) continue
+    out.push({ s, u, x, h, sc, q: Quat.fromEuler(tilt, kind.yaw ? kind.yaw(u, t) : t * 360, 0) })
   }
-  if (places.length === 0) return []
-  return floraMesh(kind, b).map((part) => {
+  return out
+}
+
+/** Расставить вид растительности на куске: по InstancedMesh на часть-цвет меша, у всех частей
+ *  одни и те же места (от якоря куска); плюс заслонки для `clearView`. */
+const plant = (path: Path, index: number, b: Biome, kindIndex: number, ax: number): Planted => {
+  const kind = BEACH_FLORA[kindIndex]
+  const s0 = index * CHUNK
+  const spots = scatter(path, index, kindIndex)
+  const places: InstanceTransform[] = spots.map((p) => ({
+    position: [p.x - ax, p.h - kind.sink * p.sc, -(p.s - s0)], rotation: p.q, scale: p.sc,
+  }))
+  const scales = spots.map((p) => p.sc)
+  const quats = spots.map((p) => p.q)
+  if (places.length === 0) return { parts: [], blockers: null }
+  const parts = floraMesh(kind, b).map((part) => {
     const inst = new InstancedMesh(part.geometry, places.length, { name: kind.name, material: litColor(part.color) })
     inst.setShadows(kind.castShadows, true)
-    places.forEach((t, i) => inst.setAt(i, t))
+    places.forEach((p, i) => inst.setAt(i, p))
     inst.commit()
     return inst
   })
+  const bl = kind.blockers
+  if (!bl) return { parts, blockers: null }
+  const n = places.length
+  const spheres = new Float32Array(n * bl.length * 4)
+  const reach = new Float32Array(n)
+  places.forEach((p, i) => {
+    const [px, py, pz] = p.position as number[]
+    const sc = scales[i]
+    bl.forEach(([bx, by, bz, br], j) => {
+      const v = quats[i].rotateVec3([bx * sc, by * sc, bz * sc])
+      const o = (i * bl.length + j) * 4
+      spheres[o] = px + v.x; spheres[o + 1] = py + v.y; spheres[o + 2] = pz + v.z; spheres[o + 3] = br * sc
+      reach[i] = Math.max(reach[i], Math.hypot(v.x, v.y, v.z) + br * sc)
+    })
+  })
+  return {
+    parts,
+    blockers: {
+      parts, places, scales, spheres, per: bl.length, reach,
+      fade: new Float32Array(n).fill(1), away: new Uint8Array(n),
+    },
+  }
+}
+
+/** Расстояние от точки p до отрезка a→b (всё — тройками чисел). */
+const segDist = (
+  px: number, py: number, pz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number,
+): number => {
+  const dx = bx - ax, dy = by - ay, dz = bz - az
+  const L = dx * dx + dy * dy + dz * dz
+  let t = L > 1e-6 ? ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / L : 0
+  t = Math.max(0, Math.min(1, t))
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t, pz - az - dz * t)
+}
+
+/** Обновить, что из вида убрано. e, l — камера и герой от якоря куска. Возвращает число убранных. */
+const clearKind = (k: Blockers, e: Vec3, l: Vec3, dt: number): number => {
+  // луч камеры — до героя, не насквозь: то, что за героем, его не заслоняет
+  const lx = e.x + (l.x - e.x) * 0.92, ly = e.y + (l.y - e.y) * 0.92, lz = e.z + (l.z - e.z) * 0.92
+  let away = 0
+  let changed = false
+  for (let i = 0; i < k.places.length; i++) {
+    const [px, py, pz] = k.places[i].position as number[]
+    const margin = k.away[i] ? HYST : 0
+    let block = false
+    if (segDist(px, py, pz, e.x, e.y, e.z, lx, ly, lz) < k.reach[i] + NEAR + margin) {
+      for (let j = 0; j < k.per && !block; j++) {
+        const o = (i * k.per + j) * 4
+        const cx = k.spheres[o], cy = k.spheres[o + 1], cz = k.spheres[o + 2], r = k.spheres[o + 3]
+        block = Math.hypot(cx - e.x, cy - e.y, cz - e.z) < r + NEAR + margin
+          || segDist(cx, cy, cz, e.x, e.y, e.z, lx, ly, lz) < r + margin
+      }
+    }
+    k.away[i] = block ? 1 : 0
+    const f0 = k.fade[i]
+    const f = Math.max(0, Math.min(1, f0 + (block ? -dt : dt) / FADE))
+    if (f !== f0) {
+      k.fade[i] = f
+      changed = true
+      for (const part of k.parts) {
+        if (f <= 0) part.hideAt(i)
+        else part.setAt(i, { ...k.places[i], scale: k.scales[i] * f * f * (3 - 2 * f) })
+      }
+    }
+    if (f < 1) away++
+  }
+  if (changed) for (const part of k.parts) part.commit()
+  return away
 }
 
 /** Построить кусок `index` (продвижение [index·CHUNK, (index+1)·CHUNK]) для тропы `path`.
@@ -129,14 +239,24 @@ export const buildChunk = (path: Path, index: number): Chunk => {
   for (const part of buildGround(path, index, b, ax)) {
     node.add(Mesh.from(part.geometry, { name: "ground", material: litColor(part.color), receiveShadows: true }))
   }
+  const blockers: Blockers[] = []
   for (let k = 0; k < BEACH_FLORA.length; k++) {
-    const parts = plant(path, index, b, k, ax)
+    const { parts, blockers: bl } = plant(path, index, b, k, ax)
     if (parts.length) node.add(...parts)
+    if (bl) blockers.push(bl)
   }
   const place = (): void => {
     const [x, z] = toScene(ax, s0)
     node.position = [x, 0, z]
   }
   place()
-  return { index, node, place, destroy: () => node.destroy() }
+  const clearView = (eye: Vec3, look: Vec3, dt: number): number => {
+    const o = node.position
+    const e = new Vec3(eye.x - o.x, eye.y - o.y, eye.z - o.z)
+    const l = new Vec3(look.x - o.x, look.y - o.y, look.z - o.z)
+    let away = 0
+    for (const k of blockers) away += clearKind(k, e, l, dt)
+    return away
+  }
+  return { index, node, place, clearView, destroy: () => node.destroy() }
 }

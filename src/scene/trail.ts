@@ -5,8 +5,9 @@
 import { evt } from "../core/events"
 import { distance, seed } from "../core/state"
 import { biomeAt } from "./biome"
-import { buildChunk, CHUNK, type Chunk } from "./chunk"
-import { maybeRebase, pathFor, progressAt, SEA_LEVEL } from "./path"
+import { buildChunk, CHUNK, type Chunk, scatter } from "./chunk"
+import { BEACH_FLORA } from "./flora"
+import { maybeRebase, pathFor, progressAt, SEA_LEVEL, trailPoint } from "./path"
 
 export {
   groundHeight, onOriginShift, progressAt, SEA_LEVEL, TRAIL_WIDTH, trailDirection, trailOffset, trailPoint,
@@ -27,12 +28,31 @@ const fingerprint = (s: number, d: number): string => {
   return `${x.toFixed(2)},${p.height(x, at).toFixed(2)},${at.toFixed(2)}`
 }
 
+/** Растительность сида на первых `chunks` кусках: сколько каждого вида и сколько крупного в коридоре
+ *  камеры (−12 < u < 5,5 — море сбоку, тропа, место костра; см. `flora.ts`). Должно быть 0. */
+const floraCheck = (s: number, chunks: number): string => {
+  const p = pathFor(s)
+  const counts = BEACH_FLORA.map(() => 0)
+  let corridor = 0
+  for (let i = 0; i < chunks; i++) {
+    BEACH_FLORA.forEach((kind, k) => {
+      for (const f of scatter(p, i, k)) {
+        counts[k]++
+        const big = kind.name === "palm" || kind.name === "bush" || (kind.name === "rock" && f.sc > 1.1)
+        if (big && f.u > -12 && f.u < 5.5) corridor++
+      }
+    })
+  }
+  return BEACH_FLORA.map((k, i) => `${k.name}=${counts[i]}`).join(" ") + ` corridor=${corridor}`
+}
+
 /** Визуал тропы: куски впереди строятся (по одному за кадр, ближние первыми), позади — уничтожаются. */
 export class Trail extends System<"trail"> {
   private chunks = new Map<number, Chunk>()
   private sea!: Mesh
   private seed = Number.NaN
   private complete = false
+  private cleared = 0
 
   onAttach(): void {
     const b = biomeAt(0)
@@ -44,6 +64,7 @@ export class Trail extends System<"trail"> {
     })
     this.scene.add(this.sea)
     evt("trail", "check", `seed=${CHECK_SEED}`, `1km=${fingerprint(CHECK_SEED, 1000)}`, `300km=${fingerprint(CHECK_SEED, 300000)}`)
+    evt("flora", "check", `seed=${CHECK_SEED}`, floraCheck(CHECK_SEED, 32))
     this.stream(8)
   }
 
@@ -57,7 +78,7 @@ export class Trail extends System<"trail"> {
     this.chunks.clear()
   }
 
-  update(): void {
+  update(dt: number): void {
     // центр мира — к герою, если ушёл далеко (до героя и камеры: они в этом же кадре уже в новых координатах)
     if (maybeRebase()) {
       for (const c of this.chunks.values()) c.place()
@@ -69,6 +90,18 @@ export class Trail extends System<"trail"> {
     const cam = this.scene.camera.worldPosition
     const tt = Time.unscaledNow
     this.sea.position = [cam.x, SEA_LEVEL + 0.09 * Math.sin(tt * 0.9) + 0.04 * Math.sin(tt * 2.3 + 1), cam.z]
+    this.clearView(cam, Math.min(dt, 0.25))
+  }
+
+  /** Что всё же оказалось у объектива или между камерой и героем — плавно убрать (`Chunk.clearView`).
+   *  Герой — по точке тропы на его дистанции (на привале он в паре метров сбоку — коридор шире). */
+  private clearView(cam: Vec3, dt: number): void {
+    const hero = trailPoint(distance.value)
+    const look = new Vec3(hero.x, hero.y + 0.9, hero.z)
+    let n = 0
+    for (const c of this.chunks.values()) n += c.clearView(cam, look, dt)
+    if (n !== this.cleared) evt("flora", `clear n=${n}`)
+    this.cleared = n
   }
 
   /** Номера кусков, которые должны быть, ближние к герою — первыми. */
