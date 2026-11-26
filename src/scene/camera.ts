@@ -1,23 +1,41 @@
-// Камера-режиссёр. Третье лицо; на ходу сама меняет план каждые 20–60 с РЕАЛЬНОГО времени
-// (ускорение ×60 планы не торопит), на привале — план «на костёр». Планы — `shots.ts`.
-// Переход — плавный облёт вокруг героя по дуге (угол, радиус, высота): камера не проходит сквозь
-// него, а он не вылетает из кадра; высота камеры не ниже земли (`groundHeight`).
-// Поза сглаживается относительно героя, а не в мире: на ×60 камера не отстаёт, на поворотах
-// тропы и при старте/остановке не дёргается.
+// Камера-режиссёр. Третье лицо; на ходу сама меняет план, на привале — план «на костёр»,
+// на онбординге — общий план, где герой над карточкой. Планы — `shots.ts`.
+//
+// Сколько держится план на ходу. Мерило — путь: план держится 22–66 м (20–60 с шага на ×1), то есть
+// реальное время делится на ускорение, но не короче 5–8 с — иначе на ×60 кадр мелькал бы раз в
+// полсекунды. Итог: ×1 — 20–60 с, ×2 — 10–30 с, ×10 и ×60 — 5–8 с. Удержание считается долей
+// (`holdLeft` 1 → 0), поэтому смена ускорения посреди плана сразу меняет оставшееся время.
+// Переход между планами — не короче 2.4 с на ускорении (3 с на ×1).
+//
+// Переход — облёт вокруг героя по дуге (угол, радиус, высота): камера не проходит сквозь него, а он
+// не вылетает из кадра. Сглаживание позы — тоже по дуге, а не по прямой: прямая (хорда) при повороте
+// плана подводила камеру вплотную к герою. Радиус не меньше `MIN_RADIUS`, высота — не ниже земли.
+// Поза хранится относительно героя: на ×60 камера не отстаёт, на поворотах тропы не дёргается.
+// Ось планов на ходу — сглаженное направление тропы, а не взгляд героя: пока он ходит к костру
+// и обратно, план не крутится вместе с ним.
+//
 // Лог для тестов: `[evt] shot <имя> n=<номер смены> [hold=<с до следующей смены>s]` (n=0 — при запуске).
+import { speed } from "../core/clock"
 import { evt } from "../core/events"
-import { mode } from "../core/state"
+import { distance, mode } from "../core/state"
 import { Hero } from "./hero"
-import { CAMP, campFocus, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
-import { groundHeight, onOriginShift, SEA_LEVEL } from "./trail"
+import { BEHIND, CAMP, campFocus, START, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
+import { groundHeight, onOriginShift, SEA_LEVEL, trailPoint } from "./trail"
 
-const HOLD_MIN = 20 // с — сколько держится план на ходу
+const HOLD_MIN = 20 // с на ×1 — сколько держится план на ходу (≈ 22–66 м пути)
 const HOLD_MAX = 60
 const HOLD_FIRST = 30 // первая смена в сессии — не позже: на показе всё случается в первую минуту
-const BLEND = 3 // с — переход между планами на ходу
-const BLEND_CAMP = 2.2 // с — на привал и обратно (быстрее: это ответ на действие человека)
+const HOLD_FAST_MIN = 5 // с — нижний предел удержания на ускорении
+const HOLD_FAST_MAX = 8
+const BLEND = 3 // с — переход между планами на ходу (×1)
+const BLEND_FAST = 2.4 // с — то же на ускорении
+const BLEND_CAMP = 2.2 // с — на привал (быстрее: это ответ на действие человека)
+const BLEND_BACK = 2.8 // с — с привала на ход: герой встаёт и идёт к тропе, камера отходит
+const BLEND_GO = 3.5 // с — с онбординга на ход: герой трогается
 const FOLLOW = 3 // 1/с — сглаживание позы относительно героя
+const AXIS_RATE = 1.5 // 1/с — сглаживание оси кадра (направления тропы)
 const CLEARANCE = 0.5 // м — камера не ниже земли (и воды) + столько
+const MIN_RADIUS = 3.5 // м — по земле от героя: ближе камера не подходит
 
 const smootherstep = (g: number): number => g * g * g * (g * (g * 6 - 15) + 10)
 const wrapRad = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
@@ -31,10 +49,16 @@ const rand = (n: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
+/** Реальные секунды удержания плана для доли `r` (0..1) при текущем ускорении (правило — в шапке). */
+const holdSeconds = (r: number, max: number): number =>
+  Math.max(mix(HOLD_FAST_MIN, HOLD_FAST_MAX, r), mix(HOLD_MIN, max, r) / Math.max(1, speed.value))
+
 /** Смесь двух поз — облёт вокруг героя `pivot`: камера идёт по дуге (угол, радиус, высота),
  *  а цель раскладывается в осях «от камеры к герою» (вдоль, вбок, вверх) и смешивается в них.
- *  Так герой всё время на линии взгляда и не вылетает из узкого портретного кадра. */
-const blendPose = (a: Pose, b: Pose, t: number, pivot: Vec3): Pose => {
+ *  Так герой всё время на линии взгляда и не вылетает из узкого портретного кадра.
+ *  `raw` — линейный прогресс перехода: если камера отходит (радиус растёт), радиус идёт
+ *  с опережением — сначала отойти, потом облететь (с привала камера не висит у спины героя). */
+const blendPose = (a: Pose, b: Pose, t: number, pivot: Vec3, raw?: number): Pose => {
   const split = (p: Pose) => {
     const dx = p.eye.x - pivot.x
     const dz = p.eye.z - pivot.z
@@ -54,8 +78,9 @@ const blendPose = (a: Pose, b: Pose, t: number, pivot: Vec3): Pose => {
   }
   const pa = split(a)
   const pb = split(b)
+  const tr = raw !== undefined && pb.r > pa.r ? 1 - (1 - raw) ** 3 : t
   const ang = pa.ang + wrapRad(pb.ang - pa.ang) * t
-  const r = mix(pa.r, pb.r, t)
+  const r = Math.max(MIN_RADIUS, mix(pa.r, pb.r, tr))
   const eye = new Vec3(pivot.x + Math.cos(ang) * r, pivot.y + mix(pa.h, pb.h, t), pivot.z + Math.sin(ang) * r)
   const ux = -Math.cos(ang)
   const uz = -Math.sin(ang)
@@ -90,18 +115,20 @@ const frozen = (p: Pose, c: ShotContext): Shot => {
 export class CameraRig extends System<"cameraRig"> {
   static after = [Hero]
 
-  private shot: Shot = WALK_SHOTS[0]
+  private shot: Shot = START
   private shotTime = 0
   private from: Shot | null = null
   private fromTime = 0
   private blend = 1 // 0..1 — прогресс перехода from → shot
   private blendTime = BLEND
-  private walkShot: Shot = WALK_SHOTS[0] // к какому плану вернуться с привала
-  private hold = HOLD_MIN // с до следующей смены на ходу
+  private holdLeft = 1 // доля удержания плана на ходу, 1 → 0
+  private holdR = 0 // 0..1 — длительность этого удержания (см. `holdSeconds`)
+  private holdMax = HOLD_MAX
   private changes = 0
   private holds = 0 // сколько раз выбирали длительность — номер для `rand`
   private lastMode = ""
   private last: Pose | null = null // показанная поза
+  private axisYaw: number | null = null // рад, сглаженное направление тропы
   // сглаженная поза относительно героя
   private eyeOff: Vec3 | null = null
   private targetOff = new Vec3()
@@ -129,7 +156,7 @@ export class CameraRig extends System<"cameraRig"> {
     const hero = this.scene.get(Hero)
     if (!hero) return
     const step = Math.min(dt, 0.25) // после сна/сворачивания — без скачка
-    const c = this.context(hero, 0)
+    const c = this.context(hero, step)
 
     this.direct(step, c)
 
@@ -140,7 +167,13 @@ export class CameraRig extends System<"cameraRig"> {
     const to = this.shot.pose({ ...c, time: this.shotTime })
     const pose =
       this.from && this.blend < 1
-        ? blendPose(this.from.pose({ ...c, time: this.fromTime }), to, smootherstep(this.blend), c.hero)
+        ? blendPose(
+            this.from.pose({ ...c, time: this.fromTime }),
+            to,
+            smootherstep(this.blend),
+            c.hero,
+            this.blend,
+          )
         : to
     if (this.blend >= 1) this.from = null
     this.last = pose
@@ -155,24 +188,26 @@ export class CameraRig extends System<"cameraRig"> {
       this.lastMode = m
       if (m === "camp") this.cut(CAMP, BLEND_CAMP, c)
       else if (m === "walk") {
-        this.hold = this.nextHold(from === "start" || from === "" ? HOLD_FIRST : HOLD_MAX)
-        // старт с онбординга — тот же план, что был: смены нет, но таймер пошёл
-        if (!this.cut(this.walkShot, BLEND_CAMP, c))
-          evt("shot", `${this.shot.name} n=${this.changes} hold=${this.hold.toFixed(1)}s`)
-      } else this.cut(WALK_SHOTS[0], BLEND_CAMP, c) // онбординг
+        const first = from === "start" || from === ""
+        this.newHold(first ? HOLD_FIRST : HOLD_MAX)
+        // с онбординга и с привала — всегда средний план сзади: герой трогается / идёт к тропе
+        this.cut(BEHIND, first ? BLEND_GO : BLEND_BACK, c)
+      } else if (from !== "") this.cut(START, BLEND_BACK, c) // онбординг после «Закончить»
       return
     }
     if (m !== "walk") return
-    this.hold -= dt
-    if (this.hold > 0) return
-    this.hold = this.nextHold()
-    this.cut(this.pickWalk(), BLEND, c)
+    this.holdLeft -= dt / holdSeconds(this.holdR, this.holdMax)
+    if (this.holdLeft > 0) return
+    this.newHold(HOLD_MAX)
+    this.cut(this.nextWalk(), speed.value > 1 ? BLEND_FAST : BLEND, c)
   }
 
   /** Переход на план `next` за `time` с. false — он уже на экране, смены нет. */
   private cut(next: Shot, time: number, c: ShotContext): boolean {
-    if (WALK_SHOTS.includes(next)) this.walkShot = next
-    if (next === this.shot && this.blend >= 1) return false
+    if (next === this.shot && this.blend >= 1) {
+      this.log()
+      return false
+    }
     if (this.last) {
       // «откуда» — то, что сейчас на экране; посреди перехода — его снимок
       this.from = this.blend < 1 ? frozen(this.last, c) : this.shot
@@ -183,54 +218,66 @@ export class CameraRig extends System<"cameraRig"> {
     this.shot = next
     this.shotTime = 0
     this.changes += 1
-    const hold = mode.value === "walk" ? ` hold=${this.hold.toFixed(1)}s` : ""
-    evt("shot", `${next.name} n=${this.changes}${hold}`)
+    this.log()
     return true
   }
 
-  /** Следующий план на ходу: случайный, но не тот же. */
-  private pickWalk(): Shot {
-    const others = WALK_SHOTS.filter((s) => s !== this.shot)
-    if (others.length === 0) return this.shot
-    return others[Math.floor(rand(1000 + this.changes) * others.length)]
+  private log(): void {
+    const hold = mode.value === "walk" ? ` hold=${holdSeconds(this.holdR, this.holdMax).toFixed(1)}s` : ""
+    evt("shot", `${this.shot.name} n=${this.changes}${hold}`)
   }
 
-  private nextHold(max = HOLD_MAX): number {
+  /** Следующий план на ходу — по кругу `WALK_SHOTS` (соседние переходы облетают со стороны моря). */
+  private nextWalk(): Shot {
+    const i = WALK_SHOTS.indexOf(this.shot)
+    return WALK_SHOTS[(i + 1) % WALK_SHOTS.length]
+  }
+
+  private newHold(max: number): void {
     this.holds += 1
-    return mix(HOLD_MIN, max, rand(this.holds))
+    this.holdR = rand(this.holds)
+    this.holdMax = max
+    this.holdLeft = 1
   }
 
-  private context(hero: Hero, time: number): ShotContext {
-    const f = hero.heading
+  /** Контекст кадра; ось — направление тропы по хорде ±L у героя, сглаженное во времени.
+   *  L — путь за ~0.7 с: на ×60 (66 м/с) изгибы тропы с волной 60–140 м пролетают за 1–2 с, и
+   *  ось по месту крутилась бы вслед за ними, отставая на полоборота; по длинной хорде камера
+   *  держит общее направление, а герой петляет в кадре. */
+  private context(hero: Hero, dt: number): ShotContext {
+    const d = distance.value
+    const span = 3 + 0.8 * Math.max(1, speed.value)
+    const a = trailPoint(Math.max(0, d - span))
+    const b = trailPoint(d + span)
+    const want = Math.atan2(b.z - a.z, b.x - a.x)
+    if (this.axisYaw === null) this.axisYaw = want
+    else this.axisYaw += wrapRad(want - this.axisYaw) * (1 - Math.exp(-AXIS_RATE * dt))
+    const f = new Vec3(Math.cos(this.axisYaw), 0, Math.sin(this.axisYaw))
     return {
       hero: hero.position,
       heading: f,
       right: new Vec3(-f.z, 0, f.x),
       pace: hero.pace,
-      time,
+      time: 0,
       focus: campFocus.get(),
     }
   }
 
+  /** Показать позу: сглаживание относительно героя — по дуге вокруг него (как переход). */
   private apply(pose: Pose, hero: Vec3, dt: number): void {
-    const eyeOff = pose.eye.sub(hero)
-    const targetOff = pose.target.sub(hero)
-    if (!this.eyeOff) {
-      this.eyeOff = eyeOff
-      this.targetOff = targetOff
-      this.fov = pose.fov
-    } else {
-      const k = 1 - Math.exp(-FOLLOW * dt)
-      this.eyeOff = this.eyeOff.lerp(eyeOff, k)
-      this.targetOff = this.targetOff.lerp(targetOff, k)
-      this.fov = mix(this.fov, pose.fov, k)
+    let shown = pose
+    if (this.eyeOff) {
+      const prev = { eye: hero.add(this.eyeOff), target: hero.add(this.targetOff), fov: this.fov }
+      shown = blendPose(prev, pose, 1 - Math.exp(-FOLLOW * dt), hero)
     }
-    const eye = hero.add(this.eyeOff)
+    this.eyeOff = shown.eye.sub(hero)
+    this.targetOff = shown.target.sub(hero)
+    this.fov = shown.fov
+    const eye = shown.eye
     eye.y = Math.max(eye.y, Math.max(groundHeight(eye.x, eye.z), SEA_LEVEL) + CLEARANCE)
     const cam = this.scene.camera
     cam.position = [eye.x, eye.y, eye.z]
-    const t = hero.add(this.targetOff)
-    cam.lookAt([t.x, t.y, t.z])
+    cam.lookAt([shown.target.x, shown.target.y, shown.target.z])
     if (Math.abs(cam.fov - this.fov) > 0.05) cam.fov = this.fov
   }
 }
