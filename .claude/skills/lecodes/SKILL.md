@@ -34,15 +34,30 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 ## «Готово» = verify зелёный + картинка просмотрена глазами
 
 ```bash
-bash .claude/skills/lecodes/scripts/verify.sh                   # tsc + lecodes test + tests/.shots/verify.png
-bash .claude/skills/lecodes/scripts/verify.sh --3d              # то же, но кадр через render --desktop (3D)
-bash .claude/skills/lecodes/scripts/verify.sh --no-png holding  # только часть flow, без PNG
+bash .claude/skills/lecodes/scripts/verify.sh                   # tsc + все flow + tests/.shots/verify.png (~17 с)
+bash .claude/skills/lecodes/scripts/verify.sh --changed         # только flow задетых областей (tests/areas.txt)
+bash .claude/skills/lecodes/scripts/verify.sh --3d              # кадр через render --desktop (3D); с --changed тоже
+bash .claude/skills/lecodes/scripts/verify.sh --no-png holding  # только эти flow, одним процессом, без PNG
 ```
+
+- **В ветке** — `verify.sh --changed` (или свои flow по имени); `--3d` — один раз перед коммитом,
+  если менялась сцена. **Полный verify** — оркестратор на сведённом дереве.
+- `--changed` берёт diff от `origin/master` плюс незакоммиченное и мапит пути на flow по
+  `tests/areas.txt` (свой `tests/X.flow.json` → X сам; файл из `src/` не в карте → все flow; ничего из
+  `src/` и `tests/` — только tsc). Новый flow — дописать в карту к своим областям.
+- Полный прогон: flow в 2 параллельных процесса (серверные `thought*`/`finish*` — в одном, они делят
+  `.lecodes/test-db`), tsc и кадр — фоном. В 3 процесса `camp-x60` гоняется за ответом бэкенда и
+  иногда падает — не поднимать.
+- **После красного сначала прочитать причину** (хвост вывода, `failure.{json,png}`), не перезапускать
+  вслепую. Кадры упавшего шага: `tests/.artifacts/<flow>/`, в полном и `--changed` прогоне —
+  `tests/.artifacts/{server,p1}/<flow>/` (путь печатается).
+- В свежем ворктри `.lecodes/types` берутся из кэша `~/.cache/larp-lecodes/<версия CLI>/`, при
+  промахе — `lecodes update --local --no-cli --no-shells` (~2 с, как в CI) и кэш заполняется.
 
 Потом открыть `tests/.shots/verify.png`. `lecodes test` не проверяет типы, а `tsc` не ловит
 недопустимый T в `ai.send<T>` — поэтому нужны оба (verify). Каждой фиче — свой
-`tests/<фича>.flow.json`; упавший шаг оставляет `tests/.artifacts/<flow>/failure.{json,png}` — читать
-их, а не гадать. После каждого зелёного verify — коммит.
+`tests/<фича>.flow.json`; упавший шаг оставляет `failure.{json,png}` — читать их, а не гадать. После
+каждого зелёного verify — коммит.
 
 ## Документация
 
