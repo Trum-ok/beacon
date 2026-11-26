@@ -13,7 +13,7 @@ import { CameraRig } from "./scene/camera"
 import { Hero } from "./scene/hero"
 import { Trail } from "./scene/trail"
 import { createWorld, Sky } from "./scene/world"
-import { mountCampActions } from "./ui/camp"
+import { mountCampHint } from "./ui/camp"
 import { mountFinish } from "./ui/finish"
 import { mountHud } from "./ui/hud"
 import { showOnboarding } from "./ui/onboarding"
@@ -46,7 +46,7 @@ export const boot = (): void => {
     showOnboarding(scene, start)
   })
   mountThought(scene)
-  mountCampActions(scene) // «Ветку в костёр»
+  mountCampHint(scene) // «Коснись огня» — пока не бросил ни одной ветки
   installHoldingSource(scene)
   scene.open()
   evt("boot")

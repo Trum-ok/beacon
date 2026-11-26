@@ -5,11 +5,14 @@
 // герой (`hero.ts`), он знает, где остановится. Камера берёт `campfirePosition()`.
 // Логи: `[evt] camp fire x=… z=…`, `[evt] camp relight`, `[evt] camp embers`, `[evt] camp gone`.
 //
-// Ветка (#38): по `bus "toss"` (тап по огню — `fireHit`, или кнопка) из-под нижнего края кадра, «из
-// руки», вылетает ветка и дугой падает в огонь — настоящим телом физики, если она есть на хосте, иначе
+// Ветка (#38): по `bus "toss"` (тап по огню — `fireHit`; кнопки нет, костёр и есть кнопка) из-под
+// нижнего края кадра под пальцем, «из руки» человека, вылетает ветка и дугой падает в огонь — настоящим телом физики, если она есть на хосте, иначе
 // той же баллистикой вручную. Под костром — невидимое ложе и бортики по кольцу камней: ветка ложится в
 // угли и не скатывается в песок (у земли коллайдера нет). Упала — сноп искр, огонь и свет на ~2,6 с
-// разгораются, `bus "flare"` (звук и вибрация — у своих областей); ветка тлеет и сгорает.
+// разгораются, `bus "flare"` (звук и вибрация — у своих областей). В огне ветка темнеет, листик
+// сгорает первым, потом она тлеет и оседает в угли — не исчезает разом. Каждая горящая ветка держит
+// пламя чуть выше (FUEL). В огне не больше MAX_BRANCHES: следующая подгоняет самую старую — та быстро
+// оседает, а не пропадает.
 // Логи: `[evt] branch toss n=…`, `[evt] branch land n=…`, `[evt] camp flare`, `[evt] branch burnt n=…`.
 import { bus, evt } from "../core/events"
 import { distance, fireHit, mode } from "../core/state"
@@ -45,26 +48,38 @@ const COLORS = {
 }
 
 const TOSS_TIME = 0.8 // с — полёт ветки: лёгкий навес, дугу видно
-const TOSS_FROM = [0.74, 0.99] // доля экрана — откуда вылетает: снизу справа, где рука
+const TOSS_FROM = [0.74, 0.99] // доля экрана — откуда вылетает без точки касания: снизу справа, где рука
+const TOSS_UNDER = 0.08 // доля ширины — с тапа: из-под нижнего края чуть правее пальца (рука под ним)
 const TOSS_DEPTH = 2.4 // м от камеры по этому лучу
 const GRAVITY = 9.81
-const BURN_TIME = 3.2 // с — ветка в огне, потом сгорает (последняя секунда — сжимается)
+const BURN_TIME = 7 // с — ветка в огне от падения до конца
+const SINK_TIME = 2.5 // с — последние: тлеет, оседает в угли и истончается
+const HURRY_TIME = 0.8 // с — так быстро оседает самая старая, когда в огне уже MAX_BRANCHES
+const SETTLE_TIME = 0.9 // с после падения — физика укладывает ветку, дальше её ведёт костёр
 const FLARE_TIME = 2.6 // с — вспышка от ветки спадает
-const MAX_BRANCHES = 5 // больше — самая старая сгорает сразу
+const FUEL = 0.09 // каждая горящая ветка — столько постоянной «вспышки» (до FUEL_MAX)
+const FUEL_MAX = 0.45
+const MAX_BRANCHES = 6
 // тап по огню — цилиндр вокруг оси костра. В ландшафте 844×390 на плане привала (огонь в ~5,2 м,
-// fov 42°) 1 м ≈ 100 pt: радиус 0,4 м ≈ ±40 pt — зона касания шире кольца камней, но герой (сиденье
-// в 1 м от огня) и всё правее — уже «положил»
-const HIT_RADIUS = 0.4 // м — по горизонтали от центра костра
-const HIT_LOW = -0.15 // м — и по высоте от земли: камни …
-const HIT_HIGH = 0.95 // … и языки пламени
+// fov 42°) 1 м ≈ 100 pt: радиус 0,6 м ≈ ±60 pt — кнопки нет, костёр и есть кнопка, поэтому зона
+// касания заметно шире кольца камней и выше пламени; герой (сиденье в 1 м от огня) и всё правее —
+// уже «положил»
+const HIT_RADIUS = 0.6 // м — по горизонтали от центра костра
+const HIT_LOW = -0.3 // м — и по высоте от земли: камни …
+const HIT_HIGH = 1.4 // … и языки пламени с запасом
 const SETTLED = 0.9 // с после «сел» — камера на плане привала (переход 2,2 с, садится на ~1,3 с)
 
 type Branch = {
   n: number
   node: Node
   stick: Mesh
+  twig: Mesh
+  leaf: Mesh
   age: number // с с броска
   burn: number // с с падения, −1 — ещё летит
+  sinkAt: number // с с падения — когда начинает оседать
+  sinkDur: number
+  rest: Vec3 | null // где улеглась (снимается, когда начинает оседать)
   from: Vec3
   v: Vec3 // начальная скорость
   spin: Vec3 // °/с
@@ -135,7 +150,7 @@ export class Campfire extends System<"campfire"> {
   private boost = 0 // 1 → 0 — вспышка от ветки
   private roaring = false // огонь сейчас поднят вспышкой (скорость языков)
   private seatedAt = -1 // `time`, когда герой сел у огня (`bus "sit"`); −1 — не сидит
-  private mats!: { bark: Material; bark2: Material; leaf: Material; char: Material }
+  private mats!: { bark: Material; bark2: Material; leaf: Material; scorch: Material; char: Material }
 
   onAttach(): void {
     this.root = new Node()
@@ -287,6 +302,7 @@ export class Campfire extends System<"campfire"> {
       bark: Material.lit({ color: COLORS.log, roughness: 0.9 }),
       bark2: Material.lit({ color: "#8f5a33", roughness: 0.9 }),
       leaf: Material.lit({ color: "#7fb24a", roughness: 0.8 }),
+      scorch: Material.lit({ color: "#3b2416", roughness: 1 }),
       char: Material.lit({ color: "#2a140c", roughness: 1, emissive: "#ff6a20", emissiveNits: 1800 }),
     }
 
@@ -307,7 +323,7 @@ export class Campfire extends System<"campfire"> {
     }
 
     fireHit.test = (x, y) => this.hits(x, y)
-    bus.on("toss", () => this.toss())
+    bus.on("toss", (x) => this.toss(x))
     // тап по огню ловим, только когда герой сидит и камера долетела (SETTLED с): пока она летит на
     // план привала, огонь проплывает по экрану — тап там значит «положил», а не «ветку»
     bus.on("sit", (s) => { this.seatedAt = s ? this.time : -1 })
@@ -417,7 +433,7 @@ export class Campfire extends System<"campfire"> {
     const smolder = this.phase === "embers" ? 0.12 + 0.05 * Math.sin(tt * 1.3) : 0
     // ветка: огонь поднимается и плавно опадает (квадрат — быстрый пик, долгий хвост)
     this.boost = Math.max(0, this.boost - dt / FLARE_TIME)
-    const b = this.boost * this.boost
+    const b = Math.max(this.boost * this.boost, Math.min(FUEL_MAX, FUEL * this.burning()))
     this.glow.intensity = LIGHT * (1 + DUSK_BOOST * dusk.w) * (h * flicker * flare * (1 + 2 * b) + smolder * 0.3)
     const c = this.center
     this.glow.position = [c.x + 0.04 * Math.sin(tt * 5.1), c.y + 0.55 + 0.05 * Math.sin(tt * 7.9), c.z + 0.04 * Math.cos(tt * 4.3)]
@@ -432,7 +448,7 @@ export class Campfire extends System<"campfire"> {
       this.smoke.color = eve ? "#6e625c" : "#d9d4cc"
       this.smoke.opacity = curve(eve ? 0.09 : 0.22).fade(0.15, 0.6)
     }
-    this.roar(this.boost > 0.35)
+    this.roar(b > 0.12)
     this.updateBranches(dt)
   }
 
@@ -465,7 +481,7 @@ export class Campfire extends System<"campfire"> {
   }
 
   /** Ветка: палка, сучок, листик — те же тёплые цвета, что у брёвен костра. Длина ~0,42 м вдоль X. */
-  private makeBranch(): { node: Node; stick: Mesh } {
+  private makeBranch(): { node: Node; stick: Mesh; twig: Mesh; leaf: Mesh } {
     const node = new Node()
     node.name = "branch"
     const stick = Mesh.cylinder({
@@ -494,18 +510,19 @@ export class Campfire extends System<"campfire"> {
       material: this.mats.leaf,
     })
     node.add(stick, twig, leaf)
-    return { node, stick }
+    return { node, stick, twig, leaf }
   }
 
   /** Бросок по `bus "toss"`: только пока огонь горит на привале. */
-  private toss(): void {
+  private toss(x?: number): void {
     if (this.phase !== "burning" || mode.value !== "camp") return
     const cam = this.scene.camera
     const [w, h] = cam.displaySize
     if (!w || !h) return
-    if (this.branches.length >= MAX_BRANCHES) this.dropBranch(this.branches[0])
+    if (this.branches.length >= MAX_BRANCHES) this.hurry()
     const n = ++this.tossed
-    const from = cam.getRay(w * TOSS_FROM[0], h * TOSS_FROM[1]).getPoint(TOSS_DEPTH)
+    const fx = x === undefined ? w * TOSS_FROM[0] : Math.min(w * 0.95, x + w * TOSS_UNDER)
+    const from = cam.getRay(fx, h * TOSS_FROM[1]).getPoint(TOSS_DEPTH)
     // в угли, каждый раз чуть в другое место — ветки ложатся вразнобой
     const a = n * 2.4
     const c = this.center
@@ -516,11 +533,13 @@ export class Campfire extends System<"campfire"> {
     const hl = Math.hypot(v.x, v.z) || 1
     const spin = new Vec3((v.z / hl) * 560, 120 * (n % 2 ? 1 : -1), (-v.x / hl) * 560)
 
-    const { node, stick } = this.makeBranch()
+    const { node, stick, twig, leaf } = this.makeBranch()
     node.position = [from.x, from.y, from.z]
     node.eulerAngles = [0, (a * 180) / Math.PI, 20]
     const phys = this.bed.length > 0
-    const br: Branch = { n, node, stick, age: 0, burn: -1, from, v, spin, phys }
+    const br: Branch = {
+      n, node, stick, twig, leaf, age: 0, burn: -1, sinkAt: BURN_TIME - SINK_TIME, sinkDur: SINK_TIME, rest: null, from, v, spin, phys,
+    }
     if (phys) {
       const body = node.aspect(Shape, { box: [0.21, 0.035, 0.035], raycast: false }).aspect(Physics, { mass: 0.4, friction: 0.8 })
       node.addEventListener("enter", (other: Node) => {
@@ -570,17 +589,57 @@ export class Campfire extends System<"campfire"> {
       }
       const was = br.burn
       br.burn += dt
-      if (was < 0.4 && br.burn >= 0.4) br.stick.material = this.mats.char // занялась
-      const left = BURN_TIME - br.burn
-      if (left < 1) {
-        const s = Math.max(0.01, left)
-        br.node.scale = [s, s, s]
-      }
-      if (left <= 0) {
-        evt("branch", `burnt n=${br.n}`)
-        this.dropBranch(br)
+      const at = (t: number): boolean => was < t && br.burn >= t
+      if (at(0.35)) br.stick.material = br.twig.material = this.mats.scorch // занялась
+      if (at(0.5)) br.leaf.scale = [0.01, 0.01, 0.01] // листик сгорел первым
+      if (at(1.4)) br.stick.material = br.twig.material = this.mats.char // тлеет
+      if (br.phys && br.burn >= Math.min(SETTLE_TIME, br.sinkAt)) this.unphys(br)
+      if (br.burn >= br.sinkAt) {
+        if (!br.rest) {
+          this.unphys(br)
+          const p = br.node.position
+          br.rest = new Vec3(p.x, p.y, p.z)
+        }
+        // оседает в угли: вниз и тоньше, к концу — почти точка
+        const g = Math.min(1, (br.burn - br.sinkAt) / br.sinkDur)
+        const e = g * g * (3 - 2 * g)
+        const r = br.rest
+        br.node.position = [r.x, r.y - 0.12 * e, r.z]
+        const sc = Math.max(0.01, 1 - 0.95 * e)
+        br.node.scale = [sc, Math.max(0.01, 1 - 0.7 * e), sc]
+        if (g >= 1) {
+          evt("branch", `burnt n=${br.n}`)
+          this.dropBranch(br)
+        }
       }
     }
+  }
+
+  /** Сколько веток сейчас в огне (упали и ещё не осели до конца). */
+  private burning(): number {
+    let n = 0
+    for (const br of this.branches) if (br.burn >= 0 && br.burn < br.sinkAt) n++
+    return n
+  }
+
+  /** Огонь полон: самая старая ветка быстро оседает (вместо того чтобы пропасть). */
+  private hurry(): void {
+    const old = this.branches.find((br) => br.burn >= 0 && br.burn < br.sinkAt)
+    if (!old) {
+      const flying = this.branches[0]
+      if (flying) this.dropBranch(flying)
+      return
+    }
+    old.sinkAt = old.burn
+    old.sinkDur = HURRY_TIME
+  }
+
+  /** Ветка улеглась: дальше её ведёт костёр, а не физика (иначе оседать сквозь ложе нельзя). */
+  private unphys(br: Branch): void {
+    if (!br.phys) return
+    br.phys = false
+    br.node.removeAspect(Physics)
+    br.node.removeAspect(Shape)
   }
 
   /** Поднять / опустить языки пламени на время вспышки (две записи на ветку, не каждый кадр). */
