@@ -140,6 +140,12 @@ const PALM_DUNE = 10
 const BUSH_DUNE = 5.5
 /** Большой камень (масштаб больше) — как куст: только вне коридора. */
 const ROCK_BIG = 1.1
+/** Деревья джунглей слева — дальше: на планах «сзади»/«сверху» ствол у края кадра режется верхней
+ *  кромкой (под плашкой HUD); с 19 м они уже целиком в кадре, лес по-прежнему стеной. */
+const JUNGLE_CLEAR = -19
+/** Справа — тоже дальше пальм: на плане «спереди» (камера низко, смотрит назад) правый край кадра
+ *  — левый, под плашкой HUD. */
+const JUNGLE_DUNE = 15
 /** Слева у тропы — полоса плана «спереди» (камера в u ≈ −2,6, низко): мелочь только левее. */
 const FRONT_LANE = -4.5
 
@@ -184,7 +190,7 @@ export const BEACH_FLORA: FloraKind[] = [
 const jungleTree = (b: Biome): Part[] => {
   const f = b.flora
   const mb = new MeshBuilder()
-  const H = 7
+  const H = 5.6 // ниже прежних 7 м: на низких планах крона в кадре, а не голый ствол под верхней кромкой
   const N = 5
   for (let i = 0; i < N; i++) {
     const seg = unitY(Geometry.cylinder({ radiusBottom: 0.34 - i * 0.035, radiusTop: 0.34 - (i + 1) * 0.035, edges: 6 }))
@@ -201,7 +207,7 @@ const jungleTree = (b: Biome): Part[] => {
     mb.add(g, { s: [r, r * 0.42, r], r: [0, i * 50, 0], t: [x, y, z] }, facets(f.leaf, f.leafLight))
   })
   // лианы: плети от кромки кроны, с листиками
-  const vines: Array<[number, number, number]> = [[1.9, 0.4, 4.2], [-1.6, 1.2, 3.4], [0.5, -1.9, 4.8], [-0.6, -1.4, 2.6]]
+  const vines: Array<[number, number, number]> = [[1.9, 0.4, 3.5], [-1.6, 1.2, 2.8], [0.5, -1.9, 4], [-0.6, -1.4, 2.2]]
   for (const [x, z, len] of vines) {
     const top = H - 0.1
     mb.add(unitY(Geometry.cylinder({ radiusBottom: 0.035, radiusTop: 0.045, edges: 3 })), { s: [1, len, 1], t: [x, top - len, z] }, f.vine)
@@ -295,10 +301,10 @@ const flowers = (b: Biome): Part[] => {
 /** Джунгли: густо, крупные листья, лианы. Коридор камеры — тот же, что у пляжа (выше). */
 export const JUNGLE_FLORA: FloraKind[] = [
   {
-    name: "jtree", mesh: jungleTree, perChunk: 10, u: [-30, 34], gap: [-12, PALM_DUNE], scale: [0.85, 1.35], sink: 0.2,
-    castShadows: true, big: () => true,
-    fits: (u, h) => (u < SEA_CLEAR || u > PALM_DUNE) && h > 0.3,
-    blockers: [[0, 1.5, 0, 0.5], [0, 3.5, 0, 0.45], [0, 5.5, 0, 0.4], [0, 7.4, 0, 2.6]],
+    name: "jtree", mesh: jungleTree, perChunk: 12, u: [-30, 34], gap: [JUNGLE_CLEAR, JUNGLE_DUNE], scale: [0.85, 1.25],
+    sink: 0.2, castShadows: true, big: () => true,
+    fits: (u, h) => (u < JUNGLE_CLEAR || u > JUNGLE_DUNE) && h > 0.3,
+    blockers: [[0, 1.2, 0, 0.5], [0, 2.8, 0, 0.45], [0, 4.4, 0, 0.4], [0, 6.0, 0, 2.6]],
   },
   {
     name: "bigleaf", mesh: bigLeaf, perChunk: 14, u: [-16, 24], gap: [-14, 6.5], scale: [1, 1.8], sink: 0.08,

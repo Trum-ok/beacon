@@ -54,11 +54,12 @@ const rgb = (hex: string): Rgb => {
   const n = parseInt(hex.slice(1, 7), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
-const palettes = new Map<string, Record<keyof Biome["ground"], Rgb>>()
-const palette = (b: Biome) => {
+type Palette = Record<Exclude<keyof Biome["ground"], "shade">, Rgb> & { shade?: Rgb }
+const palettes = new Map<string, Palette>()
+const palette = (b: Biome): Palette => {
   let p = palettes.get(b.name)
   if (!p) {
-    p = Object.fromEntries(Object.entries(b.ground).map(([k, v]) => [k, rgb(v)])) as Record<keyof Biome["ground"], Rgb>
+    p = Object.fromEntries(Object.entries(b.ground).map(([k, v]) => [k, rgb(v)])) as Palette
     palettes.set(b.name, p)
   }
   return p
@@ -74,6 +75,8 @@ const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: nu
     for (let k = 0; k < 3; k++) c[k] += (to[k] - c[k]) * w
   }
   mix(p.sandLight, smooth(0.3, 0.55, noise2(x / 9, z / 9, S + 9)))
+  // крупные мягкие пятна тени/влаги (джунгли, луга) — земля не сплошная заливка
+  if (p.shade) mix(p.shade, 0.75 * smooth(0.35, 0.7, noise2(x / 17, z / 17, S + 13)))
   // трава — пятнами, чаще от тропы вглубь; у самой тропы не растёт. На пляже — только на дюнах
   const a = b.patches.sides === 1 ? u : Math.abs(u)
   const dune = b.patches.sides === 1 ? smooth(2.5, 5, u) : smooth(1.4, 3.4, a)

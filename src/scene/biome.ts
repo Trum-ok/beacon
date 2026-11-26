@@ -18,8 +18,12 @@ export type Biome = {
   /** Цвет воды (плоскость моря). Вне пляжа плоскость — дальняя земля цвета `ground.sand`. */
   water: string
   /** Земля по зонам: `sand` — основа биома (на пляже песок), `grass`/`grassDry` — пятна,
-   *  `wet`/`seabed` — у воды и под ней (есть только там, где пляж опускает рельеф). */
-  ground: { sand: string; sandLight: string; wet: string; seabed: string; trail: string; grass: string; grassDry: string }
+   *  `wet`/`seabed` — у воды и под ней (есть только там, где пляж опускает рельеф); `shade` — крупные
+   *  мягкие пятна тени/влаги поверх основы (у пляжа нет: песок ровный). */
+  ground: {
+    sand: string; sandLight: string; wet: string; seabed: string; trail: string; grass: string; grassDry: string
+    shade?: string
+  }
   /** Где пятна травы: 1 — только справа (дюны пляжа), 2 — по обе стороны тропы. И сколько их:
    *  сдвиг порога шума (больше — гуще). */
   patches: { sides: 1 | 2; more: number }
@@ -76,21 +80,23 @@ export const JUNGLE: Biome = {
   ambient: 24000,
   sun: { color: "#f6ffd6", intensity: 100000, direction: SUN_DIR },
   water: "#3fa89a",
+  // приглушённый мох с пятнами: светлые прогалины, влажная тень, бурая подстилка из листьев
   ground: {
-    sand: "#3f7a36",
-    sandLight: "#4a873a",
-    wet: "#3d6a32",
+    sand: "#567a40",
+    sandLight: "#748c4c",
+    wet: "#4b6a3c",
     seabed: "#5aa898",
-    trail: "#a86c42",
-    grass: "#2c6a30",
-    grassDry: "#6a8432",
+    trail: "#a26e48",
+    grass: "#3b5f34",
+    grassDry: "#7c7848",
+    shade: "#38552f",
   },
   patches: { sides: 2, more: 0.18 },
   flora: {
     trunk: "#8a6a4a",
     trunkRing: "#6e5238",
-    leaf: "#2f9a48",
-    leafLight: "#4cb85a",
+    leaf: "#2f9046",
+    leafLight: "#4caa56",
     coconut: "#6e4a2c",
     bush: "#3a9448",
     bushLight: "#5ab456",
@@ -113,13 +119,14 @@ export const MEADOW: Biome = {
   sun: { color: "#fff4dc", intensity: 112000, direction: SUN_DIR },
   water: "#5cc0d0",
   ground: {
-    sand: "#84b854",
-    sandLight: "#94c25e",
-    wet: "#7aa64e",
+    sand: "#84a656",
+    sandLight: "#9cae62",
+    wet: "#7aa04e",
     seabed: "#7cc4c0",
     trail: "#d2ae78",
-    grass: "#68a644",
-    grassDry: "#d0c77c",
+    grass: "#6a9a46",
+    grassDry: "#cbbf7a",
+    shade: "#688e44",
   },
   patches: { sides: 2, more: 0.08 },
   flora: {
