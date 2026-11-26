@@ -57,13 +57,17 @@
   - `scene/` — `world.ts`: `createWorld()` (небо, солнце, земля, палитра); `trail.ts`:
     `trailPoint/trailDirection(d)`, `groundHeight(x,z)`, system `Trail` (визуал); `hero.ts`: system
     `Hero` (пишет `distance`, `position`/`heading`); `camera.ts`: system `CameraRig`.
-  - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene)`; `onboarding.ts`: `showOnboarding(scene, onStart)`.
+  - `ui/` — `theme.ts`: токены; `hud.ts`: `mountHud(scene, onFinish)` — км, ×1/×10/×60, «Закончить»;
+    `onboarding.ts`: `showOnboarding(scene, onStart)` — кнопка `start`, поле `task`.
   - `device/` — `holding.ts`: `installHoldingSource(scene)` выбирает источник; `touch.ts`: тап по
     свободной части сцены (кнопки HUD его не получают).
-  - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop`; `director.ts`: `wireAudio()` — кто что играет.
+  - `audio/` — `sound.ts`: обёртка `sound.loop/once/stop/volume/unlock` (`audio`, где есть, иначе
+    `AudioPlayer`; кроссфейд, пауза при сворачивании); `catalog.ts`: id → файл, громкость, группа;
+    `director.ts`: `wireAudio(scene)` — кто что играет. Файлы — `assets/audio/`, сборка — `_raw/audio/build-audio.sh`.
   - `ai/` — `thought.ts`: `campThought()` (никогда не бросает, фоллбэки) и `wireAi()`; серверная
     часть — рядом, `ai/*.server.ts`.
-- Тесты: `tests/holding.flow.json` — старт → идёт → тап → привал → тап → идёт (`[evt] state a→b`).
+- Тесты (`tests/*.flow.json`, каждый начинается с тапа `start`): `holding` — идёт ⇄ привал по тапу;
+  `walk` — км растут на ходу и стоят на привале; `session` — онбординг → ×10 → «Закончить»; `audio` — эмбиент и костёр.
 
 ### Не делаем
 

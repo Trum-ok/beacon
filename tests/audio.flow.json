@@ -1,6 +1,7 @@
 {
   "name": "audio",
   "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
     { "frames": 5, "expect": { "log": "[evt] sound loop ambient-beach" } },
     { "frames": 5, "expect": { "log": "[evt] sound unlock", "audio": { "played": "beach", "playing": 1 } } },
     { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },

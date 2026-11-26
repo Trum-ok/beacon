@@ -35,6 +35,9 @@ Defaultv, CC0 1.0; не цикл → кроссфейд-цикл (вариант
 
 | Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
 |---|---|---|---|---|
+| `assets/fonts/nunito-*.ttf` (400, 600, 700, 800) | https://fonts.google.com/specimen/Nunito | Vernon Adams, Cyreal, Jacques Le Bailly | SIL OFL 1.1 | подтянуты `font()` при компиляции (`fonts.lock.json`, `FONT-NOTICES.md`) |
+| `assets/fonts/comfortaa-*.ttf` (400, 700) | https://fonts.google.com/specimen/Comfortaa | Johan Aakerlund | SIL OFL 1.1 | то же |
+| иконки footprints, flame, tent (`assetIcon`) | https://lucide.dev | Lucide Contributors | ISC | — |
 
 ## Своё
 
