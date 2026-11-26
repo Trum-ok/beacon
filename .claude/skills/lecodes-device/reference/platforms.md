@@ -112,6 +112,8 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
     устарело. Сцена догружает `scene3d` ~300 КБ + IBL ~520 КБ. В Web Lite нет тумана, renderScale,
     setDepthEffects, LOD, небо — плоский цвет (`docs/api/3d/scene.md`). `device.motion.available=false` —
     «взял/положил» в браузере только касанием.
+  - Живой Android (2026-11-26): QR камерой с приложением LeCodes — проект открылся сразу; без приложения —
+    страница с предложением установить. iPhone не проверен.
   - Обход без Web version: `https://<handle>.le.codes/player/?src=/app.js` — полный wasm-плеер прямо в мобильном
     браузере (шаблонный UI работает, тап проходит). ~1,1 МБ (wasm 714 КБ, шрифт 221 КБ, player.js 147 КБ)
     + сборка.
