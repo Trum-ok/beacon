@@ -310,7 +310,7 @@ export const JUNGLE_FLORA: FloraKind[] = [
     // низкий — у самой тропы, кроме полосы плана «спереди» (u ≈ −2,6); что на луче к герою — уберёт `clearView`
     name: "fern", mesh: fern, perChunk: 20, u: [-13, 15], scale: [0.9, 1.8], sink: 0.04, castShadows: false,
     fits: (u, h) => (u > 2.2 || u < FRONT_LANE) && h > 0.3 && !inFire(u),
-    blockers: [[0, 0.35, 0, 1.0]],
+    blockers: [[0, 0.35, 0, 1.5]], // шире самих вай: в широком кадре у камеры не торчат
   },
   {
     name: "rock", mesh: rock, perChunk: 5, u: [-26, 50], scale: [0.6, 2.0], sink: 0.15, castShadows: true,
