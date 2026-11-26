@@ -109,8 +109,12 @@
   `git branch -d <ветка>`, без `--force` и `-D`: отказ значит, что там есть невлитое, — оставить и
   сказать пользователю. Смотреть при старте своей работы и после `gh dojo done`.
 - `.lecodes/` у каждого checkout свой. В свежем ворктри его нет — `verify.sh` сам делает
-  `lecodes update`. Привязка к le.codes есть только в основном checkout, поэтому `lecodes push` и
-  `publish` делаются там, после `git pull`.
+  `lecodes update`. Привязка к le.codes (`.lecodes/manifest.json`, проект `lr52rs10`) — только в папке
+  публикации `/Users/trum/code/misk/larp-publish` (detached-ворктри master **вне** основного checkout).
+  `lecodes push` и `publish` — только там: `git fetch origin`, `git checkout --detach origin/master`, потом
+  `lecodes publish`. **В основной checkout manifest не класть и `lecodes link` там не делать**: CLI ищет
+  корень вверх по `.lecodes/manifest.json`, и все ворктри в `.claude/worktrees/` начнут собирать и
+  тестировать код основного checkout.
 - `lecodes dev` — одновременно только один. Пока он работает, `render` и `call` всех сессий ходят в
   его бэкенд и его данные; `lecodes test` — нет, у него всегда своя база.
 

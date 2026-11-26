@@ -20,9 +20,10 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 - **У `render` нет флага `--yes`** — только `LECODES_YES=1` (verify.sh ставит сам).
 - Headless `render` / `test` < 2 с, PNG смотреть Read. `render --desktop` (хост 2.2.8) — настоящие
   3D-пиксели, ~6 с/кадр; `render --sim` тоже работает. `lecodes assets` установлен.
-- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Основной checkout привязан к
-  проекту «Little by Little» (`lr52rs10`): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`.
-  `push` / `publish` — только из основного checkout. Локально `ai.send` по-прежнему всегда `unavailable`.
+- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Проект «Little by Little»
+  (`lr52rs10`): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`. Привязка (manifest) — только в
+  `/Users/trum/code/misk/larp-publish`, `push` / `publish` — только оттуда (`CLAUDE.md`, «Параллельные
+  сессии»). Локально `ai.send` по-прежнему всегда `unavailable`.
 - Нет KTX-Software (`toktx`/`ktx`): `assets … --ktx2` и `terrain-pack` без `--png` падают (exit 2); в brew нет — .pkg с github.com/KhronosGroup/KTX-Software/releases, ставит пользователь.
 - `cmgen` (для `assets sky`) скачан.
 - `ffmpeg` без libvorbis («Encoder not found» для .ogg): `-c:a vorbis -strict -2 -ac 2` или MP3.
@@ -80,6 +81,11 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png holding  # только �
   canvas → `npm install --prefix ~/.lecodes/peers "@napi-rs/canvas@^1.2.0" <url headless из ошибки>`,
   потом `lecodes update` ещё раз.
 - Первый `render` после свежей установки может упасть по таймауту 15 с — запустить ещё раз.
+- Ворктри `compile`/`test`/`render` молча берут `main.ts` основного checkout → CLI ищет корень вверх по
+  `.lecodes/manifest.json`, а ворктри лежат внутри основного checkout → manifest держать вне его
+  (`larp-publish`); `verify.sh` кладёт в ворктри локальную заглушку.
+- `lecodes status` в git-ворктри показывает `added /.git` → там `.git` — файл, а не папка → `.git` в
+  `.lecodesignore`.
 - В ворктри `lecodes test` / `render` гоняют main.ts и tests/ ОСНОВНОГО checkout («No such test …
   looked in /…/larp/tests» или чужой экран): CLI ищет корень вверх по `.lecodes/manifest.json` →
   в ворктри нужна локальная заглушка манифеста без uuid (verify.sh кладёт сам).
