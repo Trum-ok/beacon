@@ -11,7 +11,7 @@ import { thinkAtCamp } from "./thought.server"
 export { FALLBACK_THOUGHTS, type CampContext, type CampThought } from "./camp"
 
 /** Дольше ответа не ждём: дальше — заготовка, поздний ответ выбрасываем. С `ASK_AFTER_MS` мысль
- *  появляется не позже ~3 с от начала привала. */
+ *  готова не позже ~3 с от начала привала, показ — когда герой сел (~1,3 с). */
 export const AI_TIMEOUT_MS = 2500
 
 /** Привал короче этого — не повод думать вслух (и тратить запрос). Герой как раз садится. */
@@ -68,10 +68,28 @@ export const campThought = async (ctx: CampContext): Promise<CampThought> => {
 /** Пора ли думать вслух на этом привале (см. `THOUGHT_EVERY_S`). */
 const isTimeToThink = (): boolean => clock.now - lastShownAt >= THOUGHT_EVERY_S
 
-/** Подписка: в начале привала (не каждого) — мысль → `[evt] thought N` и `bus` "thought". */
+/** Подписка: в начале привала (не каждого) — мысль → `[evt] thought N` и `bus` "thought".
+ *  Запрос уходит, пока герой идёт к огню; показ — только когда он сел (`bus` "sit"): готовая раньше
+ *  мысль ждёт (`[evt] thought wait-sit`), положили телефон до того — не показывается (`thought late`).
+ *  Герой ничего не ждёт: ни посадка, ни уход с привала от мысли не зависят. */
 export const wireAi = (): void => {
   let camp = 0 // номер привала: ответ, пришедший после ухода с привала, выбрасываем
+  let seated = false // герой сидит у огня
+  let waiting: (() => void) | null = null // готовая мысль ждёт, пока герой сядет
+
+  bus.on("sit", (s) => {
+    seated = s
+    if (!s || !waiting) return
+    const show = waiting
+    waiting = null
+    show()
+  })
+
   bus.on("mode", (to, from) => {
+    if (waiting) {
+      waiting = null
+      evt("thought", "late")
+    }
     if (from === "start") {
       // новая сессия
       asked = 0
@@ -91,9 +109,16 @@ export const wireAi = (): void => {
           evt("thought", "late")
           return
         }
-        lastShownAt = clock.now
-        evt("thought", t.lines.length)
-        bus.emit("thought", t.lines)
+        const show = (): void => {
+          lastShownAt = clock.now
+          evt("thought", t.lines.length)
+          bus.emit("thought", t.lines)
+        }
+        if (seated) show()
+        else {
+          evt("thought", "wait-sit")
+          waiting = show
+        }
       })
     }, ASK_AFTER_MS)
   })

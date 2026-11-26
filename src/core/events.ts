@@ -9,12 +9,14 @@ export type GameEvents = {
   hold: (held: boolean) => void
   /** Переход StateMachine; `from` = "" при первом входе. */
   mode: (to: Mode, from: Mode | "") => void
+  /** Герой сел у костра (true) / начал вставать (false). Пишет `scene/hero.ts`. */
+  sit: (seated: boolean) => void
   /** Мысль героя готова (от ИИ или фоллбэк) — показывает ui. */
   thought: (lines: string[]) => void
 }
 
 type Handlers = { [K in keyof GameEvents]: GameEvents[K][] }
-const handlers: Handlers = { hold: [], mode: [], thought: [] }
+const handlers: Handlers = { hold: [], mode: [], sit: [], thought: [] }
 
 export const bus = {
   on<K extends keyof GameEvents>(name: K, fn: GameEvents[K]): () => void {
