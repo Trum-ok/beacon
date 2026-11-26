@@ -1,18 +1,19 @@
 // Камера-режиссёр. Третье лицо; на ходу сама меняет план каждые 20–60 с РЕАЛЬНОГО времени
 // (ускорение ×60 планы не торопит), на привале — план «на костёр». Планы — `shots.ts`.
-// Переход — плавный облёт: цель едет по прямой, камера — по дуге вокруг цели (угол, радиус,
-// высота), поэтому не проходит сквозь героя; высота камеры не ниже земли (`groundHeight`).
+// Переход — плавный облёт вокруг героя по дуге (угол, радиус, высота): камера не проходит сквозь
+// него, а он не вылетает из кадра; высота камеры не ниже земли (`groundHeight`).
 // Поза сглаживается относительно героя, а не в мире: на ×60 камера не отстаёт, на поворотах
 // тропы и при старте/остановке не дёргается.
 // Лог для тестов: `[evt] shot <имя> n=<номер смены> [hold=<с до следующей смены>s]` (n=0 — при запуске).
 import { evt } from "../core/events"
-import { mode, seed } from "../core/state"
+import { mode } from "../core/state"
 import { Hero } from "./hero"
 import { CAMP, campFocus, WALK_SHOTS, type Pose, type Shot, type ShotContext } from "./shots"
 import { groundHeight } from "./trail"
 
 const HOLD_MIN = 20 // с — сколько держится план на ходу
 const HOLD_MAX = 60
+const HOLD_FIRST = 30 // первая смена в сессии — не позже: на показе всё случается в первую минуту
 const BLEND = 3 // с — переход между планами на ходу
 const BLEND_CAMP = 2.2 // с — на привал и обратно (быстрее: это ответ на действие человека)
 const FOLLOW = 3 // 1/с — сглаживание позы относительно героя
@@ -22,27 +23,49 @@ const smootherstep = (g: number): number => g * g * g * (g * (g * 6 - 15) + 10)
 const wrapRad = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t
 
-/** Детерминированно 0..1 от сида и номера: один сид — тот же монтаж. */
+/** Детерминированно 0..1 от номера: монтаж не зависит от сида и места на тропе (и тестируем). */
 const rand = (n: number): number => {
-  let h = Math.imul(seed.value ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(n + 1, 0xc2b2ae35)
+  let h = Math.imul(0x9e3779b9, 0x85ebca6b) ^ Math.imul(n + 1, 0xc2b2ae35)
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d)
   h = Math.imul(h ^ (h >>> 15), 0x846ca68b)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-/** Смесь двух поз: цель — по прямой, камера — по дуге вокруг цели. */
-const blendPose = (a: Pose, b: Pose, t: number): Pose => {
-  const target = a.target.lerp(b.target, t)
-  const polar = (p: Pose) => {
-    const dx = p.eye.x - p.target.x
-    const dz = p.eye.z - p.target.z
-    return { ang: Math.atan2(dz, dx), r: Math.hypot(dx, dz), h: p.eye.y - p.target.y }
+/** Смесь двух поз — облёт вокруг героя `pivot`: камера идёт по дуге (угол, радиус, высота),
+ *  а цель раскладывается в осях «от камеры к герою» (вдоль, вбок, вверх) и смешивается в них.
+ *  Так герой всё время на линии взгляда и не вылетает из узкого портретного кадра. */
+const blendPose = (a: Pose, b: Pose, t: number, pivot: Vec3): Pose => {
+  const split = (p: Pose) => {
+    const dx = p.eye.x - pivot.x
+    const dz = p.eye.z - pivot.z
+    const r = Math.hypot(dx, dz)
+    const ux = r > 0.01 ? -dx / r : 0 // от камеры к герою, по земле
+    const uz = r > 0.01 ? -dz / r : -1
+    const tx = p.target.x - pivot.x
+    const tz = p.target.z - pivot.z
+    return {
+      ang: Math.atan2(dz, dx),
+      r,
+      h: p.eye.y - pivot.y,
+      along: tx * ux + tz * uz,
+      side: tx * -uz + tz * ux,
+      up: p.target.y - pivot.y,
+    }
   }
-  const pa = polar(a)
-  const pb = polar(b)
+  const pa = split(a)
+  const pb = split(b)
   const ang = pa.ang + wrapRad(pb.ang - pa.ang) * t
   const r = mix(pa.r, pb.r, t)
-  const eye = new Vec3(target.x + Math.cos(ang) * r, target.y + mix(pa.h, pb.h, t), target.z + Math.sin(ang) * r)
+  const eye = new Vec3(pivot.x + Math.cos(ang) * r, pivot.y + mix(pa.h, pb.h, t), pivot.z + Math.sin(ang) * r)
+  const ux = -Math.cos(ang)
+  const uz = -Math.sin(ang)
+  const along = mix(pa.along, pb.along, t)
+  const side = mix(pa.side, pb.side, t)
+  const target = new Vec3(
+    pivot.x + ux * along - uz * side,
+    pivot.y + mix(pa.up, pb.up, t),
+    pivot.z + uz * along + ux * side,
+  )
   return { eye, target, fov: mix(a.fov, b.fov, t) }
 }
 
@@ -106,7 +129,7 @@ export class CameraRig extends System<"cameraRig"> {
     const to = this.shot.pose({ ...c, time: this.shotTime })
     const pose =
       this.from && this.blend < 1
-        ? blendPose(this.from.pose({ ...c, time: this.fromTime }), to, smootherstep(this.blend))
+        ? blendPose(this.from.pose({ ...c, time: this.fromTime }), to, smootherstep(this.blend), c.hero)
         : to
     if (this.blend >= 1) this.from = null
     this.last = pose
@@ -117,10 +140,11 @@ export class CameraRig extends System<"cameraRig"> {
   private direct(dt: number, c: ShotContext): void {
     const m = mode.value
     if (m !== this.lastMode) {
+      const from = this.lastMode
       this.lastMode = m
       if (m === "camp") this.cut(CAMP, BLEND_CAMP, c)
       else if (m === "walk") {
-        this.hold = this.nextHold()
+        this.hold = this.nextHold(from === "start" || from === "" ? HOLD_FIRST : HOLD_MAX)
         // старт с онбординга — тот же план, что был: смены нет, но таймер пошёл
         if (!this.cut(this.walkShot, BLEND_CAMP, c))
           evt("shot", `${this.shot.name} n=${this.changes} hold=${this.hold.toFixed(1)}s`)
@@ -160,9 +184,9 @@ export class CameraRig extends System<"cameraRig"> {
     return others[Math.floor(rand(1000 + this.changes) * others.length)]
   }
 
-  private nextHold(): number {
+  private nextHold(max = HOLD_MAX): number {
     this.holds += 1
-    return mix(HOLD_MIN, HOLD_MAX, rand(this.holds))
+    return mix(HOLD_MIN, max, rand(this.holds))
   }
 
   private context(hero: Hero, time: number): ShotContext {
