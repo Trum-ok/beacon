@@ -3,10 +3,10 @@
 // Координаты — сцены (с плавающим центром мира, см. `path.ts`): брать каждый кадр заново, а кто
 // хранит их между кадрами — подписаться на `onOriginShift`.
 import { evt } from "../core/events"
-import { distance, seed } from "../core/state"
-import { biomeAt } from "./biome"
+import { distance, mode, seed } from "../core/state"
+import { type BiomeId, blendAt, BLEND, mixColor, nextBoundary, weightOf } from "./biome"
 import { buildChunk, CHUNK, type Chunk, scatter } from "./chunk"
-import { BEACH_FLORA } from "./flora"
+import { FLORA } from "./flora"
 import { maybeRebase, pathFor, progressAt, SEA_LEVEL, trailPoint } from "./path"
 
 export {
@@ -28,23 +28,29 @@ const fingerprint = (s: number, d: number): string => {
   return `${x.toFixed(2)},${p.height(x, at).toFixed(2)},${at.toFixed(2)}`
 }
 
-/** Растительность сида на первых `chunks` кусках: сколько каждого вида и сколько крупного в коридоре
- *  камеры (−12 < u < 5,5 — море сбоку, тропа, место костра; см. `flora.ts`). Должно быть 0. */
-const floraCheck = (s: number, chunks: number): string => {
+/** Растительность биома `id` сида на первых `chunks` кусках (у пляжа — как есть; у остальных — как
+ *  будто биом везде): сколько каждого вида и сколько крупного в коридоре камеры (−12 < u < 5,5 —
+ *  «море» сбоку, тропа, место костра; см. `flora.ts`). Коридор должен быть 0. */
+const floraCheck = (s: number, chunks: number, id: BiomeId): string => {
   const p = pathFor(s)
-  const counts = BEACH_FLORA.map(() => 0)
+  const kinds = FLORA[id].kinds
+  const counts = kinds.map(() => 0)
   let corridor = 0
   for (let i = 0; i < chunks; i++) {
-    BEACH_FLORA.forEach((kind, k) => {
-      for (const f of scatter(p, i, k)) {
+    kinds.forEach((kind, k) => {
+      for (const f of scatter(p, i, id, k, id === "beach")) {
         counts[k]++
-        const big = kind.name === "palm" || kind.name === "bush" || (kind.name === "rock" && f.sc > 1.1)
-        if (big && f.u > -12 && f.u < 5.5) corridor++
+        if (kind.big?.(f.sc) && f.u > -12 && f.u < 5.5) corridor++
       }
     })
   }
-  return BEACH_FLORA.map((k, i) => `${k.name}=${counts[i]}`).join(" ") + ` corridor=${corridor}`
+  return kinds.map((k, i) => `${k.name}=${counts[i]}`).join(" ") + ` corridor=${corridor}`
 }
+
+/** Отладочный прыжок (только тесты и проверка кадра, на телефоне клавиш нет): F7 до старта или на
+ *  ходу — герой переносится за STITCH_LEAD м до следующего стыка биомов (повтор — к следующему). */
+const JUMP_KEY = "F7"
+const STITCH_LEAD = 150
 
 /** Визуал тропы: куски впереди строятся (по одному за кадр, ближние первыми), позади — уничтожаются. */
 export class Trail extends System<"trail"> {
@@ -54,11 +60,15 @@ export class Trail extends System<"trail"> {
   private complete = false
   private cleared = 0
 
+  private unkey?: () => void
+  private seaKey = ""
+  private readonly water = Material.lit({ color: "#4cbcc6", roughness: 0.18 })
+  private readonly land = Material.lit({ color: "#9ccb58", roughness: 0.95 })
+
   onAttach(): void {
-    const b = biomeAt(0)
     this.sea = Mesh.from(Geometry.plane({ normal: [0, 1, 0] }), {
       name: "sea",
-      material: Material.lit({ color: b.water, roughness: 0.18 }),
+      material: this.water,
       scale: [900, 1, 900],
       // тени на воде читаются как грязь, а на огромной плоскости ещё и рябят точками (shadow acne)
       receiveShadows: false,
@@ -66,13 +76,32 @@ export class Trail extends System<"trail"> {
     })
     this.scene.add(this.sea)
     evt("trail", "check", `seed=${CHECK_SEED}`, `1km=${fingerprint(CHECK_SEED, 1000)}`, `300km=${fingerprint(CHECK_SEED, 300000)}`)
-    evt("flora", "check", `seed=${CHECK_SEED}`, floraCheck(CHECK_SEED, 32))
+    evt("flora", "check", `seed=${CHECK_SEED}`, floraCheck(CHECK_SEED, 32, "beach"))
+    for (const id of ["jungle", "meadow"] as const) evt("flora", "check", id, `seed=${CHECK_SEED}`, floraCheck(CHECK_SEED, 32, id))
+    const firstStitch = nextBoundary(CHECK_SEED, 0)
+    evt("biome", "check", `seed=${CHECK_SEED}`, `first=${Math.round(firstStitch)}`, `next=${Math.round(nextBoundary(CHECK_SEED, firstStitch + 1))}`)
+    const onKey = (e: { code: string }): void => { if (e.code === JUMP_KEY) this.jump() }
+    Input.on("keydown", onKey)
+    this.unkey = () => Input.off("keydown", onKey)
     this.stream(8)
   }
 
   onDetach(): void {
+    this.unkey?.()
     this.clear()
     this.sea.destroy()
+  }
+
+  /** Отладка: к следующему стыку биомов (см. JUMP_KEY). Не на привале и не на финише. */
+  private jump(): void {
+    if (mode.value !== "start" && mode.value !== "walk") return
+    const s = progressAt(distance.value)
+    const target = nextBoundary(this.seed, s + BLEND / 2 + STITCH_LEAD + 1) - BLEND / 2 - STITCH_LEAD
+    // путь d растёт чуть быстрее продвижения s: подобрать d, при котором s = target
+    let d = distance.value + (target - s)
+    for (let i = 0; i < 4; i++) d += target - progressAt(d)
+    distance.value = Math.max(distance.value, d)
+    evt("debug", "jump", `d=${Math.round(distance.value)}`)
   }
 
   private clear(): void {
@@ -91,8 +120,32 @@ export class Trail extends System<"trail"> {
     // открывается, то уходит под воду
     const cam = this.scene.camera.worldPosition
     const tt = Time.unscaledNow
-    this.sea.position = [cam.x, SEA_LEVEL + 0.09 * Math.sin(tt * 0.9) + 0.04 * Math.sin(tt * 2.3 + 1), cam.z]
+    const beach = this.seaReach()
+    const surf = 0.09 * Math.sin(tt * 0.9) + 0.04 * Math.sin(tt * 2.3 + 1)
+    this.sea.position = [cam.x, SEA_LEVEL + surf * beach, cam.z]
     this.clearView(cam, Math.min(dt, 0.25))
+  }
+
+  /** Сколько моря в загруженном мире (0…1): максимум веса пляжа позади и впереди. Вне пляжа плоскость
+   *  моря остаётся под землёй и за краем кусков — там она «дальняя земля» цвета биома, а не вода. */
+  private seaReach(): number {
+    const s = progressAt(distance.value)
+    const S = this.seed
+    const w = Math.max(weightOf(blendAt(S, s - BEHIND), "beach"), weightOf(blendAt(S, s), "beach"), weightOf(blendAt(S, s + AHEAD), "beach"))
+    // в загруженных кусках вода видна, пока вес пляжа выше ~0,3 (рельеф опускается под уровень моря)
+    const k = Math.round(Math.min(1, Math.max(0, (w - 0.1) / 0.3)) * 16) / 16
+    const here = blendAt(S, s)
+    const key = `${here.a.name}/${here.b.name}/${Math.round(here.t * 16)}/${k}`
+    if (key !== this.seaKey) {
+      this.seaKey = key
+      const far = mixColor(here.a.ground.sand, here.b.ground.sand, here.t)
+      const water = mixColor(here.a.water, here.b.water, here.t)
+      // вода блестит, дальняя земля — матовая; материал меняется, когда воды в кадре уже почти нет
+      const mat = k >= 0.5 ? this.water : this.land
+      mat.color = mixColor(far, water, k)
+      if (this.sea.material !== mat) this.sea.material = mat
+    }
+    return k
   }
 
   /** Что всё же оказалось у объектива или между камерой и героем — плавно убрать (`Chunk.clearView`).

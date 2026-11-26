@@ -12,7 +12,7 @@ import { Campfire } from "./scene/camp"
 import { CameraRig } from "./scene/camera"
 import { Hero } from "./scene/hero"
 import { Trail } from "./scene/trail"
-import { createWorld } from "./scene/world"
+import { createWorld, Sky } from "./scene/world"
 import { mountCampActions } from "./ui/camp"
 import { mountFinish } from "./ui/finish"
 import { mountHud } from "./ui/hud"
@@ -30,6 +30,7 @@ export const boot = (): void => {
     .system(Campfire) // зажигает и гасит Hero
     .system(Look) // осмотр на привале: наклон / свайп → `look`
     .system(CameraRig) // after Hero
+    .system(Sky) // небо и туман биома — за героем
 
   // слушатели — после того, как есть то, что они слушают
   wireAudio(scene)

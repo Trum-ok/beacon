@@ -1,0 +1,22 @@
+{
+  "name": "biomes",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] begin no-task" } },
+    { "frames": 1, "expect": { "log": "[evt] biome check seed=12345 first=3738 next=8695" } },
+    { "frames": 1, "expect": { "log": "[evt] flora check jungle seed=12345 " } },
+    { "frames": 1, "expect": { "log": "[evt] biome beach d=0.00" } },
+    { "frames": 60, "expect": { "log": "[evt] hero go d=0.00" } },
+    { "key": "F7", "ms": 16, "expect": { "log": "[evt] debug jump d=" } },
+    { "frames": 10, "expect": { "log": "[evt] trail ready d=" } },
+    { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
+    { "frames": 900, "expect": { "log": "[evt] biome jungle d=" }, "screenshot": "jungle.png" },
+    { "tap": "speed-1", "expect": { "log": "[evt] speed x1" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state walk→camp" } },
+    { "frames": 240, "expect": { "log": "[evt] hero sit" } },
+    { "tap": { "x": 200, "y": 500 }, "expect": { "log": "[evt] state camp→walk" } },
+    { "frames": 120 },
+    { "key": "F7", "ms": 16, "expect": { "log": "[evt] debug jump d=" } },
+    { "tap": "speed-60", "expect": { "log": "[evt] speed x60" } },
+    { "frames": 900, "expect": { "log": "[evt] biome meadow d=" }, "screenshot": "meadow.png" }
+  ]
+}

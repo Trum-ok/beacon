@@ -12,6 +12,7 @@
 //    — доли миллиметра. Центр переносится, когда герой уходит от него на REBASE метров
 //    (`maybeRebase`, вызывает Trail); кто держит мировые координаты между кадрами — `onOriginShift`.
 import { distance, seed } from "../core/state"
+import { blendAt, type BiomeId } from "./biome"
 import { lerp, noise1, noise2, rng, smooth } from "./noise"
 
 /** Ширина утоптанной части тропы, м. */
@@ -103,17 +104,36 @@ class TrailPath {
     return -(22 + 7 * noise1(s / 85, this.seed + 3))
   }
 
-  /** Высота земли в истинной точке (x, s). */
+  /** Высота земли в истинной точке (x, s): рельеф биома, на стыке — смесь двух (`biome.ts`). Море и
+   *  дюны — только у пляжа, поэтому на стыке они уходят плавно, по его весу. */
   height(x: number, s: number): number {
-    const S = this.seed
+    const bl = blendAt(this.seed, s)
     const z = -s
     const u = x - this.centerX(s)
+    const ha = this.relief(bl.a.name, x, z, u, s)
+    return bl.t <= 0 ? ha : lerp(ha, this.relief(bl.b.name, x, z, u, s), bl.t)
+  }
+
+  /** Рельеф одного биома. У тропы (u ≈ 0) у всех одна основа `land` — герою не по чему спотыкаться. */
+  private relief(id: BiomeId, x: number, z: number, u: number, s: number): number {
+    const S = this.seed
     const land = 0.9 + 0.3 * noise2(x / 22, z / 22, S + 1)
-    // дюны вглубь суши и гряда у дальнего края — закрывает край куска
-    const dunes = smooth(5, 45, u) * (2.2 + 1.8 * noise2(x / 38, z / 38, S + 2)) + smooth(42, 70, u) * 6
-    // пляж полого уходит под воду, дальше — ровное дно
-    const t = smooth(-4, this.shoreOffset(s) - 6, u)
-    return lerp(land + dunes, -2.2, t)
+    if (id === "beach") {
+      // дюны вглубь суши и гряда у дальнего края — закрывает край куска
+      const dunes = smooth(5, 45, u) * (2.2 + 1.8 * noise2(x / 38, z / 38, S + 2)) + smooth(42, 70, u) * 6
+      // пляж полого уходит под воду, дальше — ровное дно
+      const t = smooth(-4, this.shoreOffset(s) - 6, u)
+      return lerp(land + dunes, -2.2, t)
+    }
+    // без моря: холмы по обе стороны и гряды у краёв куска (прячут край, туман — остальное)
+    const a = Math.abs(u)
+    const side = u < 0 ? S + 4 : S + 2
+    if (id === "jungle") {
+      const bumps = 0.35 * noise2(x / 9, z / 9, S + 6) * smooth(2.5, 8, a)
+      return land + bumps + smooth(6, 42, a) * (2.4 + 2 * noise2(x / 30, z / 30, side)) + smooth(40, 68, a) * 7
+    }
+    // луга: широкие пологие увалы
+    return land + smooth(7, 55, a) * (1.4 + 1.3 * noise2(x / 46, z / 46, side)) + smooth(48, 78, a) * 4.5
   }
 }
 

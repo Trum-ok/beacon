@@ -3,8 +3,8 @@
 // куски делят крайний ряд точно и швов нет. Грани плоские (low-poly), а цвет — из текстуры куска:
 // зоны (тропа, мокрый песок, трава) переходят плавно, без ступенек по треугольникам.
 // Строится по номеру куска и сиду — порядок не важен.
-import { biomeAt, type Biome } from "./biome"
-import { BEACH_FLORA, floraMesh } from "./flora"
+import { type Biome, type BiomeId, blendAt, weightOf } from "./biome"
+import { FLORA, floraMesh } from "./flora"
 import { flatGeometry } from "./geo"
 import { litColor } from "./materials"
 import { lerp, noise2, rng, smooth } from "./noise"
@@ -64,20 +64,21 @@ const palette = (b: Biome) => {
   return p
 }
 
-/** Цвет земли в истинной точке: зоны (тропа, дно, мокрый песок, трава, песок) смешиваются плавно.
- *  Пишет r, g, b в `out` с позиции `o`. */
-const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: number, out: Uint8Array, o: number): void => {
+/** Цвет земли биома `b` в истинной точке: зоны (тропа, дно, мокрый песок, трава, основа) смешиваются
+ *  плавно. Пишет в `c`. */
+const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: number, c: Rgb): void => {
   const p = palette(b)
-  const c: Rgb = [...p.sand]
+  c[0] = p.sand[0]; c[1] = p.sand[1]; c[2] = p.sand[2]
   const mix = (to: Rgb, w: number) => {
     if (w <= 0) return
     for (let k = 0; k < 3; k++) c[k] += (to[k] - c[k]) * w
   }
   mix(p.sandLight, smooth(0.3, 0.55, noise2(x / 9, z / 9, S + 9)))
-  // трава — пятнами, чаще вглубь суши; у тропы не растёт
-  const dune = smooth(2.5, 5, u)
+  // трава — пятнами, чаще от тропы вглубь; у самой тропы не растёт. На пляже — только на дюнах
+  const a = b.patches.sides === 1 ? u : Math.abs(u)
+  const dune = b.patches.sides === 1 ? smooth(2.5, 5, u) : smooth(1.4, 3.4, a)
   if (dune > 0) {
-    const n = 0.5 + 0.5 * noise2(x / 9, z / 9, S + 5) + smooth(10, 45, u) * 0.35
+    const n = 0.5 + 0.5 * noise2(x / 9, z / 9, S + 5) + smooth(10, 45, a) * 0.35 + b.patches.more
     mix(p.grassDry, smooth(0.8, 0.92, n) * dune)
     mix(p.grass, smooth(0.94, 1.06, n) * dune)
   }
@@ -85,12 +86,11 @@ const groundColor = (b: Biome, S: number, x: number, z: number, u: number, h: nu
   mix(p.seabed, 1 - smooth(-0.8, -0.3, h))
   const half = TRAIL_WIDTH / 2
   mix(p.trail, 1 - smooth(half - 0.15, half + 0.15, Math.abs(u)))
-  out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255
 }
 
 /** Земля куска: одна сетка с плоскими гранями (вершины от якоря ax, s0) и текстура её цветов
  *  (по истинным координатам). Крайние ряды соседних кусков совпадают — и вершины, и тексели. */
-const buildGround = (path: Path, index: number, b: Biome, ax: number): { geometry: Geometry; pixels: Uint8Array } => {
+const buildGround = (path: Path, index: number, ax: number): { geometry: Geometry; pixels: Uint8Array } => {
   const S = path.seed
   const s0 = index * CHUNK
   const rows = CHUNK / ROW + 1
@@ -122,15 +122,26 @@ const buildGround = (path: Path, index: number, b: Biome, ax: number): { geometr
     }
   }
   // текстура: тексель (i, j) — точка между вершинами сетки, цвет — по истинной высоте рельефа
+  // на стыке биомов ряд смешивает цвета обоих по весу (вес — по продвижению ряда)
   const pixels = new Uint8Array(TEX_W * TEX_H * 4)
+  const ca: Rgb = [0, 0, 0]
+  const cb: Rgb = [0, 0, 0]
   for (let j = 0; j < TEX_H; j++) {
     const s = s0 + (j * ROW) / TEX_K
     const cx = path.centerX(s)
+    const bl = blendAt(S, s)
     for (let i = 0; i < TEX_W; i++) {
       const c = Math.min(Math.floor(i / TEX_K), cols - 2)
       const u = lerp(COLUMNS[c], COLUMNS[c + 1], (i - c * TEX_K) / TEX_K)
       const x = cx + u
-      groundColor(b, S, x, -s, u, path.height(x, s), pixels, (j * TEX_W + i) * 4)
+      const h = path.height(x, s)
+      groundColor(bl.a, S, x, -s, u, h, ca)
+      if (bl.t > 0) {
+        groundColor(bl.b, S, x, -s, u, h, cb)
+        for (let k = 0; k < 3; k++) ca[k] += (cb[k] - ca[k]) * bl.t
+      }
+      const o = (j * TEX_W + i) * 4
+      pixels[o] = ca[0]; pixels[o + 1] = ca[1]; pixels[o + 2] = ca[2]; pixels[o + 3] = 255
     }
   }
   return { geometry: flatGeometry(pos, uv), pixels }
@@ -185,20 +196,28 @@ type Blockers = {
 
 type Planted = { parts: InstancedMesh[]; blockers: Blockers | null }
 
-/** Где стоят экземпляры вида на куске: детерминированно от сида, свой поток случайности.
+/** Где стоят экземпляры вида `kindIndex` биома `id` на куске: детерминированно от сида, свой поток
+ *  случайности. На стыке биомов кандидат остаётся с вероятностью веса биома в своей точке — один
+ *  набор редеет, другой густеет (`weighted = false` — как будто биом везде, для проверок).
  *  `u` — смещение поперёк тропы, `x`, `s`, `h` — истинные координаты и высота земли. */
-export const scatter = (path: Path, index: number, kindIndex: number) => {
-  const kind = BEACH_FLORA[kindIndex]
+export const scatter = (path: Path, index: number, id: BiomeId, kindIndex: number, weighted = true) => {
+  const { kinds, slot } = FLORA[id]
+  const kind = kinds[kindIndex]
   const s0 = index * CHUNK
-  const r = rng(path.seed, index * 16 + kindIndex)
+  const r = rng(path.seed, index * 16 + slot + kindIndex)
+  // вес — отдельным потоком: у чистого биома (вес 1) расстановка та же, что и без стыков
+  const roll = rng(path.seed + 1, index * 16 + slot + kindIndex)
   const out: Array<{ s: number; u: number; x: number; h: number; sc: number; q: Quat }> = []
   for (let k = 0; k < kind.perChunk; k++) {
     // все случайные числа берутся всегда — отбраковка не сдвигает поток
     const s = s0 + r() * CHUNK
-    const u = lerp(kind.u[0], kind.u[1], r())
+    const v = lerp(kind.u[0], kind.u[1], r())
+    const u = kind.gap ? v + (v < 0 ? kind.gap[0] : kind.gap[1]) : v
     const t = r()
     const sc = lerp(kind.scale[0], kind.scale[1], r())
     const tilt = (r() - 0.5) * 10
+    const keep = roll()
+    if (weighted && keep >= weightOf(blendAt(path.seed, s), id)) continue
     const x = path.centerX(s) + u
     const h = path.height(x, s)
     if (!kind.fits(u, h, sc)) continue
@@ -210,9 +229,9 @@ export const scatter = (path: Path, index: number, kindIndex: number) => {
 /** Расставить вид растительности на куске: по InstancedMesh на часть-цвет меша, у всех частей
  *  одни и те же места (от якоря куска); плюс заслонки для `clearView`. */
 const plant = (path: Path, index: number, b: Biome, kindIndex: number, ax: number): Planted => {
-  const kind = BEACH_FLORA[kindIndex]
+  const kind = FLORA[b.name].kinds[kindIndex]
   const s0 = index * CHUNK
-  const spots = scatter(path, index, kindIndex)
+  const spots = scatter(path, index, b.name, kindIndex)
   const places: InstanceTransform[] = spots.map((p) => ({
     position: [p.x - ax, p.h - kind.sink * p.sc, -(p.s - s0)], rotation: p.q, scale: p.sc,
   }))
@@ -301,17 +320,26 @@ const clearKind = (k: Blockers, e: Vec3, l: Vec3, dt: number): number => {
 export const buildChunk = (path: Path, index: number): Chunk => {
   const s0 = index * CHUNK
   const ax = Math.round(path.centerX(s0))
-  const b = biomeAt(s0)
+  // биомы куска: на стыке их два (вес у каждого — свой в каждой точке), иначе один
+  const head = blendAt(path.seed, s0)
+  const tail = blendAt(path.seed, s0 + CHUNK)
+  const biomes = new Map<BiomeId, Biome>()
+  for (const bl of [head, tail]) {
+    if (bl.t < 1) biomes.set(bl.a.name, bl.a)
+    if (bl.t > 0) biomes.set(bl.b.name, bl.b)
+  }
   const node = new Node()
   node.name = `chunk${index}`
-  const ground = buildGround(path, index, b, ax)
-  const { mat, skin } = groundSkin(ground.pixels, b)
+  const ground = buildGround(path, index, ax)
+  const { mat, skin } = groundSkin(ground.pixels, head.t < 0.5 ? head.a : head.b)
   node.add(Mesh.from(ground.geometry, { name: "ground", material: mat, receiveShadows: true }))
   const blockers: Blockers[] = []
-  for (let k = 0; k < BEACH_FLORA.length; k++) {
-    const { parts, blockers: bl } = plant(path, index, b, k, ax)
-    if (parts.length) node.add(...parts)
-    if (bl) blockers.push(bl)
+  for (const b of biomes.values()) {
+    for (let k = 0; k < FLORA[b.name].kinds.length; k++) {
+      const { parts, blockers: bl } = plant(path, index, b, k, ax)
+      if (parts.length) node.add(...parts)
+      if (bl) blockers.push(bl)
+    }
   }
   const place = (): void => {
     const [x, z] = toScene(ax, s0)
