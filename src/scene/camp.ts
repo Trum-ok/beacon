@@ -430,7 +430,7 @@ export class Campfire extends System<"campfire"> {
     if (eve !== this.smokeEve) {
       this.smokeEve = eve
       this.smoke.color = eve ? "#6e625c" : "#d9d4cc"
-      this.smoke.opacity = curve(eve ? 0.16 : 0.22).fade(0.15, 0.6)
+      this.smoke.opacity = curve(eve ? 0.09 : 0.22).fade(0.15, 0.6)
     }
     this.roar(this.boost > 0.35)
     this.updateBranches(dt)
