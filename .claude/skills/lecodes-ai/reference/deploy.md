@@ -2,8 +2,8 @@
 
 Источники: `docs/api/cli/commands.md` (link, push, publish, releases, secrets, login), `docs/guide/cli.md`,
 `docs/guide/publish.md`, `docs/api/runtime/server-functions.md#where-it-runs`, `docs/api/runtime/keys.md`.
-Статус на 2026-11-24: на машине НЕТ логина в le.codes; ничего из этого файла не запускалось —
-это выжимка из документации. Проверено только локальное.
+Статус на 2026-11-26: логин есть, `link` и `push --publish` проверены (#10), остальное — выжимка из
+документации.
 
 ## Где ИИ отвечает, а где нет
 
