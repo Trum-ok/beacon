@@ -84,10 +84,12 @@ export const CAMP: Shot = {
     }
     const axis = { ...c, heading: ax, right: new Vec3(-ax.z, 0, ax.x) }
     const orbit = 0.25 * Math.sin(c.time * 0.12) // медленно «дышит» вокруг
+    // Через огонь на героя: в портрете костёр внизу кадра, герой за ним, лицом к нам.
+    // Камера по оси за костром, чуть вбок к морю — оба не режутся краем узкого кадра.
     return {
-      eye: near(axis, -5.2, 3, 3 + orbit, mid),
-      target: near(axis, 0, 0.5, 0.5, mid),
-      fov: 40,
+      eye: near(axis, -1.6 + orbit, 3.4, 5.2, mid),
+      target: near(axis, 0, 0.5, -0.3, mid),
+      fov: 42,
     }
   },
 }
