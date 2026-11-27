@@ -8,7 +8,7 @@ import { LAMP } from "../core/controls"
 import { evt } from "../core/events"
 import { endIntro } from "../core/night"
 import { phase } from "../core/state"
-import { CAMERA } from "./world"
+import { ATMOS, CAMERA, hex, showLantern } from "./world"
 
 type V3 = [number, number, number]
 
@@ -28,6 +28,13 @@ const PATH: { at: V3; look: V3; fov: number }[] = [
 /** Башня маяка снаружи (`lighthouse.glb`, 1.48×4.26×1.48 м): масштаб и основание; фонарная комната
  *  модели — вокруг `LAMP`. Видна только на проезде — изнутри её стены закрыли бы залив. */
 const TOWER = { scale: 6, y: -5.2, hideWithin: 4 }
+
+/** Рама и стекло фонарной комнаты (`world.ts`) видны, только когда камера ближе — уже внутри башни. */
+const LANTERN_WITHIN = 3
+
+/** Подложка воды на проезде: сетка волны (`weather.ts`) — трапеция под план ночи (z < −2), а камера
+ *  проезда смотрит и вбок, и за маяк. Плоская, чуть ниже зыби, цвета тихой воды; ночью скрыта. */
+const SEA = { at: [0, -0.15, -100] as V3, size: 1800 }
 
 /** Мыс под маяком — тёмный камень, чтобы за башней была земля, а не пустота. Только на проезде. */
 const HEADLAND = { at: [0, -2, 10] as V3, scale: [26, 7, 22] as V3, color: "#2c3550" }
@@ -57,6 +64,7 @@ export class Intro extends System<"intro"> {
   private tl: Animation | null = null
   private tower: Model | null = null
   private headland!: Mesh
+  private sea!: Mesh
   private done = false
 
   protected onAttach(): void {
@@ -68,7 +76,16 @@ export class Intro extends System<"intro"> {
       material: Material.lit({ color: HEADLAND.color, roughness: 1 }),
       castShadows: false,
     })
-    this.scene.add(this.headland)
+    this.sea = Mesh.plane({
+      name: "intro-sea",
+      normal: [0, 1, 0],
+      position: SEA.at,
+      scale: [SEA.size, 1, SEA.size],
+      material: Material.lit({ color: hex(ATMOS.calm.water), roughness: 0.38 }),
+      castShadows: false,
+    })
+    this.scene.add(this.sea, this.headland)
+    showLantern(false)
     void Model.load(asset("../../assets/models/lighthouse.glb")).then((m) => {
       if (this.done) return
       m.name = "intro-tower"
@@ -102,7 +119,9 @@ export class Intro extends System<"intro"> {
     const i = Math.min(PATH.length - 2, Math.floor(s))
     cam.setProjection({ fov: PATH[i].fov + (PATH[i + 1].fov - PATH[i].fov) * (s - i) })
     // внутри фонарной комнаты стены модели закрыли бы залив — дальше только рама `world.ts`
-    if (this.tower) this.tower.visible = Math.hypot(at[0] - LAMP.x, at[2] - LAMP.z) > TOWER.hideWithin
+    const d = Math.hypot(at[0] - LAMP.x, at[2] - LAMP.z)
+    if (this.tower) this.tower.visible = d > TOWER.hideWithin
+    showLantern(d < LANTERN_WITHIN)
   }
 
   /** Проезд кончился или пропущен: камера ровно на плане ночи, декорации проезда убраны. */
@@ -115,5 +134,7 @@ export class Intro extends System<"intro"> {
     cam.setProjection({ fov: CAMERA.fov })
     if (this.tower) this.tower.visible = false
     this.headland.visible = false
+    this.sea.visible = false
+    showLantern(true)
   }
 }
