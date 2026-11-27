@@ -158,6 +158,9 @@ type RockView = { rock: Rock; node: Node; stones: Node[]; mat: Material; lit: bo
  *  Только читает `spot`, `lamp`, `flash`, `seed`. Подключает `src/boot.ts`. */
 export class Bay extends System<"bay"> {
   private views: RockView[] = []
+  /** Материалы и пена скал по номеру — переживают ночь: новая ночь их не плодит, а перекрашивает. */
+  private rockMats: Material[] = []
+  private rockFoams: Mesh[] = []
   private foamTex!: Texture
   private darkRock!: Material
   private quayLamps: Mesh[] = []
@@ -244,9 +247,9 @@ export class Bay extends System<"bay"> {
   /** Скалы ночи по сиду: старые убрать, новые поставить (`rocks` — для кораблей). */
   private build(s: number): void {
     for (const v of this.views) {
-      this.scene.remove(v.node, v.foam)
+      this.scene.remove(v.node)
       v.node.destroy()
-      v.foam.destroy()
+      v.foam.visible = false
     }
     this.views = []
     rocks.length = 0
@@ -255,7 +258,8 @@ export class Bay extends System<"bay"> {
     const r = rng(s * 31 + 5)
     rocks.forEach((rock, i) => {
       // в тени — общий тёмный материал; проявляясь — свой, со свечением и цветом от «проявленности»
-      const mat = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockGlow })
+      const mat = (this.rockMats[i] ??= Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockGlow }))
+      mat.color = mix(LOOK.rockDark, LOOK.rockLit, 0)
       const node = new Node()
       node.name = "rock"
       node.position = [rock.x, 0, rock.z]
@@ -263,16 +267,21 @@ export class Bay extends System<"bay"> {
       const h = STONE.tall + r() * STONE.tallJitter
       const w = rock.r * STONE.wide
       const side = r() * 360
-      const foam = Mesh.plane({
-        name: "rock-foam",
-        normal: [0, 1, 0],
-        position: [rock.x, 0.07, rock.z],
-        scale: rock.r * 3.4,
-        material: Material.unlit({ color: "#ffffff00", map: this.foamTex, transparent: true }),
-        castShadows: false,
-      })
+      let foam = this.rockFoams[i]
+      if (!foam) {
+        foam = this.rockFoams[i] = Mesh.plane({
+          name: "rock-foam",
+          normal: [0, 1, 0],
+          material: Material.unlit({ color: "#ffffff00", map: this.foamTex, transparent: true }),
+          castShadows: false,
+        })
+        this.scene.add(foam)
+      }
+      foam.position = [rock.x, 0.07, rock.z]
+      foam.scale = rock.r * 3.4
+      foam.material.color = "#ffffff00"
       foam.visible = false
-      this.scene.add(node, foam)
+      this.scene.add(node)
       const view: RockView = { rock, node, stones: [], mat, lit: false, foam, foamR: rock.r * 3.4, shown: 0, key: -1 }
       this.views.push(view)
       // большая глыба и камень поменьше сбоку — силуэт не повторяется от скалы к скале
