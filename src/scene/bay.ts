@@ -3,7 +3,7 @@
 // скалы и ворота (`scene/ships.ts` → `rocks`, `GATE`, `inGate`). Всё — примитивы.
 import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { flash, lamp, seed, spot } from "../core/state"
+import { flash, lamp, seed, spot, weather } from "../core/state"
 
 /** Детерминированный ГПСЧ (mulberry32): тот же сид → те же числа. Берут скалы и корабли. */
 export const rng = (s: number): (() => number) => {
@@ -22,6 +22,14 @@ export type Rock = { name: string; x: number; z: number; r: number }
 
 /** Скалы текущей ночи (пересобираются на событие `night`). Читает `scene/ships.ts`. */
 export const rocks: Rock[] = []
+
+/** с — сколько ещё скала i показана без луча (о неё разбился корабль; ставит `ships.ts` через `revealRock`). */
+const revealLeft: number[] = []
+
+/** Показать скалу `i` на `sec` с без луча — корабль разбился о неё, должно быть видно обо что. */
+export const revealRock = (i: number, sec: number): void => {
+  revealLeft[i] = Math.max(revealLeft[i] ?? 0, sec)
+}
 
 /** Ворота гавани — середина входа между молами. */
 export const GATE = { x: HARBOR.x, z: HARBOR.z }
@@ -54,8 +62,8 @@ const LOOK = {
 /** 1/с — как быстро скала проступает в луче и тает вне его. */
 const REVEAL_RATE = 8
 
-/** Кольцо пены: прозрачный центр, яркое кольцо, мягкий край. */
-const foamTexture = (): Texture => {
+/** Кольцо пены: прозрачный центр, яркое кольцо, мягкий край. Берёт и `ships.ts` (всплеск крушения). */
+export const foamTexture = (): Texture => {
   const N = 64
   const px = new Uint8Array(N * N * 4)
   for (let j = 0; j < N; j++)
@@ -83,7 +91,7 @@ const placeRocks = (s: number): Rock[] => {
   const c = ROCKS.clearance
   for (let tries = 0; out.length < ROCKS.count && tries < 400; tries++) {
     const x = BAY.left + c + r() * (BAY.right - BAY.left - 2 * c)
-    const z = BAY.far + c + r() * (BAY.near - BAY.far - 2 * c)
+    const z = ROCKS.far + r() * (ROCKS.near - ROCKS.far)
     const rad = 1.2 + r() * 1.1
     if (Math.hypot(x - GATE.x, z - GATE.z) < c + 10) continue
     if (out.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + rad + 7)) continue
@@ -123,7 +131,7 @@ export class Bay extends System<"bay"> {
     const stone = Material.lit({ color: LOOK.mole, roughness: 0.95 })
     const quay = Material.lit({ color: LOOK.quay, roughness: 0.95 })
     const half = HARBOR.width / 2 + 0.8
-    const len = 9
+    const len = HARBOR.moleLen
     for (const side of [-1, 1]) {
       const x = HARBOR.x + side * half
       scene.add(
@@ -167,11 +175,11 @@ export class Bay extends System<"bay"> {
         castShadows: false,
       }),
     )
-    for (const dx of [-3, 0, 3]) {
+    for (const dx of [-3.5, 0, 3.5]) {
       const m = Mesh.sphere({
         name: "harbor-quay-lamp",
-        radius: 0.3,
-        position: [HARBOR.x + dx, 1.8, HARBOR.z + len + 0.6],
+        radius: 0.4,
+        position: [HARBOR.x + dx, 1.9, HARBOR.z + len + 0.6],
         material: Material.unlit({ color: LOOK.lampWarm + "90", transparent: true }),
         castShadows: false,
       })
@@ -189,6 +197,7 @@ export class Bay extends System<"bay"> {
     }
     this.views = []
     rocks.length = 0
+    revealLeft.length = 0
     rocks.push(...placeRocks(s))
     const r = rng(s * 31 + 5)
     rocks.forEach((rock, i) => {
@@ -238,21 +247,29 @@ export class Bay extends System<"bay"> {
     const R = beamRadius(lamp.value)
     const fl = flash.value
     const k = 1 - Math.exp(-REVEAL_RATE * Math.min(dt, 0.1))
-    for (const v of this.views) {
+    // туман: вне луча скала уходит под воду целиком (в тихий вечер — горбик-подсказка)
+    const fogK = Math.max(0, Math.min(1, (weather.value.fog - ROCKS.fogFrom) / (ROCKS.fogHidden - ROCKS.fogFrom)))
+    const fogQ = Math.round(fogK * 8)
+    this.views.forEach((v, i) => {
+      if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
       const inBeam = Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
-      v.shown += ((inBeam ? 1 : 0) - v.shown) * k
+      v.shown += ((inBeam || revealLeft[i] > 0 ? 1 : 0) - v.shown) * k
       const vis = Math.max(v.shown, Math.min(1, fl * 1.6))
-      const key = Math.round(vis * 32)
-      if (key === v.key) continue
+      const vk = Math.round(vis * 32)
+      const key = vk + 33 * fogQ
+      if (key === v.key) return
       v.key = key
-      const q = key / 32
+      const q = vk / 32
+      const sink = (1 - q) * (fogQ / 8)
       v.mat.color = mix(LOOK.rockDark, LOOK.rockLit, q)
-      for (const m of v.stones) m.material = key >= 4 ? v.mat : this.darkRock
-      // вне луча скала оседает в воду — над водой лишь горбик, в тумане его почти не видно
+      for (const m of v.stones) m.material = vk >= 4 ? v.mat : this.darkRock
+      // вне луча скала оседает в воду — над водой лишь горбик, в тумане уходит под воду совсем
       v.node.scale = [1, 0.45 + 0.55 * q, 1]
-      v.foam.visible = key > 0
+      v.node.position = [v.rock.x, -sink * (v.rock.r * 1.2 + 0.4), v.rock.z]
+      v.node.visible = sink < 0.99
+      v.foam.visible = vk > 0
       v.foam.material.color = "#ffffff" + hex2(220 * q)
-    }
+    })
     // огни причала: вспыхивают, когда корабль вошёл в гавань, и мягко гаснут до дежурных
     if (this.quayGlow > 0) this.quayGlow = Math.max(0, this.quayGlow - Math.min(dt, 0.1) / 4)
     const qk = Math.round(this.quayGlow * 16)
