@@ -1,11 +1,11 @@
 ---
 name: lecodes-device
-description: Устройство и платформы LeCodes: device.motion (наклон, attitude, «взял/положил», панорама), vibrate, app pause/resume/фон/ориентация, время между запусками, чего нет (keep-awake, фон) и обходы, звук/уведомления/Torch/safe area по платформам, матрица «что где работает» (iOS/Android/web/desktop/headless; viewer или своя сборка), запуск на телефоне/симуляторе/в браузере, публикация по QR. Грузить при вопросах про датчики, платформы, фон и запуск на устройстве.
+description: Устройство и платформы LeCodes: device.motion (наклон, attitude, «взял/положил», панорама), vibrate, app pause/resume/фон/ориентация, время между запусками, keep-awake, чего нет (фон) и обходы, звук/уведомления/Torch/safe area по платформам, матрица «что где работает» (iOS/Android/web/desktop/headless; viewer или своя сборка), запуск на телефоне/симуляторе/в браузере, публикация по QR. Грузить при вопросах про датчики, платформы, фон и запуск на устройстве.
 ---
 
 # LeCodes: устройство, платформы, жизненный цикл
 
-Сверено с доками и `.lecodes/types` 2026-11-24 (cli 2.14.3); «проверено» = headless `lecodes test` /
+Сверено с доками и `.lecodes/types` 2026-11-24 (cli 2.14.3), `setKeepAwake` — 2.14.8; «проверено» = headless `lecodes test` /
 `render --sim`, на телефоне — ничего. Рядом: `reference/recipes.md` (проверенный код), `reference/platforms.md`
 (звук, уведомления, Torch, viewer vs своя сборка, прочее устройство, запуск). Flow — `lecodes-flow-tests`;
 3D — `lecodes-3d`; логин/push/публикация — `lecodes-ai`.
@@ -32,7 +32,7 @@ init/sync/build` (Xcode / Android Studio); web — `dev --web`, web player, бр
 | `Torch` | да (не в iOS-симуляторе) | да, plugin в app.json | нет | нет | нет |
 | `localStorage` | да, **общий на все проекты** | свой | localStorage браузера | да | на клиента, переживает `restart` |
 | Свой нативный плагин | нет | да | нет | desktop: .dll/.so | нет |
-| Keep-awake | **нет нигде** (см. §4) | только своим плагином | нет | — | — |
+| `app.setKeepAwake` | да | да | best-effort (Screen Wake Lock) | no-op | no-op |
 
 - `safe-top/bottom/left/right`, `comfort-*` в `.style()` — вырезы и системные бары; 0 на desktop.
 - Плагины (`torch`, `background-audio`, `push`): viewer — всегда; своя сборка и браузер — только из
@@ -71,19 +71,18 @@ init/sync/build` (Xcode / Android Studio); web — `dev --web`, web player, бр
   погасшего экрана и `clock` в тестах (в headless pause/resume нет). Холодный старт — `Date.now() -
   lastSeen`. На resume: `if (!device.motion.enabled) start()`, `recenter()`. В вебе `setLoop` dt обрезан
   до 0.1 с — реальное время только `Date.now()`.
+- **Экран не гаснет: `app.setKeepAwake(true)`** — один раз на верхнем уровне (или `onOpen`/`onClose`
+  экрана). Держит, пока приложение на переднем плане; сбрасывается только выходом/перезапуском,
+  разрешения нет. Нужен ли повтор на `resume`, доки прямо не говорят (по смыслу — нет); повторный вызов
+  безопасен — ставить в `resume` рядом с `recenter()`. Наклон для ОС не активность (таймер считает
+  касания), но с `setKeepAwake` это неважно. Веб: браузер может отказать (энергосбережение, iframe без
+  `screen-wake-lock`). Доки: `api/runtime/app.md` → «Keep the screen on».
 - Ключи с префиксом проекта (`trail.lastSeen`): во viewer `localStorage`/`secureStorage` общие на все проекты.
 
 ## 4. Чего нет — и обходы
 
-- **Keep-awake: API нет** (`index.md#not-available`; в доках app/device/notifications/background-audio —
-  тоже). Экран гаснет по таймеру ОС → `pause` → код стоит. Обходы по надёжности: (1) пользователь
-  ставит автоблокировку «Никогда» (iOS: Экран и яркость → Автоблокировка; Android: Экран → Тайм-аут) —
-  подсказка в онбординге, на демо — плюс зарядка; (2) гаснущий экран не должен ломать: рекап по меткам
-  (§3), напоминание — `notifications.schedule({ at })`, срабатывает при закрытом приложении; (3) видео:
-  по докам iOS и браузеры обычно держат экран при видео системного плеера, Android — нет; что держит
-  беззвучное зацикленное `UIVideo`, доки НЕ подтверждают — проверено (#52): на Android экран НЕ держит; (4) своя сборка +
-  нативный плагин (`api/cookbook/native-plugins.md`, `lecodes plugin gen`, `app sync`) — но там нет
-  `BackgroundAudio`, а во viewer/вебе нет своего плагина: не совместить.
+- Keep-awake до 2.14.8 API не было (обходы — автоблокировка «Никогда», видео — на Android не держит,
+  #52); теперь — `app.setKeepAwake` (§3). `api/index.md#not-available` ещё говорит «нет» — устарело.
 - Фон: выполнения, геолокации, загрузок нет. Звук при блокировке — только `BackgroundAudio` (код всё
   равно стоит; `status()` на resume).
 - Яркость, системная громкость, шагомер/Health, Bluetooth, TTS, вибрация произвольной длины (только

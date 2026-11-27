@@ -52,7 +52,7 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
 | | Viewer по QR/ссылке | Своя сборка |
 |---|---|---|
 | Плагины | все первые-стороны, независимо от app.json | только перечисленные в app.json |
-| Свой нативный плагин (keep-awake и т.п.) | нет | да (`lecodes plugin gen`, `app sync`) |
+| Свой нативный плагин | нет | да (`lecodes plugin gen`, `app sync`) |
 | `BackgroundAudio` | да | пока нет |
 | `localStorage`, `secureStorage` | общие для всех открытых проектов | свои |
 | Разрешение уведомлений | viewer-а, общее | своё |
