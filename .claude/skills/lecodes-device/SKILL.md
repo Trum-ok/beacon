@@ -51,7 +51,7 @@ init/sync/build` (Xcode / Android Studio); web — `dev --web`, web player, бр
 - `gravity.z` не документирован → наклон = `Math.hypot(g.x, g.y)` (0 плашмя, 1 вертикально, от
   поворота экрана не зависит).
 - World-кадр следует за ориентацией UI → при повороте `attitude` скачет → запереть ориентацию
-  `app.setOrientation(…)`. «Потихоньку» — горизонтальное: `'landscape'` (`src/boot.ts`); тесты и кадры — 844×390.
+  `app.setOrientation(…)`. «Маяк» — горизонтальное: `'landscape'` (`src/boot.ts`); тесты и кадры — 844×390.
   Прошлый сэмпл — копией `new Quat(a)` (живой ли объект, доки молчат); `prev.angle(a)` — рад.
 - Батарея: `interval: 1/30`, `device.setFrameRate(30)` (в `.d.ts` есть, в доках нет). `setFrameRate` и
   `statsOverlay` — состояние хоста: во viewer переживают смену проекта → вернуть `setFrameRate(0)`.

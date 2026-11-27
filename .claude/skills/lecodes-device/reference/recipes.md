@@ -138,7 +138,7 @@ startSensors()
   можно слушать (recenter панорамы, `BackgroundAudio.status()`).
 - `lastSeen` пишется раз в 10 с из цикла: запись в `pause` на iOS/Android сохраняется только при
   возврате и теряется, если ОС убила приложение (`docs/api/runtime/storage.md`).
-- «Потихоньку» горизонтальное: `app.setOrientation('landscape')` в `src/boot.ts` (ориентация UI не
+- «Маяк» горизонтальное: `app.setOrientation('landscape')` в `src/boot.ts` (ориентация UI не
   скачет → `attitude` тоже; оба ландшафтных поворота разрешены — «вперёд» телефона от этого не зависит).
 
 ## tests/pickup.flow.json

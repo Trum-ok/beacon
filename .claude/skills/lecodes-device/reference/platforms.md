@@ -39,7 +39,7 @@ API (`schedule({ id, title, body, at, repeat, url, data })`, `onTap`, `cancel/ca
 - Во viewer у каждого проекта своё расписание, но разрешение — общее, viewer-а.
 - Android может опоздать на несколько минут, iOS — точно. Баннер показывается и при открытом
   приложении — для своего таймера на открытом экране брать таймер.
-- Для «Потихоньку»: напоминание «пора дальше» срабатывает, даже если экран погас и код стоит.
+- Напоминание срабатывает, даже если экран погас и код стоит.
 
 ## Torch (плагин `torch`; iOS/Android)
 
@@ -104,14 +104,14 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
     «You need the le.codes app» + кнопка `intent://…package=com.letary.lecodes` + только App Store (Google Play
     на этой странице нет). По умолчанию приложение в браузере **не запускается**.
   - **Web version** — редактор le.codes → проект → Publishing → переключатель «Web version» (в CLI флага нет;
-    у «Little by Little» включён 2026-11-26). С ним на странице появляется «Open in browser» →
+    у проекта `lr52rs10` включён 2026-11-26). С ним на странице появляется «Open in browser» →
     `https://<handle>.le.codes/` запускает **Web Lite** (`/lite/2/lite.js`), а не wasm-плеер. Загрузка шаблона
     ~3,5 с: lite.js 127 КБ + app.js 17 КБ + шрифт 37 КБ.
   - Web Lite **рисует 3D** (проверено локально `lecodes web build` + `web preview`: Scene, Mesh, Light,
     `scene.widgets` — canvas), хотя `lecodes web --help` пишет «3D and 2D scenes are not shown yet» —
     устарело. Сцена догружает `scene3d` ~300 КБ + IBL ~520 КБ. В Web Lite нет тумана, renderScale,
     setDepthEffects, LOD, небо — плоский цвет (`docs/api/3d/scene.md`). `device.motion.available=false` —
-    «взял/положил» в браузере только касанием.
+    в браузере ввод только касанием (наклона нет).
   - Живой Android (2026-11-26): QR камерой с приложением LeCodes — проект открылся сразу; без приложения —
     страница с предложением установить и кнопкой «Open in browser» (Web version включён) — по ней проект
     открылся в браузере. iPhone не проверен.

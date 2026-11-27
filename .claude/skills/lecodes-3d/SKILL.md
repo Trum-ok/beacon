@@ -27,7 +27,7 @@ description: 3D на LeCodes: Scene (небо, туман, IBL, свет, тен
 - **`--sim --script`** (< 1 с): настоящие physics / animation / Locomotion; только `expect.log/paint`,
   шаг `screenshot` → ошибка.
 - **`--desktop`** (5–8 с): Filament — пиксели, тени, туман, постобработка, частицы. Окно по умолчанию 390×844
-  (портрет), альбом — `--width 844 --height 390` («Потихоньку» горизонтальное: кадры только так). `--entry tools/bench.ts` — другая точка входа
+  (портрет), альбом — `--width 844 --height 390` («Маяк» горизонтальное: кадры только так). `--entry tools/bench.ts` — другая точка входа
   (сцена-стенд). `--out-dir shots` — куда писать скриншоты шагов. `CREATOR_PERF=1 … --logs` → строка
   `[perf]`: fps, cpu tick, update, gpu ms, visible.
 - Логику — `[evt]`-логами + `expect.log` в headless; Locomotion / ноги — `--sim`; картинку —

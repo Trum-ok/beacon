@@ -20,8 +20,8 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 - **У `render` нет флага `--yes`** — только `LECODES_YES=1` (verify.sh ставит сам).
 - Headless `render` / `test` < 2 с, PNG смотреть Read. `render --desktop` (хост 2.2.8) — настоящие
   3D-пиксели, ~6 с/кадр; `render --sim` тоже работает. `lecodes assets` установлен.
-- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Проект «Little by Little»
-  (`lr52rs10`): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`. Привязка (manifest) — только в
+- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Проект `lr52rs10`
+  (на le.codes заведён под прошлым именем «Little by Little»): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`. Привязка (manifest) — только в
   `/Users/trum/code/misk/larp-publish`, `push` / `publish` — только оттуда (`CLAUDE.md`, «Параллельные
   сессии»). Локально `ai.send` по-прежнему всегда `unavailable`.
 - Нет KTX-Software (`toktx`/`ktx`): `assets … --ktx2` и `terrain-pack` без `--png` падают (exit 2); в brew нет — .pkg с github.com/KhronosGroup/KTX-Software/releases, ставит пользователь.
@@ -37,7 +37,7 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 bash .claude/skills/lecodes/scripts/verify.sh                   # tsc + все flow + tests/.shots/verify.png (~17 с)
 bash .claude/skills/lecodes/scripts/verify.sh --changed         # только flow задетых областей (tests/areas.txt)
 bash .claude/skills/lecodes/scripts/verify.sh --3d              # кадр через render --desktop (3D); с --changed тоже
-bash .claude/skills/lecodes/scripts/verify.sh --no-png holding  # только эти flow, одним процессом, без PNG
+bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только эти flow, одним процессом, без PNG
 ```
 
 - **В ветке** — `verify.sh --changed` (или свои flow по имени); `--3d` — один раз перед коммитом,
@@ -45,9 +45,9 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png holding  # только �
 - `--changed` берёт diff от `origin/master` плюс незакоммиченное и мапит пути на flow по
   `tests/areas.txt` (свой `tests/X.flow.json` → X сам; файл из `src/` не в карте → все flow; ничего из
   `src/` и `tests/` — только tsc). Новый flow — дописать в карту к своим областям.
-- Полный прогон: flow в 2 параллельных процесса (серверные `thought*`/`finish*` — в одном, они делят
-  `.lecodes/test-db`), tsc и кадр — фоном. В 3 процесса `camp-x60` гоняется за ответом бэкенда и
-  иногда падает — не поднимать.
+- Полный прогон: flow в 2 параллельных процесса (серверные — `SERVER_FLOWS` в verify.sh — в одном, они
+  делят `.lecodes/test-db`), tsc и кадр — фоном. В 3 процесса flow, ждущие ответа бэкенда, иногда не
+  успевают — не поднимать.
 - **После красного сначала прочитать причину** (хвост вывода, `failure.{json,png}`), не перезапускать
   вслепую. Кадры упавшего шага: `tests/.artifacts/<flow>/`, в полном и `--changed` прогоне —
   `tests/.artifacts/{server,p1}/<flow>/` (путь печатается).
