@@ -4,7 +4,7 @@
 // за `FADE_MS`, не одной склейкой.
 import { bus } from "../core/events"
 import { startNight } from "../core/night"
-import { best, dawnNotes, phase, report } from "../core/state"
+import { best, dawnNotes, phase, portrait, report } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
@@ -44,7 +44,7 @@ export const mountDawn = (scene: Scene): void => {
       .named("again")
       .style({ mt: 18, height: 46, px: 28, borderRadius: 23, bgColor: "#d9733f", justifyContent: "center", alignItems: "center" })
       .onClick(() => startNight()),
-  ).style({ alignItems: "flex-start", width: 300 })
+  ).style({ alignItems: "flex-start", width: () => (portrait.value ? "100%" : 300) })
 
   // записки капитанов и журнал смотрителя: ответ ИИ / фоллбэк, а до него — строка журнала
   const notes = UIColumn(() => {
@@ -82,13 +82,18 @@ export const mountDawn = (scene: Scene): void => {
         : []),
     ]
   }).style({
-    flex: 1, bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16, ml: 28, maxHeight: 330,
+    // в портрете (предпросмотр) — под счётом, во всю ширину
+    flex: () => (portrait.value ? "0 0 auto" : 1), alignSelf: () => (portrait.value ? "stretch" : "center"),
+    bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16,
+    ml: () => (portrait.value ? 0 : 28), mt: () => (portrait.value ? 20 : 0), maxHeight: () => (portrait.value ? 420 : 330),
   })
 
   // тёплая вуаль снизу (под текстом — читается), к верху почти прозрачная: виден светлеющий залив
   const panel = UIRow(score, notes).style({
     flex: 1, alignItems: "center", py: 24,
-    pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)",
+    flexDirection: () => (portrait.value ? "column" : "row"), justifyContent: "center",
+    pl: () => (portrait.value ? "max(comfort-left, 24px)" : "max(comfort-left, 48px)"),
+    pr: () => (portrait.value ? "max(comfort-right, 24px)" : "max(comfort-right, 48px)"),
     bgGradient: "linear-gradient(to right, rgba(255,226,190,0.82), rgba(255,214,186,0.55) 45%, rgba(255,214,186,0.18))",
   })
   bus.on("dawn", () => {

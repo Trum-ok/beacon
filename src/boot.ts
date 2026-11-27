@@ -14,7 +14,7 @@ import { Beam } from "./scene/beam"
 import { Intro } from "./scene/intro"
 import { Ships } from "./scene/ships"
 import { Weather } from "./scene/weather"
-import { createWorld } from "./scene/world"
+import { createWorld, Framing } from "./scene/world"
 import { mountCrank } from "./ui/crank"
 import { mountDawn } from "./ui/dawn"
 import { mountHud } from "./ui/hud"
@@ -26,6 +26,7 @@ export const boot = (): void => {
   app.setOrientation("landscape")
   const scene = createWorld()
     .system(Clock) // игровые часы — первыми в кадре
+    .system(Framing) // размер экрана → `viewport`, fov под аспект
     .system(Intro) // проезд камеры к фонарной комнате (`phase` = `intro`)
     .system(Night) // дуга ночи: этап, погода, молнии, рассвет → `core/state.ts`
     .system(Input) // наклон / палец / сценарий → `spot`

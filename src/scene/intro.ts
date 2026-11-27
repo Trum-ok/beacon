@@ -8,7 +8,7 @@ import { LAMP } from "../core/controls"
 import { evt } from "../core/events"
 import { endIntro } from "../core/night"
 import { phase } from "../core/state"
-import { ATMOS, CAMERA, hex, showLantern } from "./world"
+import { ATMOS, CAMERA, hex, setFov, showLantern } from "./world"
 
 type V3 = [number, number, number]
 
@@ -117,7 +117,7 @@ export class Intro extends System<"intro"> {
     cam.lookAt(along((i) => PATH[i].look, PATH.length, k))
     const s = Math.max(0, Math.min(1, k)) * (PATH.length - 1)
     const i = Math.min(PATH.length - 2, Math.floor(s))
-    cam.setProjection({ fov: PATH[i].fov + (PATH[i + 1].fov - PATH[i].fov) * (s - i) })
+    setFov(cam, PATH[i].fov + (PATH[i + 1].fov - PATH[i].fov) * (s - i))
     // внутри фонарной комнаты стены модели закрыли бы залив — дальше только рама `world.ts`
     const d = Math.hypot(at[0] - LAMP.x, at[2] - LAMP.z)
     if (this.tower) this.tower.visible = d > TOWER.hideWithin
@@ -131,7 +131,7 @@ export class Intro extends System<"intro"> {
     const cam = this.scene.camera
     cam.position = CAMERA.at
     cam.lookAt(CAMERA.lookAt)
-    cam.setProjection({ fov: CAMERA.fov })
+    setFov(cam, CAMERA.fov)
     if (this.tower) this.tower.visible = false
     this.headland.visible = false
     this.sea.visible = false

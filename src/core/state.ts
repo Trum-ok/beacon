@@ -65,3 +65,9 @@ export const dawnNotes = signal<DawnNotes | null>(null)
 
 /** Лучший результат «спасено» за все ночи. Пишет только `core/night.ts` (и сохраняет). */
 export const best = signal(0)
+
+/** Размер экрана сцены, логические px: `w`, `h` ([0, 0] до первого кадра). Пишет только `scene/world.ts`
+ *  (system `Framing`); UI читает, чтобы подстроиться под портрет и узкие экраны. */
+export const viewport = signal({ w: 0, h: 0 })
+/** Экран выше, чем шире (портрет в предпросмотре и вебе; на телефоне ориентацию держит `app`). */
+export const portrait = computed(() => viewport.value.h > viewport.value.w)

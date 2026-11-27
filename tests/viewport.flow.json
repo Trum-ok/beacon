@@ -1,0 +1,11 @@
+{
+  "name": "viewport",
+  "width": 390,
+  "height": 844,
+  "steps": [
+    { "frames": 5, "expect": { "log": "[evt] viewport w=390 h=844" } },
+    { "tap": "intro", "expect": { "node": "start", "text": "поверни телефон боком — залив откроется целиком" } },
+    { "frames": 40, "expect": { "node": "start-turn" }, "screenshot": "viewport-start.png" },
+    { "tap": "start", "expect": { "log": "[evt] night", "notNode": "start" } }
+  ]
+}

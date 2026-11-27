@@ -2,7 +2,7 @@
 // проявляется внизу, касание в любом месте пропускает проезд (`intro` → `endIntro("skip")`). Потом —
 // одна фраза «Держи телефон перед собой — ты светишь» поверх плана ночи; касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
-import { best, phase } from "../core/state"
+import { best, phase, portrait } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
@@ -39,19 +39,26 @@ export const mountStart = (scene: Scene): void => {
 
   // ── старт: одна фраза поверх плана ночи ──
   const phrase = UIText("Держи телефон перед собой — ты светишь").style({
-    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: "#f6f1e4",
-    textAlign: "center",
+    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: () => (portrait.value ? 26 : 30), color: "#f6f1e4",
+    textAlign: "center", maxWidth: 720,
   })
   const hint = UIText("коснись, чтобы зажечь фонарь").style({
-    fontFamily: body, fontSize: 17, fontWeight: 600, color: GOLD, mt: 16, opacity: 0.9,
+    fontFamily: body, fontSize: 17, fontWeight: 600, color: GOLD, mt: 16, opacity: 0.9, textAlign: "center",
+  })
+  // в портрете (предпросмотр, веб) залив режется по бокам — просим повернуть; на телефоне ориентацию держит `app`
+  const turn = UIText("поверни телефон боком — залив откроется целиком").named("start-turn").style({
+    fontFamily: body, fontSize: 14, fontWeight: 600, color: "#c6d3ee", mt: 12, textAlign: "center",
+    display: () => (portrait.value ? "flex" : "none"),
   })
   const record = UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({
-    fontFamily: body, fontSize: 14, color: "#c6d3ee", mt: 6,
+    fontFamily: body, fontSize: 14, color: "#c6d3ee", mt: 6, textAlign: "center",
   })
-  const tap = UIButton(phrase, hint, record)
+  const tap = UIButton(phrase, hint, turn, record)
     .named("start")
     .style({
-      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)",
+      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center",
+      pl: () => (portrait.value ? "max(comfort-left, 28px)" : "max(comfort-left, 48px)"),
+      pr: () => (portrait.value ? "max(comfort-right, 28px)" : "max(comfort-right, 48px)"),
       // лёгкая виньетка: центр — залив под фразой, края темнее
       bgGradient: "radial-gradient(circle at 50% 45%, rgba(10,20,48,0.38), rgba(6,12,32,0.7))",
     })

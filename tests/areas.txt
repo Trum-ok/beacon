@@ -13,16 +13,16 @@ src/core/*              *
 src/device/*            smoke input night beam video*
 src/device/haptics.ts   sound
 src/scene/*             smoke
-src/scene/world.ts      beam weather
+src/scene/world.ts      beam weather viewport
 src/scene/beam.ts       beam
 src/scene/bay.ts        ships night video*
 src/scene/ships.ts      ships night video*
 src/scene/weather.ts    weather
 src/scene/intro.ts      intro intro-skip night
 src/ui/*                night
-src/ui/dawn.ts          dawn*
+src/ui/dawn.ts          dawn* viewport
 src/ui/crank.ts         crank
-src/ui/start.ts         intro intro-skip input beam
+src/ui/start.ts         intro intro-skip input beam viewport
 src/ai/*                dawn*
 src/audio/*             smoke sound
 assets/audio/*          smoke sound

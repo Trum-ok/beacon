@@ -4,7 +4,8 @@
 // `weather.ts` (`paintSky`, `fogOptions`, `grade`). Камера неподвижна в фонарной комнате (`LAMP`), за
 // рамой и стеклом. Луч и пятно — `beam.ts`; вода с волной, дождь и вспышка молнии — `weather.ts`.
 import { LAMP } from "../core/controls"
-import type { Stage } from "../core/events"
+import { evt, type Stage } from "../core/events"
+import { viewport } from "../core/state"
 
 /** Параметры тумана (тип `FogOptions` SDK не глобальный). */
 type Fog = Exclude<Parameters<Scene["setFog"]>[0], false>
@@ -245,8 +246,45 @@ export const createWorld = (): Scene => {
   // неподвижный план из фонарной комнаты
   scene.camera.position = CAMERA.at
   scene.camera.lookAt(CAMERA.lookAt)
-  scene.camera.setProjection({ fov: CAMERA.fov, far: 2600 })
+  scene.camera.setProjection({ far: 2600 })
+  setFov(scene.camera, CAMERA.fov)
   return scene
+}
+
+/** Кадр задуман под 844×390: на экране уже (4:3, портрет) держим тот же горизонтальный обзор —
+ *  залив целиком, — поднимая вертикальный fov, но не выше `FRAMING.maxFov` (дальше — рыбий глаз).
+ *  Шире задуманного — fov как есть (больше неба и воды по краям). */
+const FRAMING = { aspect: 844 / 390, maxFov: 100 }
+
+let wantFov = CAMERA.fov
+
+/** Вертикальный fov под текущий аспект экрана для fov, задуманного под 844×390. */
+export const fitFov = (fov: number, w: number, h: number): number => {
+  if (w <= 0 || h <= 0) return fov
+  const a = w / h
+  if (a >= FRAMING.aspect) return fov
+  const t = (Math.tan((fov * Math.PI) / 360) * FRAMING.aspect) / a
+  return Math.min(FRAMING.maxFov, (Math.atan(t) * 360) / Math.PI)
+}
+
+/** Ставит fov камере с подгонкой под экран; `Framing` повторит при смене размера. Все места, где
+ *  меняется fov сцены (план, проезд), идут через неё. */
+export const setFov = (cam: Camera, fov: number): void => {
+  wantFov = fov
+  const [w, h] = cam.displaySize
+  cam.fov = fitFov(fov, w, h)
+}
+
+/** Следит за размером экрана (поворот, окно предпросмотра): `viewport` для UI и fov под аспект. */
+export class Framing extends System<"framing"> {
+  update(): void {
+    const [w, h] = this.scene.camera.displaySize
+    const v = viewport.value
+    if (w === v.w && h === v.h) return
+    viewport.value = { w, h }
+    setFov(this.scene.camera, wantFov)
+    evt("viewport", `w=${Math.round(w)}`, `h=${Math.round(h)}`, `fov=${this.scene.camera.fov.toFixed(1)}`)
+  }
 }
 
 /** sRGB 0…255 → `#rrggbb`. */

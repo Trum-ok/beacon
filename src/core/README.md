@@ -5,7 +5,7 @@
 
 - `state.ts` — signal'ы ночи, у каждого указан единственный писатель: `phase`, `stage`, `nightTime`,
   `seed`, `weather`, `flash` (пишет `night.ts`); `spot`, `inputKind` (`device/input.ts`); `lamp`
-  (`ui/crank.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `report`, `best`
+  (`ui/crank.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `viewport` (размер экрана) и из него `portrait` (`scene/world.ts`, system `Framing`); `report`, `best`
   (`night.ts`); `dawnNotes` (`ai/`).
 - `events.ts` — шина `bus` (`on/off/emit`) по карте `GameEvents` (у каждого события — кто шлёт и кто
   ловит), тип `Stage`; `evt()` — строка `[evt] … f=<кадр>` для flow-тестов и видео.
