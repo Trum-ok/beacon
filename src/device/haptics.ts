@@ -12,3 +12,6 @@ export const haptic = (style: HapticStyle, why: string): void => {
   }
   evt("haptic", style, why)
 }
+
+/** Подписки вибрации на шину (`ship`, `crank`, `lightning`…) — задача #64. Подключает `src/boot.ts`. */
+export const installHaptics = (): void => {}

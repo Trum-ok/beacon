@@ -6,10 +6,12 @@ import { installSound } from "./audio/sound"
 import { Clock } from "./core/clock"
 import { evt } from "./core/events"
 import { Night } from "./core/night"
+import { installHaptics } from "./device/haptics"
 import { Input } from "./device/input"
 import { installLifecycle } from "./device/lifecycle"
 import { Bay } from "./scene/bay"
 import { Beam } from "./scene/beam"
+import { Intro } from "./scene/intro"
 import { Ships } from "./scene/ships"
 import { Weather } from "./scene/weather"
 import { createWorld } from "./scene/world"
@@ -24,6 +26,7 @@ export const boot = (): void => {
   app.setOrientation("landscape")
   const scene = createWorld()
     .system(Clock) // игровые часы — первыми в кадре
+    .system(Intro) // проезд камеры к фонарной комнате (`phase` = `intro`)
     .system(Night) // дуга ночи: этап, погода, молнии, рассвет → `core/state.ts`
     .system(Input) // наклон / палец / сценарий → `spot`
     .system(Bay) // скалы по сиду и гавань
@@ -33,6 +36,7 @@ export const boot = (): void => {
 
   // слушатели и виджеты — после систем, которые они слушают
   installSound(scene) // разблокировка звука первым касанием, тишина при сворачивании
+  installHaptics() // вибрация на события шины
   installDawnNotes() // рассвет → записки ИИ или фоллбэк → `dawnNotes`
   installLifecycle() // pause / resume → ночь встаёт / «продолжить»
   mountHud(scene)
