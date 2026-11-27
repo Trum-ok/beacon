@@ -4,8 +4,10 @@
 документация — в skill `lecodes` (`.claude/skills/lecodes/`): загрузить его перед любой работой с
 кодом. Задачи, доска, вливание в master и публикация — skill `gh-dojo`.
 
-Перед «готово»: `bash .claude/skills/lecodes/scripts/verify.sh` зелёный + скриншот просмотрен. В ветке —
-`verify.sh --changed` (только затронутые flow), полный — перед вливанием.
+Перед «готово»: `bash .claude/skills/lecodes/scripts/verify.sh` зелёный + скриншот просмотрен. При
+итерациях — `verify.sh --no-png <свой flow>`, перед коммитом в ветке — `--changed` (только затронутые
+flow), полный — перед вливанием (лестница — skill `lecodes`). Снимки — headless, `render --desktop` —
+только когда вопрос в пикселях, несколько кадров одним `--script` (skill `lecodes-3d`).
 
 ## О проекте
 

@@ -19,7 +19,8 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 - **Нет bun.** Typecheck — `npx -y -p typescript tsc --noEmit` (не `bunx` из шаблона init).
 - **У `render` нет флага `--yes`** — только `LECODES_YES=1` (verify.sh ставит сам).
 - Headless `render` / `test` < 2 с, PNG смотреть Read. `render --desktop` (хост 2.2.8) — настоящие
-  3D-пиксели, ~6 с/кадр; `render --sim` тоже работает. `lecodes assets` установлен.
+  3D-пиксели, ~10 с на запуск; `render --sim` тоже работает. Когда какой и как снимать пачкой —
+  `lecodes-3d`, «Какой рендер». `lecodes assets` установлен.
 - **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Проект `lr52rs10`
   (на le.codes заведён под прошлым именем «Little by Little»): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`. Привязка (manifest) — только в
   `/Users/trum/code/misk/larp-publish`, `push` / `publish` — только оттуда (`CLAUDE.md`, «Параллельные
@@ -40,8 +41,12 @@ bash .claude/skills/lecodes/scripts/verify.sh --3d              # кадр че�
 bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только эти flow, одним процессом, без PNG
 ```
 
-- **В ветке** — `verify.sh --changed` (или свои flow по имени); `--3d` — один раз перед коммитом,
-  если менялась сцена. **Полный verify** — оркестратор на сведённом дереве.
+- **Лестница прогонов** — от узкого к широкому, следующую ступень только после зелёной:
+  1. итерация (правка → проверка) — `verify.sh --no-png <свой flow>`: один flow, без кадра;
+  2. перед коммитом — `verify.sh --changed`; `--3d` — один раз, если менялась сцена;
+  3. полный `verify.sh` — оркестратор на сведённом дереве и `land.sh` перед пушем, не в ветке.
+  Полный прогон в ветке «на всякий случай» и повтор после красного без правки — главные потери
+  времени сессий (каждый четвёртый прогон падал, бывало 20 прогонов за сессию).
 - `--changed` берёт diff от `origin/master` плюс незакоммиченное и мапит пути на flow по
   `tests/areas.txt` (свой `tests/X.flow.json` → X сам; файл из `src/` не в карте → все flow; ничего из
   `src/` и `tests/` — только tsc). Новый flow — дописать в карту к своим областям.
@@ -49,7 +54,7 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только 
   делят `.lecodes/test-db`), tsc и кадр — фоном. В 3 процесса flow, ждущие ответа бэкенда, иногда не
   успевают — не поднимать.
 - **После красного сначала прочитать причину** (хвост вывода, `failure.{json,png}`), не перезапускать
-  вслепую. Кадры упавшего шага: `tests/.artifacts/<flow>/`, в полном и `--changed` прогоне —
+  вслепую; после правки — снова только упавший flow (`--no-png <flow>`), а не весь набор. Кадры упавшего шага: `tests/.artifacts/<flow>/`, в полном и `--changed` прогоне —
   `tests/.artifacts/{server,p1}/<flow>/` (путь печатается).
 - В свежем ворктри `.lecodes/types` берутся из кэша `~/.cache/larp-lecodes/<версия CLI>/`, при
   промахе — `lecodes update --local --no-cli --no-shells` (~2 с, как в CI) и кэш заполняется.
