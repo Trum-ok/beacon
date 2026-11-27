@@ -1,0 +1,31 @@
+{
+  "name": "ships",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] night 7" } },
+    { "key": "Digit0", "ms": 16, "expect": { "log": "[evt] input finger" } },
+    { "frames": 10, "expect": { "log": "[evt] ship 1 lost x=4.4 z=-79.0" } },
+    { "drag": { "x": 472, "y": 29 }, "to": { "x": 648, "y": 119 }, "ms": 8000, "expect": { "log": "[evt] ship 1 lit" } },
+    { "frames": 60, "screenshot": "ships-lit.png" },
+    { "drag": { "x": 648, "y": 119 }, "to": { "x": 670, "y": 299 }, "ms": 11500 },
+    { "frames": 60 },
+    { "drag": { "x": 670, "y": 299 }, "to": { "x": 603, "y": 372 }, "ms": 5000, "screenshot": "ships-harbor.png" },
+    { "frames": 240, "expect": { "log": "[evt] ship 1 docked" } },
+    { "frames": 10, "expect": { "log": "[evt] ship 2 lost x=4.3 z=-79.0" } },
+    { "drag": { "x": 471, "y": 29 }, "to": { "x": 520, "y": 151 }, "ms": 8000, "expect": { "log": "[evt] ship 2 lit" } },
+    { "frames": 600, "expect": { "log": "[evt] ship 2 wrecked" } },
+    { "frames": 60, "expect": { "log": "[evt] lifeboat 2" }, "screenshot": "ships-wreck.png" },
+    { "frames": 10, "expect": { "log": "[evt] ship 3 lost" } },
+    { "frames": 600, "expect": { "log": "[evt] call 3" }, "screenshot": "ships-lost.png" },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 132, "expect": { "log": "[evt] stage storm" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "frames": 172, "expect": { "log": "[evt] lightning" }, "screenshot": "ships-flash.png" },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 600, "expect": { "log": "[evt] dawn saved=" } },
+    { "frames": 1, "expect": { "log": "waited x=" }, "screenshot": "ships-dawn.png" }
+  ]
+}
