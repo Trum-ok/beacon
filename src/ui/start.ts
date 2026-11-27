@@ -1,36 +1,76 @@
-// Экран старта в одну фразу: «Держи телефон перед собой — ты светишь». Касание → `startNight()`.
-// Виден в `phase` = `start`; проезд камерой до него — задача «Вступление».
-import { startNight } from "../core/night"
+// Вступление и экран старта. Пока камера едет к фонарной комнате (`phase` = `intro`) — название «Маяк»
+// проявляется внизу, касание в любом месте пропускает проезд (`intro` → `endIntro("skip")`). Потом —
+// одна фраза «Держи телефон перед собой — ты светишь» поверх плана ночи; касание → `startNight()`.
+import { endIntro, startNight } from "../core/night"
 import { best, phase } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
 
-/** Виджет старта поверх сцены (виден в `phase` = `start`). Подключает `src/boot.ts`. */
+const GOLD = "#ffe3a8"
+
+/** Виджеты вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
 export const mountStart = (scene: Scene): void => {
-  const hint = UIText("коснись, чтобы зажечь фонарь").style({
-    fontFamily: body, fontSize: 15, color: "#ffe3a8", mt: 22, opacity: 0.85,
+  // ── вступление: название и тихая подсказка, касание — пропуск ──
+  const name = UIText("Маяк").style({
+    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 40, color: GOLD,
   })
-  const tap = UIButton(
-    UIText("Маяк").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 44, color: "#ffe3a8" }),
-    UIText("Держи телефон перед собой — ты светишь").style({
-      fontFamily: body, fontSize: 24, fontWeight: 700, color: "#f2f5ff", mt: 10, textAlign: "center",
-    }),
-    hint,
-    UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({
-      fontFamily: body, fontSize: 13, color: "#b9c8ea", mt: 8,
+  const skip = UIText("коснись, чтобы пропустить").style({
+    fontFamily: body, fontSize: 12, color: "#cfdcf5", opacity: 0.55, mt: 2,
+  })
+  const intro = UIButton(name, skip)
+    .named("intro")
+    .style({
+      flex: 1, flexDirection: "column", alignItems: "flex-start", justifyContent: "flex-end",
+      px: 36, pb: 28, bgColor: "transparent",
+    })
+    .onClick(() => endIntro("skip"))
+  scene.widgets.append(
+    UIWidget(intro).style({
+      top: 0, left: 0, right: 0, bottom: 0,
+      display: () => (phase.value === "intro" ? "flex" : "none"),
     }),
   )
+  // название проявляется, пока камера летит над заливом
+  Timeline()
+    .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
+    .add(skip, { opacity: [0, 0.55], duration: 600 }, { at: 1200 })
+    .play()
+
+  // ── старт: одна фраза поверх плана ночи ──
+  const phrase = UIText("Держи телефон перед собой — ты светишь").style({
+    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: "#f6f1e4",
+    textAlign: "center",
+  })
+  const hint = UIText("коснись, чтобы зажечь фонарь").style({
+    fontFamily: body, fontSize: 15, color: GOLD, mt: 16, opacity: 0.85,
+  })
+  const record = UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({
+    fontFamily: body, fontSize: 13, color: "#b9c8ea", mt: 6,
+  })
+  const tap = UIButton(phrase, hint, record)
     .named("start")
     .style({
-      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", px: 32,
-      bgGradient: "radial-gradient(circle at 50% 50%, rgba(12,24,52,0.35), rgba(8,16,38,0.82))",
+      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", px: 40,
+      // лёгкая виньетка: центр — залив под фразой, края темнее
+      bgGradient: "radial-gradient(circle at 50% 45%, rgba(10,20,48,0.38), rgba(6,12,32,0.7))",
     })
     .onClick(() => startNight())
 
-  const widget = UIWidget(tap).style({
-    top: 0, left: 0, right: 0, bottom: 0,
-    display: () => (phase.value === "start" ? "flex" : "none"),
+  scene.widgets.append(
+    UIWidget(tap).style({
+      top: 0, left: 0, right: 0, bottom: 0,
+      display: () => (phase.value === "start" ? "flex" : "none"),
+    }),
+  )
+  // фраза проявляется, когда камера встала на план; подсказка — следом и мягко дышит
+  let shown = false
+  effect(() => {
+    if (phase.value !== "start" || shown) return
+    shown = true
+    Timeline()
+      .add(phrase, { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"], duration: 700, easing: "outCubic" })
+      .add(hint, { opacity: [0, 0.85], duration: 500 }, { at: 450 })
+      .play()
   })
-  scene.widgets.append(widget)
 }

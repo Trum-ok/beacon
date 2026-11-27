@@ -1,0 +1,11 @@
+{
+  "name": "intro-skip",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 20, "expect": { "log": "[evt] intro play", "node": "intro" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip", "node": "start", "text": "Держи телефон перед собой — ты светишь" } },
+    { "frames": 40, "expect": { "node": "start" }, "screenshot": "intro-skip.png" },
+    { "tap": "start", "expect": { "log": "[evt] night", "notNode": "start" } }
+  ]
+}

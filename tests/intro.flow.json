@@ -1,0 +1,16 @@
+{
+  "name": "intro",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] intro play", "node": "intro", "notNode": "start" }, "screenshot": "intro-0.png" },
+    { "frames": 130, "expect": { "node": "intro", "notText": "Держи телефон перед собой — ты светишь" }, "screenshot": "intro-mid.png" },
+    { "frames": 160, "expect": { "log": "[evt] intro end", "node": "start", "notNode": "intro" } },
+    { "frames": 60, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "intro-start.png" },
+    { "tap": "start", "expect": { "log": "[evt] night", "notNode": "start" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 1, "expect": { "log": "[evt] dawn saved=", "node": "again" } },
+    { "tap": "again", "expect": { "log": "[evt] stage calm", "notNode": "intro" } },
+    { "frames": 2, "expect": { "notNode": "start" } }
+  ]
+}

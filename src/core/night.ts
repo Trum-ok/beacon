@@ -70,8 +70,13 @@ let flashDur = 1
 let flashPower = 0
 let currentDir = { x: 1, z: 0 }
 
-// Пока нет вступления (задача «Вступление») — сразу экран старта.
-phase.value = "start"
+/** Конец вступления: проезд камеры доехал (`end`, `scene/intro.ts`) или его пропустили касанием
+ *  (`skip`, `ui/start.ts`) — на экране старт. Только из `phase` = `intro`. */
+export const endIntro = (how: "end" | "skip"): void => {
+  if (phase.value !== "intro") return
+  phase.value = "start"
+  evt("intro", how)
+}
 
 // рекорд — с прошлых запусков
 best.value = loadSave(BEST_KEY, BEST_VERSION, (x): x is number => typeof x === "number" && x >= 0) ?? 0
