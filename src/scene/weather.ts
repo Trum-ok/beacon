@@ -1,12 +1,12 @@
 // Погода по `stage`, `weather` и `flash`: атмосфера этапа (небо, вода, туман, свет, цветокоррекция —
-// плавно к `ATMOS[этап]`), волна (вода — сетка, которую двигает `waveAt`), дождь (частицы: плотные у
+// плавно к `ATMOS[этап]`), волна (вода — сетка, которую двигает волна `core/wave.ts`), дождь (частицы: плотные у
 // камеры и в луче, редкие над заливом) и вспышка молнии на весь залив (лунный свет и окружение вверх,
 // засветка неба и кадра, зигзаг молнии у горизонта, туман редеет и светлеет — `fogOptions`).
-import { BAY, LAMP, beamRadius } from "../core/controls"
+import { BAY, LAMP, WAVE, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
 import { flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
-import { waveAt } from "../core/wave"
+import { WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
 import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
@@ -98,6 +98,18 @@ export class Weather extends System<"weather"> {
   private uv!: Float32Array
   private idx!: Uint16Array
   private base!: Float32Array // x, z, вес волны на вершину
+  /** Сетка воды — одна на всю жизнь: буферы правим на месте и отдаём `setGeometry`. */
+  private geo!: Geometry
+  /** На вершину: sin и cos(x·k) и множитель наклона по x (с поправкой на шаг сетки). */
+  private sx!: Float32Array
+  private cx!: Float32Array
+  private fx!: Float32Array
+  /** На ряд: z·k·KZ, множитель наклона по z, вес волны; `waveRows` — сколько ближних рядов вообще качается. */
+  private rz!: Float32Array
+  private fz!: Float32Array
+  private rg!: Float32Array
+  private waveRows = 0
+  private wf: WaveFrame = { amp: 0, ta: 0, tb: 0 }
   private near!: Particles
   private beamRain!: Particles
   private bayRain!: Particles
@@ -343,8 +355,18 @@ export class Weather extends System<"weather"> {
         ix.push(a, b, d, b, e, d)
       }
     this.idx = new Uint16Array(ix)
+    this.prepareWave()
+    for (let i = 0; i < n; i++) {
+      this.pos[i * 3] = this.base[i * 3]
+      this.pos[i * 3 + 2] = this.base[i * 3 + 1]
+      this.nrm[i * 3 + 1] = 1
+    }
+    this.geo = new Geometry(this.pos, this.nrm, this.idx, this.uv)
+    // буферы — те, что держит сетка (если конструктор их скопировал, правим копию)
+    this.pos = this.geo.vertices
+    this.nrm = this.geo.normals
     this.fillWater(0, 0)
-    this.water = Mesh.from(this.geometry(), {
+    this.water = Mesh.from(this.geo, {
       name: "water",
       material: Material.lit({ color: WATER_COLOR, roughness: 0.38 }),
       castShadows: false,
@@ -352,49 +374,82 @@ export class Weather extends System<"weather"> {
     this.water.culling = false
   }
 
-  private geometry(): Geometry {
-    return new Geometry(this.pos, this.nrm, this.idx, this.uv)
-  }
-
-  /** Высоты по `waveAt`, нормали — по соседям сетки. */
-  private fillWater(t: number, wind: number): void {
+  /** Постоянное для волны на сетке: синусы по x, вес и фаза по z на ряд, множители наклона. Наклон —
+   *  производная синуса × sin(k·h)/(k·h), где h — полшага сетки: та же крутизна, что давала разность
+   *  соседей (на редких дальних рядах волна сглаживается, а не рябит). */
+  private prepareWave(): void {
     const R = WATER.rows
     const C = WATER.cols
-    const P = this.pos
+    const n = (R + 1) * (C + 1)
     const B = this.base
-    for (let i = 0; i < (R + 1) * (C + 1); i++) {
-      const x = B[i * 3]
-      const z = B[i * 3 + 1]
-      const g = B[i * 3 + 2]
-      P[i * 3] = x
-      P[i * 3 + 1] = g > 0 ? waveAt(x, z, t, wind).y * g : 0
-      P[i * 3 + 2] = z
-    }
-    for (let r = 0; r <= R; r++)
+    const k = WAVE.k
+    const kz = k * WAVE_SHAPE.KZ
+    const sinc = (v: number): number => (Math.abs(v) < 1e-6 ? 1 : Math.sin(v) / v)
+    this.sx = new Float32Array(n)
+    this.cx = new Float32Array(n)
+    this.fx = new Float32Array(n)
+    this.rz = new Float32Array(R + 1)
+    this.fz = new Float32Array(R + 1)
+    this.rg = new Float32Array(R + 1)
+    this.waveRows = 0
+    for (let r = 0; r <= R; r++) {
+      const i0 = r * (C + 1)
+      const z = B[i0 * 3 + 1]
+      const zu = B[Math.max(0, r - 1) * (C + 1) * 3 + 1]
+      const zd = B[Math.min(R, r + 1) * (C + 1) * 3 + 1]
+      const hz = (zd - zu) / (Math.min(R, r + 1) - Math.max(0, r - 1)) || 1
+      this.rz[r] = z * kz
+      this.fz[r] = WAVE_SHAPE.B * kz * sinc(kz * hz)
+      this.rg[r] = B[i0 * 3 + 2]
+      if (this.rg[r] > 0) this.waveRows = r + 1
       for (let c = 0; c <= C; c++) {
-        const i = r * (C + 1) + c
-        const l = r * (C + 1) + Math.max(0, c - 1)
-        const rt = r * (C + 1) + Math.min(C, c + 1)
-        const u = Math.max(0, r - 1) * (C + 1) + c
-        const dn = Math.min(R, r + 1) * (C + 1) + c
-        // касательные по x и по z
-        const ax = P[rt * 3] - P[l * 3]
-        const ay = P[rt * 3 + 1] - P[l * 3 + 1]
-        const bz = P[dn * 3 + 2] - P[u * 3 + 2]
-        const by = P[dn * 3 + 1] - P[u * 3 + 1]
-        // n = (−dy/dx, 1, −dy/dz)
-        const nx = ax !== 0 ? (-ay / ax) * WATER.normalGain : 0
-        const nz = bz !== 0 ? (-by / bz) * WATER.normalGain : 0
-        const len = Math.hypot(nx, 1, nz)
-        this.nrm[i * 3] = nx / len
-        this.nrm[i * 3 + 1] = 1 / len
-        this.nrm[i * 3 + 2] = nz / len
+        const i = i0 + c
+        const x = B[i * 3]
+        const xl = B[(i0 + Math.max(0, c - 1)) * 3]
+        const xr = B[(i0 + Math.min(C, c + 1)) * 3]
+        const hx = (xr - xl) / (Math.min(C, c + 1) - Math.max(0, c - 1)) || 1
+        this.sx[i] = Math.sin(x * k)
+        this.cx[i] = Math.cos(x * k)
+        this.fx[i] = WAVE_SHAPE.A * k * sinc(k * hx)
       }
+    }
+  }
+
+  /** Высоты — та же волна, что у лодок (`core/wave.ts`), нормали — её же производные, без проходов по
+   *  соседям и без объектов. Ряды, где волна погашена (горизонт), не трогаем: они ровные с постройки. */
+  private fillWater(t: number, wind: number): void {
+    const C = WATER.cols
+    const P = this.pos
+    const N = this.nrm
+    const f = waveFrame(t, wind, this.wf)
+    const st = Math.sin(f.ta)
+    const ct = Math.cos(f.ta)
+    const gain = WATER.normalGain * f.amp
+    for (let r = 0; r < this.waveRows; r++) {
+      const g = this.rg[r]
+      const bz = this.rz[r] + f.tb
+      const yb = Math.sin(bz) * WAVE_SHAPE.B
+      // n = (−dy/dx, 1, −dy/dz) × normalGain
+      const nz = -gain * g * this.fz[r] * Math.cos(bz)
+      const i0 = r * (C + 1)
+      for (let c = 0; c <= C; c++) {
+        const i = i0 + c
+        // sin/cos(x·k + ta) — через сумму углов: sin и cos x·k посчитаны заранее
+        const sa = this.sx[i] * ct + this.cx[i] * st
+        const ca = this.cx[i] * ct - this.sx[i] * st
+        P[i * 3 + 1] = f.amp * (sa * WAVE_SHAPE.A + yb) * g
+        const nx = -gain * g * this.fx[i] * ca
+        const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz)
+        N[i * 3] = nx * inv
+        N[i * 3 + 1] = inv
+        N[i * 3 + 2] = nz * inv
+      }
+    }
   }
 
   private moveWater(t: number, wind: number): void {
     this.fillWater(t, wind)
-    this.water.setGeometry(this.geometry())
+    this.water.setGeometry(this.geo)
   }
 
   // ── дождь ─────────────────────────────────────────────────────────────────
