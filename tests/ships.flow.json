@@ -18,6 +18,7 @@
     { "frames": 400, "expect": { "log": "[evt] call 3" }, "screenshot": "ships-lost.png" },
     { "frames": 450, "expect": { "log": "[evt] stage fog" }, "screenshot": "ships-fog.png" },
     { "frames": 250, "expect": { "log": "[evt] ship 3 docked" } },
+    { "frames": 1, "expect": { "log": "[evt] lifeboat 2 harbor" } },
     { "frames": 900, "expect": { "log": "[evt] ship 4 docked" }, "screenshot": "ships-harbor.png" },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 120, "expect": { "log": "[evt] stage storm" } },
