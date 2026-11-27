@@ -1,9 +1,11 @@
 // Залив по сиду: скалы (видны только в луче или при молнии, вокруг пена; вне луча — в тумане) и
 // гавань — вход между молами (`HARBOR`) с огнями на молах и причале. Корабли спрашивают у залива, где
-// скалы и ворота (`scene/ships.ts` → `rocks`, `GATE`, `inGate`). Всё — примитивы.
+// скалы и ворота (`scene/ships.ts` → `rocks`, `GATE`, `inGate`). Модели — из одного пака
+// (`assets/models/`, ASSETS.md): скалы, каменные молы и причал, фонари, кнехты, буи у ворот.
 import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { flash, lamp, seed, spot, weather } from "../core/state"
+import { flash, lamp, nightTime, seed, spot, weather } from "../core/state"
+import { waveAt } from "../core/wave"
 
 /** Детерминированный ГПСЧ (mulberry32): тот же сид → те же числа. Берут скалы и корабли. */
 export const rng = (s: number): (() => number) => {
@@ -31,6 +33,31 @@ export const revealRock = (i: number, sec: number): void => {
   revealLeft[i] = Math.max(revealLeft[i] ?? 0, sec)
 }
 
+/** Модель пака: грузится один раз, дальше `clone()`. `use(cb)` — копия сразу, если загружена, иначе по
+ *  загрузке (узел к тому времени мог уйти — проверять в `cb`). Берут `bay.ts` и `ships.ts`. */
+export type Kit = { use: (cb: (m: Model) => void) => void }
+export const kit = (load: Promise<Model>): Kit => {
+  let tpl: Model | null = null
+  const wait: ((m: Model) => void)[] = []
+  void load.then(
+    (m) => {
+      tpl = m
+      for (const cb of wait.splice(0)) cb(m.clone())
+    },
+    (e) => console.warn("[bay] model load failed", String(e)),
+  )
+  return { use: (cb) => (tpl ? cb(tpl.clone()) : void wait.push(cb)) }
+}
+
+/** Все узлы-меши модели (кроме корня) — им `setMaterial`. */
+export const modelParts = (m: Model): Node[] => {
+  const out: Node[] = []
+  m.traverse((n) => {
+    if (n !== m) out.push(n)
+  })
+  return out
+}
+
 /** Ворота гавани — середина входа между молами. */
 export const GATE = { x: HARBOR.x, z: HARBOR.z }
 
@@ -52,24 +79,46 @@ const LOOK = {
   /** Собственное свечение проявленной скалы — чтобы читалась и при слабом лунном свете. */
   rockGlow: "#4c5468",
   foam: [235, 244, 255],
-  mole: "#56607a",
-  quay: "#46506a",
   lampWarm: "#ffd27a",
   lampGreen: "#7dffb0",
   lampRed: "#ff8a7a",
 }
 
+/** Молы и причал из блоков `quay_wall_straight` (2,04 × 1,2 × 2,44 м). */
+const MOLE = {
+  /** Блоков на мол. */
+  blocks: 4,
+  /** м — ширина мола; низ блока (верх над водой — `y + 1,2`). */
+  width: 1.6,
+  y: -0.1,
+  /** Масштаб буя у ворот (модель 1,5 м). */
+  buoy: 1.6,
+}
+
+/** Скала — `rock_cluster` (2,8 × 1,1 × 2,3 м) и рядом камень поменьше; масштаб — от радиуса скалы. */
+const STONE = {
+  /** Ширина модели на метр радиуса. */
+  wide: 0.85,
+  /** Высота: `r × (tall + tallJitter × случайное)`. */
+  tall: 1.1,
+  tallJitter: 0.7,
+  /** Пена контуром дышит: доля размера и скорость, рад/с. */
+  foamBreath: 0.06,
+  foamRate: 1.7,
+}
+
 /** 1/с — как быстро скала проступает в луче и тает вне его. */
 const REVEAL_RATE = 8
 
-/** Кольцо пены: прозрачный центр, яркое кольцо, мягкий край. Берёт и `ships.ts` (всплеск крушения). */
-export const foamTexture = (): Texture => {
+/** Кольцо пены: прозрачный центр, яркое кольцо шириной `width` (доля радиуса), мягкий край — пена
+ *  контуром. Берёт и `ships.ts` (крушение, след за кораблём в луче). */
+export const foamTexture = (width = 0.3): Texture => {
   const N = 64
   const px = new Uint8Array(N * N * 4)
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
       const r = Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2
-      const ring = Math.max(0, 1 - Math.abs(r - 0.62) / 0.3)
+      const ring = Math.max(0, 1 - Math.abs(r - 0.62) / width)
       const k = (j * N + i) * 4
       px[k] = 255
       px[k + 1] = 255
@@ -101,8 +150,9 @@ const placeRocks = (s: number): Rock[] => {
   return out
 }
 
-/** Скала на сцене: камень из двух-трёх сфер, кольцо пены, сколько она сейчас «проступила» (0…1). */
-type RockView = { rock: Rock; node: Node; stones: Mesh[]; mat: Material; foam: Mesh; shown: number; key: number }
+/** Скала на сцене: две копии `rock_cluster` (их меши — `stones`), кольцо пены, сколько она сейчас
+ *  «проступила» (0…1), каким материалом сейчас покрашена (`lit`). */
+type RockView = { rock: Rock; node: Node; stones: Node[]; mat: Material; lit: boolean; foam: Mesh; foamR: number; shown: number; key: number }
 
 /** Расставляет скалы по `seed` на событие `night`, проявляет их в луче и при молнии, держит гавань.
  *  Только читает `spot`, `lamp`, `flash`, `seed`. Подключает `src/boot.ts`. */
@@ -113,10 +163,13 @@ export class Bay extends System<"bay"> {
   private quayLamps: Mesh[] = []
   private quayGlow = 0
   private quayKey = -1
+  private rockKit!: Kit
+  private t = 0
 
   protected onAttach(): void {
-    this.foamTex = foamTexture()
+    this.foamTex = foamTexture(0.18)
     this.darkRock = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95 })
+    this.rockKit = kit(Model.load(asset("../../assets/models/rock_cluster.glb")))
     this.buildHarbor()
     this.build(seed.value)
     bus.on("night", (s) => this.build(s))
@@ -125,61 +178,59 @@ export class Bay extends System<"bay"> {
     })
   }
 
-  /** Молы, огни на их концах и причал — у ворот `HARBOR`, ближе к берегу. */
+  /** Молы из каменных блоков, буи с огнями у ворот (красный слева, зелёный справа), каменный причал с
+   *  фонарями и кнехтами — у ворот `HARBOR`, ближе к берегу. Всё статичное; ~25 копий моделей. */
   private buildHarbor(): void {
     const scene = this.scene
-    const stone = Material.lit({ color: LOOK.mole, roughness: 0.95 })
-    const quay = Material.lit({ color: LOOK.quay, roughness: 0.95 })
     const half = HARBOR.width / 2 + 0.8
     const len = HARBOR.moleLen
+    const wall = kit(Model.load(asset("../../assets/models/quay_wall_straight.glb")))
+    const buoy = kit(Model.load(asset("../../assets/models/buoy_channel.glb")))
+    const post = kit(Model.load(asset("../../assets/models/lamp_post.glb")))
+    const bollard = kit(Model.load(asset("../../assets/models/bollard.glb")))
+    const put = (k: Kit, name: string, at: [number, number, number], scale: [number, number, number], yaw = 0): void =>
+      k.use((m) => {
+        m.name = name
+        m.position = at
+        m.scale = scale
+        m.eulerAngles = [0, yaw, 0]
+        m.castShadows = false
+        scene.add(m)
+      })
+    // молы: блок 2,04 × 1,2 × 2,44 м — по `MOLE.blocks` на мол, чуть выше воды
+    const n = MOLE.blocks
     for (const side of [-1, 1]) {
       const x = HARBOR.x + side * half
+      for (let i = 0; i < n; i++)
+        put(wall, "harbor-mole", [x, MOLE.y, HARBOR.z + ((i + 0.5) * len) / n], [MOLE.width / 2.04, 1, len / n / 2.44])
+      // буй на конце мола и огонь над ним: ворота видно издалека
+      put(buoy, "harbor-buoy", [x, 0, HARBOR.z - 0.6], [MOLE.buoy, MOLE.buoy, MOLE.buoy])
+      const color = side < 0 ? LOOK.lampRed : LOOK.lampGreen
+      const y = 1.53 * MOLE.buoy + 0.25
       scene.add(
-        Mesh.box({
-          name: "harbor-mole",
-          position: [x, 0.5, HARBOR.z + len / 2],
-          scale: [1.6, 1.2, len],
-          material: stone,
-          castShadows: false,
-        }),
-        Mesh.cylinder({
-          name: "harbor-post",
-          radius: 0.2,
-          position: [x, 1.9, HARBOR.z + 0.3],
-          scale: [1, 1.8, 1],
-          material: stone,
-          castShadows: false,
-        }),
-        Mesh.sphere({
-          name: "harbor-light",
-          radius: 0.35,
-          position: [x, 2.95, HARBOR.z + 0.3],
-          material: Material.unlit({ color: side < 0 ? LOOK.lampRed : LOOK.lampGreen }),
-          castShadows: false,
-        }),
+        Mesh.sphere({ name: "harbor-light", radius: 0.32, position: [x, y, HARBOR.z - 0.6], material: Material.unlit({ color }), castShadows: false }),
         Mesh.sphere({
           name: "harbor-light-glow",
           radius: 0.7,
-          position: [x, 2.95, HARBOR.z + 0.3],
-          material: Material.unlit({ color: (side < 0 ? LOOK.lampRed : LOOK.lampGreen) + "40", transparent: true }),
+          position: [x, y, HARBOR.z - 0.6],
+          material: Material.unlit({ color: color + "38", transparent: true }),
           castShadows: false,
         }),
       )
     }
-    scene.add(
-      Mesh.box({
-        name: "harbor-quay",
-        position: [HARBOR.x, 0.5, HARBOR.z + len + 1],
-        scale: [HARBOR.width + 8, 1.2, 2.5],
-        material: quay,
-        castShadows: false,
-      }),
-    )
+    // причал поперёк гавани — те же блоки; на нём фонари и кнехты
+    const qw = HARBOR.width + 8
+    const qn = Math.ceil(qw / 2.04)
+    for (let i = 0; i < qn; i++)
+      put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44])
+    const top = MOLE.y + 1.2
+    for (const dx of [-1.6, 1.6]) put(bollard, "harbor-bollard", [HARBOR.x + dx * 1.4, top, HARBOR.z + len], [1.8, 1.8, 1.8])
     for (const dx of [-3.5, 0, 3.5]) {
+      put(post, "harbor-quay-post", [HARBOR.x + dx, top, HARBOR.z + len + 0.9], [1.2, 1.2, 1.2])
       const m = Mesh.sphere({
         name: "harbor-quay-lamp",
-        radius: 0.4,
-        position: [HARBOR.x + dx, 1.9, HARBOR.z + len + 0.6],
+        radius: 0.32,
+        position: [HARBOR.x + dx, top + 2.16 * 1.2 - 0.15, HARBOR.z + len + 0.9],
         material: Material.unlit({ color: LOOK.lampWarm + "90", transparent: true }),
         castShadows: false,
       })
@@ -203,29 +254,13 @@ export class Bay extends System<"bay"> {
     rocks.forEach((rock, i) => {
       // в тени — общий тёмный материал; проявляясь — свой, со свечением и цветом от «проявленности»
       const mat = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockGlow })
-      const dark = this.darkRock
       const node = new Node()
       node.name = "rock"
       node.position = [rock.x, 0, rock.z]
       node.eulerAngles = [0, r() * 360, 0]
-      const h = 1 + r() * 0.8
-      node.add(
-        Mesh.sphere({ name: "rock-stone", radius: 1, position: [0, 0.1, 0], scale: [rock.r, rock.r * h, rock.r * 0.85], material: dark }),
-        Mesh.sphere({
-          name: "rock-stone",
-          radius: 1,
-          position: [rock.r * 0.7, 0, rock.r * 0.3],
-          scale: [rock.r * 0.6, rock.r * 0.6 * h, rock.r * 0.55],
-          material: dark,
-        }),
-        Mesh.sphere({
-          name: "rock-stone",
-          radius: 1,
-          position: [-rock.r * 0.5, 0, -rock.r * 0.5],
-          scale: [rock.r * 0.45, rock.r * 0.4, rock.r * 0.5],
-          material: dark,
-        }),
-      )
+      const h = STONE.tall + r() * STONE.tallJitter
+      const w = rock.r * STONE.wide
+      const side = r() * 360
       const foam = Mesh.plane({
         name: "rock-foam",
         normal: [0, 1, 0],
@@ -236,8 +271,25 @@ export class Bay extends System<"bay"> {
       })
       foam.visible = false
       this.scene.add(node, foam)
-      const stones = node.children.filter((c): c is Mesh => c instanceof Mesh)
-      this.views.push({ rock, node, stones, mat, foam, shown: 0, key: -1 })
+      const view: RockView = { rock, node, stones: [], mat, lit: false, foam, foamR: rock.r * 3.4, shown: 0, key: -1 }
+      this.views.push(view)
+      // большая глыба и камень поменьше сбоку — силуэт не повторяется от скалы к скале
+      const parts: [number, number, number, number, number][] = [
+        [0, 0, w, rock.r * h, 0],
+        [rock.r * 0.75, rock.r * 0.35, w * 0.5, rock.r * h * 0.55, side],
+      ]
+      for (const [px, pz, sw, sh, yaw] of parts)
+        this.rockKit.use((m) => {
+          if (!this.views.includes(view)) return m.destroy()
+          m.name = "rock-stone"
+          m.position = [px, 0, pz]
+          m.scale = [sw, sh, sw]
+          m.eulerAngles = [0, yaw, 0]
+          m.castShadows = false
+          for (const part of modelParts(m)) part.setMaterial(view.lit ? mat : this.darkRock)
+          view.stones.push(...modelParts(m))
+          node.add(m)
+        })
       evt("rock", i, "x=" + rock.x.toFixed(1), "z=" + rock.z.toFixed(1), "r=" + rock.r.toFixed(1))
     })
   }
@@ -250,7 +302,14 @@ export class Bay extends System<"bay"> {
     // туман: вне луча скала уходит под воду целиком (в тихий вечер — горбик-подсказка)
     const fogK = Math.max(0, Math.min(1, (weather.value.fog - ROCKS.fogFrom) / (ROCKS.fogHidden - ROCKS.fogFrom)))
     const fogQ = Math.round(fogK * 8)
+    this.t += Math.min(dt, 0.1)
     this.views.forEach((v, i) => {
+      // пена контуром дышит у проявленной скалы — прибой
+      if (v.foam.visible) {
+        v.foam.scale = v.foamR * (1 + STONE.foamBreath * Math.sin(this.t * STONE.foamRate + i * 1.3))
+        // над пятном луча и гребнем волны — иначе пятно её закрывает
+        v.foam.position = [v.rock.x, waveAt(v.rock.x, v.rock.z, nightTime.value, weather.value.wind).y + 0.25, v.rock.z]
+      }
       if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
       const inBeam = Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
       v.shown += ((inBeam || revealLeft[i] > 0 ? 1 : 0) - v.shown) * k
@@ -262,7 +321,11 @@ export class Bay extends System<"bay"> {
       const q = vk / 32
       const sink = (1 - q) * (fogQ / 8)
       v.mat.color = mix(LOOK.rockDark, LOOK.rockLit, q)
-      for (const m of v.stones) m.material = vk >= 4 ? v.mat : this.darkRock
+      const lit = vk >= 4
+      if (lit !== v.lit) {
+        v.lit = lit
+        for (const m of v.stones) m.setMaterial(lit ? v.mat : this.darkRock)
+      }
       // вне луча скала оседает в воду — над водой лишь горбик, в тумане уходит под воду совсем
       v.node.scale = [1, 0.45 + 0.55 * q, 1]
       v.node.position = [v.rock.x, -sink * (v.rock.r * 1.2 + 0.4), v.rock.z]

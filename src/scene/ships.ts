@@ -1,15 +1,16 @@
 // Корабли: потерян / в луче / в гавани / разбит (и «переждал» на рассвете); руление «иди к пятну» с
 // ограниченной скоростью поворота, без физики — только расстояния до пятна, скал и ворот. Единственный
-// писатель `fleet`; шлёт `ship`, `call`, `warn` (`core/events.ts`). Один тип — рыбацкая лодка из
-// примитивов: корпус, рубка, мачта и фонарь-огонёк (его видно на всём заливе). Качание — `waveAt`.
+// писатель `fleet`; шлёт `ship`, `call`, `warn` (`core/events.ts`). Один тип — рыбацкая лодка
+// `fishing_boat.glb` с фонарём-огоньком на мачте (его видно на всём заливе); шлюпка — `rowboat.glb` с
+// вёслами `oar.glb`. Качание — `waveAt`.
 import { BAY, HARBOR, SHIP, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { STAGES } from "../core/night"
 import type { ShipInfo, ShipState } from "../core/report"
 import { clock } from "../core/clock"
-import { fleet, flash, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
+import { fleet, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt } from "../core/wave"
-import { Bay, GATE, GATE_RADIUS, foamTexture, inGate, revealRock, rng, rocks } from "./bay"
+import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
 
 const NAMES = [
   "Чайка", "Надежда", "Пеликан", "Старый Ворон", "Ласточка", "Тихоня", "Марта", "Звёздочка", "Бриз",
@@ -34,30 +35,46 @@ const BOAT = {
   callJitter: 7,
   /** м/с — ход в гавани (сам, без луча) и шлюпки после крушения. */
   harborSpeed: 2.2,
-  lifeboatSpeed: 1.1,
-  /** с — сколько тонет разбитый, и сколько гребёт шлюпка. */
+  lifeboatSpeed: 1.6,
+  /** с — сколько тонет разбитый. */
   sink: 5,
-  lifeboat: 22,
-  /** с — всплеск крушения: вспышка и кольцо пены в точке удара; сколько показана скала после удара. */
-  splash: 2.4,
+  /** с — всплеск крушения: вспышка и кольца пены в точке удара; сколько показана скала после удара. */
+  splash: 3.6,
   rockReveal: 4,
-  /** Крупнее к горизонту: у дальнего края лодка ×(1 + farScale), ореол фонаря ещё ×(1 + farGlow). */
-  farScale: 0.7,
-  farGlow: 0.7,
+  /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) у берега; к горизонту
+   *  крупнее — ×(1 + farScale) у дальнего края: силуэт читается и там. */
+  size: 1.25,
+  lifeboatSize: 1.9,
+  farScale: 0.9,
+  /** Гц и доля «горит» — мигание фонаря потерянного (заметное: гаснет целиком). */
+  blinkHz: 1.1,
+  blinkOn: 0.5,
   /** Наибольший шаг симуляции, с (при ускорении ночи кадр делится на шаги). */
   step: 1 / 30,
 }
 
+/** Огни и пена. Потерянный — тёплый оранжевый мигающий огонёк; в луче — ровный светлый и пена следом;
+ *  в гавани — ровный огонь и флажок. Ореол маленький и бледный — силуэт лодки не закрывает. */
 const LOOK = {
-  hull: "#8f5f4a",
-  deck: "#cbbfa6",
-  cabin: "#e6dcc6",
-  mast: "#3b3630",
-  lantern: "#ffd36b",
-  glow: "#ffcf6a3c",
-  lifeboat: "#ff8a45",
-  lifeGlow: "#ffd06a50",
+  lanternLost: "#ffa955",
+  lanternLit: "#fff1c4",
+  glowLost: "#ffb36a20",
+  glowLit: "#fff0c02c",
+  flags: ["#ff5a4a", "#ffd23c", "#4ad0ff", "#7dff8a", "#ff7ad9"],
+  lifeLamp: "#ffd36b",
+  /** Шлюпка — спасательно-оранжевая, со своим свечением: видна на тёмной воде без луча. */
+  lifeboat: "#ff7a36",
+  lifeboatGlow: "#6a2a0c",
+  lifeGlow: "#ffd06a30",
   splash: "#fff3d8",
+}
+
+/** Где на модели лодки (до масштаба) фонарь на мачте, флажок и след за кормой (нос — +z). */
+const RIG = {
+  lantern: [0, 3.2, 0.3] as [number, number, number],
+  flag: [0, 2.55, -0.3] as [number, number, number],
+  wake: [0, 0.08, -2.9] as [number, number, number],
+  lifeLamp: [0, 0.95, -0.7] as [number, number, number],
 }
 
 type Boat = {
@@ -65,6 +82,10 @@ type Boat = {
   node: Node
   lantern: Mesh
   glow: Mesh
+  flag: Mesh
+  wake: Mesh
+  /** Каким огнём сейчас горит фонарь (меняем материал только при перемене). */
+  look: "lost" | "lit" | "docked" | ""
   x: number
   z: number
   /** Курс, рад: направление (sin h, cos h) по (x, z); 0 — к берегу (+z). */
@@ -80,8 +101,11 @@ type Boat = {
   sunk: number
   lifeboat: Node | null
   lifeboatAt: { x: number; z: number }
-  /** Всплеск крушения: вспышка и кольцо пены (пока идёт `splash` с). */
-  splash: { flash: Mesh; ring: Mesh; at: { x: number; z: number } } | null
+  /** Шлюпка: 0 — гребёт к воротам, 1 — за воротами к причалу, 2 — дошла (скрыта). */
+  lifeboatLeg: number
+  oars: Node[]
+  /** Всплеск крушения: короткая вспышка и два кольца пены контуром (пока идёт `splash` с). */
+  splash: { flash: Mesh; ring: Mesh; ring2: Mesh; at: { x: number; z: number } } | null
 }
 
 /** Места у причала (сдвиг по x, ряд от причала). */
@@ -96,26 +120,50 @@ const wrap = (a: number): number => {
   return a
 }
 
-/** Лодка из примитивов, нос — по +z. */
-const boatNode = (id: number, mats: Record<string, Material>): { node: Node; lantern: Mesh; glow: Mesh } => {
+/** Узлы убранных лодок и шлюпок: модель, догрузившаяся позже, к ним не цепляется. */
+const gone = new WeakSet<Node>()
+
+/** Лодка: модель пака (досаживается, когда загрузится), фонарь с ореолом на мачте, флажок (в гавани) и
+ *  пена следом за кормой (в луче). Нос — по +z. */
+const boatNode = (
+  id: number,
+  mats: Record<string, Material>,
+  model: Kit,
+  wakeTex: Texture,
+): { node: Node; lantern: Mesh; glow: Mesh; flag: Mesh; wake: Mesh } => {
   const node = new Node()
   node.name = "ship-" + id
-  const lantern = Mesh.sphere({ name: "ship-lantern", radius: 0.36, position: [0, 2.9, 0.2], material: mats.lantern, castShadows: false })
-  const glow = Mesh.sphere({ name: "ship-glow", radius: 0.85, position: [0, 2.9, 0.2], material: mats.glow, castShadows: false })
-  node.add(
-    Mesh.box({ name: "ship-hull", position: [0, 0.35, 0], scale: [1.5, 0.8, 4.2], material: mats.hull }),
-    Mesh.box({ name: "ship-bow", position: [0, 0.45, 2.3], eulerAngles: [0, 45, 0], scale: [1.06, 0.7, 1.06], material: mats.hull }),
-    Mesh.box({ name: "ship-deck", position: [0, 0.78, 0], scale: [1.3, 0.06, 4.0], material: mats.deck }),
-    Mesh.box({ name: "ship-cabin", position: [0, 1.25, -0.8], scale: [1.0, 0.9, 1.3], material: mats.cabin }),
-    Mesh.cylinder({ name: "ship-mast", radius: 0.07, position: [0, 1.9, 0.2], scale: [1, 2.2, 1], material: mats.mast }),
-    lantern,
-    glow,
-  )
-  return { node, lantern, glow }
+  const lantern = Mesh.sphere({ name: "ship-lantern", radius: 0.2, position: RIG.lantern, material: mats.lanternLost, castShadows: false })
+  const glow = Mesh.sphere({ name: "ship-glow", radius: 0.36, position: RIG.lantern, material: mats.glowLost, castShadows: false })
+  const flag = Mesh.box({
+    name: "ship-flag",
+    position: RIG.flag,
+    scale: [0.06, 0.5, 0.95],
+    material: mats["flag" + (id % LOOK.flags.length)],
+    castShadows: false,
+  })
+  flag.visible = false
+  const wake = Mesh.plane({
+    name: "ship-wake",
+    normal: [0, 1, 0],
+    position: RIG.wake,
+    scale: [2.6, 1, 5.5],
+    material: Material.unlit({ color: "#ffffff00", map: wakeTex, transparent: true }),
+    castShadows: false,
+  })
+  wake.visible = false
+  node.add(lantern, glow, flag, wake)
+  model.use((m) => {
+    if (gone.has(node)) return m.destroy()
+    m.name = "ship-body"
+    m.castShadows = false
+    node.add(m)
+  })
+  return { node, lantern, glow, flag, wake }
 }
 
 /** Спавнит корабли по этапу ночи (`STAGES[].ships` — сколько на заливе одновременно), ведёт их к
- *  пятну, проверяет скалы и ворота. Читает `spot`, `lamp`, `seed`, `stage`, `weather`, `flash`;
+ *  пятну, проверяет скалы и ворота. Читает `spot`, `lamp`, `seed`, `stage`, `weather`;
  *  пишет только `fleet`. Подключает `src/boot.ts` после `Bay`. */
 export class Ships extends System<"ships"> {
   static after = [Bay]
@@ -126,21 +174,28 @@ export class Ships extends System<"ships"> {
   private nextId = 1
   private spawnIn = 0
   private t = 0
-  private flashKey = -1
   private ringTex!: Texture
+  private wakeTex!: Texture
+  private boatKit!: Kit
+  private rowKit!: Kit
+  private oarKit!: Kit
 
   protected onAttach(): void {
     this.mats = {
-      hull: Material.lit({ color: LOOK.hull, roughness: 0.8 }),
-      deck: Material.lit({ color: LOOK.deck, roughness: 0.9 }),
-      cabin: Material.lit({ color: LOOK.cabin, roughness: 0.9 }),
-      mast: Material.lit({ color: LOOK.mast, roughness: 0.9 }),
-      lantern: Material.unlit({ color: LOOK.lantern }),
-      glow: Material.unlit({ color: LOOK.glow, transparent: true }),
-      lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: "#5a2a10" }),
+      lanternLost: Material.unlit({ color: LOOK.lanternLost }),
+      lanternLit: Material.unlit({ color: LOOK.lanternLit }),
+      glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
+      glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
+      lifeLamp: Material.unlit({ color: LOOK.lifeLamp }),
+      lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
     }
-    this.ringTex = foamTexture()
+    LOOK.flags.forEach((c, i) => (this.mats["flag" + i] = Material.unlit({ color: c })))
+    this.boatKit = kit(Model.load(asset("../../assets/models/fishing_boat.glb")))
+    this.rowKit = kit(Model.load(asset("../../assets/models/rowboat.glb")))
+    this.oarKit = kit(Model.load(asset("../../assets/models/oar.glb")))
+    this.ringTex = foamTexture(0.22)
+    this.wakeTex = foamTexture(0.12)
     bus.on("night", (s) => this.reset(s))
     // рассвет: кто не дошёл и не разбит — переждал шторм (`waited`)
     bus.on("dawn", () => {
@@ -159,7 +214,13 @@ export class Ships extends System<"ships"> {
     for (const b of this.boats) this.removeBoat(b)
     this.boats = []
     this.r = rng(s * 104729 + 17)
+    // имена — по сиду, перемешаны заранее: в одной ночи не повторяются (сверх списка — «Чайка 2»)
+    const nr = rng(s * 7907 + 29)
     this.names = [...NAMES]
+    for (let i = this.names.length - 1; i > 0; i--) {
+      const j = Math.floor(nr() * (i + 1))
+      ;[this.names[i], this.names[j]] = [this.names[j], this.names[i]]
+    }
     this.nextId = 1
     this.spawnIn = 0
     this.t = 0
@@ -167,6 +228,8 @@ export class Ships extends System<"ships"> {
   }
 
   private removeBoat(b: Boat): void {
+    gone.add(b.node)
+    if (b.lifeboat) gone.add(b.lifeboat)
     this.scene.remove(b.node)
     b.node.destroy()
     if (b.lifeboat) {
@@ -178,9 +241,10 @@ export class Ships extends System<"ships"> {
 
   private removeSplash(b: Boat): void {
     if (!b.splash) return
-    this.scene.remove(b.splash.flash, b.splash.ring)
+    this.scene.remove(b.splash.flash, b.splash.ring, b.splash.ring2)
     b.splash.flash.destroy()
     b.splash.ring.destroy()
+    b.splash.ring2.destroy()
     b.splash = null
   }
 
@@ -202,7 +266,9 @@ export class Ships extends System<"ships"> {
   private spawn(): void {
     const r = this.r
     const id = this.nextId++
-    const name = this.names.length ? this.names.splice(Math.floor(r() * this.names.length), 1)[0] : "Лодка " + id
+    void r() // здесь раньше выбиралось имя: место и курс появления по сиду — прежние (путь `guide`)
+    const n = this.names.length
+    const name = this.names[(id - 1) % n] + (id > n ? " " + (Math.floor((id - 1) / n) + 1) : "")
     // у горизонта, не прямо у скалы (у неё нужно время, чтобы успеть посветить)
     const z = BAY.far + 1
     let x = 0
@@ -212,11 +278,12 @@ export class Ships extends System<"ships"> {
     }
     const tx = -14 + r() * 28
     const h = Math.atan2(tx - x, BAY.near - z)
-    const { node, lantern, glow } = boatNode(id, this.mats)
+    const { node, lantern, glow, flag, wake } = boatNode(id, this.mats, this.boatKit, this.wakeTex)
     this.scene.add(node)
     const info: ShipInfo = { id, name, kind: "fishing", state: "lost", lostTimes: 0 }
     const b: Boat = {
-      info, node, lantern, glow, x, z, h,
+      info, node, lantern, glow, flag, wake, x, z, h,
+      look: "",
       speed: SHIP.drift,
       memory: 0,
       callIn: BOAT.callGap * 0.5 + r() * BOAT.callJitter,
@@ -225,6 +292,8 @@ export class Ships extends System<"ships"> {
       sunk: 0,
       lifeboat: null,
       lifeboatAt: { x, z },
+      lifeboatLeg: 0,
+      oars: [],
       splash: null,
     }
     this.boats.push(b)
@@ -352,23 +421,27 @@ export class Ships extends System<"ships"> {
     const rk = rocks[i]
     const d = Math.max(0.01, Math.hypot(b.x - rk.x, b.z - rk.z))
     const at = { x: rk.x + ((b.x - rk.x) / d) * rk.r, z: rk.z + ((b.z - rk.z) / d) * rk.r }
+    // короткая искра удара (не клякса) и два кольца пены контуром: быстрое и медленное
     const flash = Mesh.sphere({
       name: "wreck-flash",
-      radius: 1,
-      position: [at.x, 1.2, at.z],
-      material: Material.unlit({ color: LOOK.splash + "e0", transparent: true }),
+      radius: 0.5,
+      position: [at.x, 1.0, at.z],
+      material: Material.unlit({ color: LOOK.splash + "c0", transparent: true }),
       castShadows: false,
     })
-    const ring = Mesh.plane({
-      name: "wreck-foam",
-      normal: [0, 1, 0],
-      position: [at.x, 0.12, at.z],
-      scale: 3,
-      material: Material.unlit({ color: "#ffffffff", map: this.ringTex, transparent: true }),
-      castShadows: false,
-    })
-    this.scene.add(flash, ring)
-    b.splash = { flash, ring, at }
+    const foam = (): Mesh =>
+      Mesh.plane({
+        name: "wreck-foam",
+        normal: [0, 1, 0],
+        position: [at.x, 0.12, at.z],
+        scale: 3,
+        material: Material.unlit({ color: "#ffffffff", map: this.ringTex, transparent: true }),
+        castShadows: false,
+      })
+    const ring = foam()
+    const ring2 = foam()
+    this.scene.add(flash, ring, ring2)
+    b.splash = { flash, ring, ring2, at }
     revealRock(i, BOAT.rockReveal)
     evt("wreck", b.info.id, "rock=" + i, "x=" + at.x.toFixed(1), "z=" + at.z.toFixed(1))
     this.setState(b, "wrecked")
@@ -394,7 +467,7 @@ export class Ships extends System<"ships"> {
     b.z += Math.cos(b.h) * v * dt
   }
 
-  /** Разбит: крен и погружение; команда уходит на шлюпке к гавани. */
+  /** Разбит: крен и погружение; команда уходит на шлюпке с огоньком — к воротам, за ними к причалу. */
   private wreckStep(b: Boat, dt: number): void {
     b.sunk += dt
     if (b.splash && b.sunk > BOAT.splash) this.removeSplash(b)
@@ -402,29 +475,61 @@ export class Ships extends System<"ships"> {
       const lb = new Node()
       lb.name = "lifeboat"
       lb.add(
-        Mesh.box({ name: "lifeboat-hull", position: [0, 0.25, 0], scale: [1.1, 0.5, 2.2], material: this.mats.lifeboat }),
-        Mesh.sphere({ name: "lifeboat-lamp", radius: 0.26, position: [0, 1.0, 0.4], material: this.mats.lantern, castShadows: false }),
-        Mesh.sphere({ name: "lifeboat-glow", radius: 0.9, position: [0, 1.0, 0.4], material: this.mats.lifeGlow, castShadows: false }),
+        Mesh.sphere({ name: "lifeboat-lamp", radius: 0.2, position: RIG.lifeLamp, material: this.mats.lifeLamp, castShadows: false }),
+        Mesh.sphere({ name: "lifeboat-glow", radius: 0.34, position: RIG.lifeLamp, material: this.mats.lifeGlow, castShadows: false }),
       )
-      b.lifeboatAt = { x: b.x + Math.cos(b.h) * 2.2, z: b.z - Math.sin(b.h) * 2.2 }
+      this.rowKit.use((m) => {
+        if (gone.has(lb)) return m.destroy()
+        m.name = "lifeboat-hull"
+        m.castShadows = false
+        for (const part of modelParts(m)) part.setMaterial(this.mats.lifeboat)
+        lb.add(m)
+      })
+      // вёсла по бортам — гребут (`draw`)
+      for (const side of [-1, 1])
+        this.oarKit.use((m) => {
+          if (gone.has(lb)) return m.destroy()
+          m.name = "lifeboat-oar"
+          m.castShadows = false
+          const pivot = new Node()
+          pivot.position = [side * 0.42, 0.42, 0.1]
+          m.position = [side * 0.45, -0.12, 0]
+          m.scale = [0.6, 0.6, 0.6]
+          m.eulerAngles = [20, 90 * side, 0]
+          pivot.add(m)
+          lb.add(pivot)
+          b.oars.push(pivot)
+        })
+      b.lifeboatAt = { x: b.x + Math.cos(b.h) * 2.6, z: b.z - Math.sin(b.h) * 2.6 }
       this.scene.add(lb)
       b.lifeboat = lb
       evt("lifeboat", b.info.id)
     }
-    if (b.lifeboat) {
+    if (b.lifeboat && b.lifeboatLeg < 2) {
       const p = b.lifeboatAt
-      const d = Math.hypot(GATE.x - p.x, GATE.z - p.z)
-      if (d > 1 && b.sunk < BOAT.lifeboat) {
-        p.x += ((GATE.x - p.x) / d) * BOAT.lifeboatSpeed * dt
-        p.z += ((GATE.z - p.z) / d) * BOAT.lifeboatSpeed * dt
-      } else b.lifeboat.visible = false
+      // сначала к воротам (чуть перед ними), потом внутрь, к причалу
+      const tx = GATE.x
+      const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + HARBOR.moleLen - 2.5
+      const d = Math.hypot(tx - p.x, tz - p.z)
+      if (d > 0.6) {
+        const v = Math.min(d, BOAT.lifeboatSpeed * dt)
+        p.x += ((tx - p.x) / d) * v
+        p.z += ((tz - p.z) / d) * v
+      } else if (b.lifeboatLeg === 0) b.lifeboatLeg = 1
+      else {
+        b.lifeboatLeg = 2
+        b.lifeboat.visible = false
+        evt("lifeboat", b.info.id, "harbor")
+      }
     }
   }
 
-  /** Узлы — по состоянию: качание в такт воде, фонарь (мигает у потерянного), крен разбитого. */
+  /** Узлы — по состоянию: качание в такт воде, фонарь (мигает у потерянного), след в луче, флажок в
+   *  гавани, крен разбитого, шлюпка с вёслами. */
   private draw(): void {
     const t = nightTime.value
     const wind = weather.value.wind
+    const farK = (z: number): number => Math.max(0, Math.min(1, (-z - 30) / 45))
     for (const b of this.boats) {
       const w = waveAt(b.x, b.z, t, wind)
       const st = b.info.state
@@ -435,42 +540,58 @@ export class Ships extends System<"ships"> {
         const k = Math.min(1, b.sunk / BOAT.sink)
         roll += 38 * Math.min(1, b.sunk / 1.2)
         pitch += 14 * k
-        y -= 2.6 * k * k
+        y -= 3.4 * k * k
         b.node.visible = k < 1
       }
       b.node.position = [b.x, y, b.z]
-      // к горизонту крупнее — лодку и огонёк видно и у дальнего края
-      const far = Math.max(0, Math.min(1, (-b.z - 30) / 45))
-      b.node.scale = 1 + BOAT.farScale * far
+      // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края
+      b.node.scale = BOAT.size * (1 + BOAT.farScale * farK(b.z))
       b.node.eulerAngles = [pitch, deg(b.h), roll]
-      // фонарь: потерянный мигает, в луче — ровный и ярче, разбитый гаснет
+      // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
+      const steady = st === "lit" || st === "docked"
       const on =
-        st === "wrecked" ? b.sunk < 0.5 : st === "lost" ? (this.t * 1.4 + b.info.id * 0.37) % 1 < 0.62 : true
+        st === "wrecked"
+          ? b.sunk < 0.5
+          : st === "lost"
+            ? (this.t * BOAT.blinkHz + b.info.id * 0.37) % 1 < BOAT.blinkOn
+            : true
       b.lantern.visible = on
       b.glow.visible = on
-      b.glow.scale = (st === "lit" || st === "docked" ? 1.2 : 1) * (1 + BOAT.farGlow * far)
+      const look = st === "docked" ? "docked" : steady ? "lit" : "lost"
+      if (look !== b.look) {
+        b.look = look
+        b.lantern.material = steady ? this.mats.lanternLit : this.mats.lanternLost
+        b.glow.material = steady ? this.mats.glowLit : this.mats.glowLost
+        b.flag.visible = look === "docked"
+      }
+      // пена следом — только у идущего в луче; гуще на ходу
+      const wakeOn = st === "lit" && b.speed > 0.8
+      b.wake.visible = wakeOn
+      if (wakeOn) b.wake.material.color = "#ffffff" + hex2(40 + 150 * Math.min(1, b.speed / SHIP.speed))
       if (b.splash) {
         const k = Math.min(1, b.sunk / BOAT.splash)
-        b.splash.flash.scale = 0.8 + 2.4 * Math.min(1, k * 5)
-        b.splash.flash.material.color = LOOK.splash + hex2(235 * Math.max(0, 1 - k * 1.6))
-        b.splash.ring.scale = 4 + 10 * Math.sqrt(k)
+        b.splash.flash.scale = 0.6 + 1.4 * Math.min(1, k * 6)
+        b.splash.flash.material.color = LOOK.splash + hex2(200 * Math.max(0, 1 - k * 3))
+        // кольца — над пятном луча и гребнем волны; внешнее уходит за край пятна, на тёмную воду
+        const sy = waveAt(b.splash.at.x, b.splash.at.z, t, wind).y + 0.3
+        b.splash.ring.position = [b.splash.at.x, sy, b.splash.at.z]
+        b.splash.ring2.position = [b.splash.at.x, sy + 0.02, b.splash.at.z]
+        b.splash.ring.scale = 3 + 19 * Math.sqrt(k)
         b.splash.ring.material.color = "#ffffff" + hex2(255 * (1 - k))
+        b.splash.ring2.scale = 2 + 7 * k
+        b.splash.ring2.material.color = "#ffffff" + hex2(240 * (1 - k * k))
       }
       if (b.lifeboat && b.lifeboat.visible) {
         const p = b.lifeboatAt
         const lw = waveAt(p.x, p.z, t, wind)
+        const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + HARBOR.moleLen
         b.lifeboat.position = [p.x, lw.y, p.z]
-        b.lifeboat.scale = 1 + BOAT.farScale * Math.max(0, Math.min(1, (-p.z - 30) / 45))
-        b.lifeboat.eulerAngles = [deg(lw.pitch), deg(Math.atan2(GATE.x - p.x, GATE.z - p.z)), deg(lw.roll)]
+        b.lifeboat.scale = BOAT.lifeboatSize * (1 + BOAT.farScale * farK(p.z))
+        b.lifeboat.eulerAngles = [deg(lw.pitch), deg(Math.atan2(GATE.x - p.x, tz - p.z)), deg(lw.roll)]
+        // вёсла: гребок ~0,8 Гц, вперёд-назад и чуть из воды
+        const stroke = Math.sin(this.t * 5)
+        b.oars.forEach((o, i) => (o.eulerAngles = [0, 28 * stroke * (i % 2 ? -1 : 1), -10 + 10 * Math.cos(this.t * 5)]))
       }
-    }
-    // молния — корпуса видны на весь залив
-    const fk = Math.round(flash.value * 16)
-    if (fk !== this.flashKey) {
-      this.flashKey = fk
-      const k = fk / 16
-      this.mats.hull.color = k > 0 ? "#f0d8c8" : LOOK.hull
-      this.mats.cabin.color = k > 0 ? "#ffffff" : LOOK.cabin
     }
   }
 }
