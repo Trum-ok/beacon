@@ -1,0 +1,90 @@
+// Какой звук на какое событие ночи: единственный слушатель шины в области audio.
+// Таблица — DESIGN.md, «Звук и вибрация»; вибрация на те же события — `device/haptics.ts`.
+//
+// Фон: море играет всегда (с загрузки), ветер и дождь — слои поверх, громкость — от `weather`
+// (квантуется шагом 0,05, чтобы не дёргать плееры и лог каждый кадр). Гром — с задержкой по игровым
+// часам после вспышки (дальше молния — позже гром): тот же сид → тот же кадр, и в видео тоже.
+import { clock } from "../core/clock"
+import { bus } from "../core/events"
+import { nightTime, weather } from "../core/state"
+import { sound } from "./player"
+
+/** Баланс фона: море = base + wind × ветер; слои ветра и дождя — их доля × сила погоды. */
+const MIX = { seaBase: 0.6, seaWind: 0.35, wind: 0.9, rain: 0.85, dawnSea: 0.3 }
+/** Гром после вспышки: lead + (1 − сила) × spread, игровые с. */
+const THUNDER = { lead: 0.5, spread: 1.4 }
+/** Один корабль, мелькающий на краю луча, гудит не чаще раза в столько игровых секунд. */
+const LIT_GAP = 2.5
+
+const q = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 20) / 20
+
+/** Слой фона: тихо — плавно выключить, иначе включить / сменить громкость. */
+const layer = (id: string, v: number): void => {
+  const level = q(v)
+  if (level < 0.05) return sound.stop(id, { fade: 2 })
+  sound.loop(id, { volume: level, fade: 2 }) // уже играет — ничего
+  sound.volume(id, level, { fade: 1 }) // та же громкость — ничего
+}
+
+export const installCues = (): void => {
+  let dawn = false
+  let thunder: number[] = [] // игровые секунды (clock.now), когда грянуть
+  const litAt = new Map<number, number>()
+
+  sound.loop("ambient-sea", { volume: MIX.seaBase })
+
+  // фон ночи от погоды (на рассвете погоду не слушаем — там свой спад)
+  effect(() => {
+    const w = weather.value
+    if (dawn) return
+    layer("ambient-wind", w.wind * MIX.wind)
+    layer("ambient-rain", w.rain * MIX.rain)
+    sound.volume("ambient-sea", q(MIX.seaBase + MIX.seaWind * w.wind), { fade: 1.5 })
+  })
+
+  // отложенный гром — по кадрам ночи
+  effect(() => {
+    void nightTime.value
+    if (!thunder.length) return
+    const now = clock.now
+    const due = thunder.filter((t) => t <= now)
+    if (!due.length) return
+    thunder = thunder.filter((t) => t > now)
+    sound.once("thunder")
+  })
+
+  bus.on("night", () => {
+    sound.unlock() // ночь зажигают касанием — это и есть жест, разрешающий звук
+    dawn = false
+    thunder = []
+    litAt.clear()
+    sound.loop("ambient-sea", { volume: MIX.seaBase })
+    sound.volume("ambient-sea", MIX.seaBase, { fade: 2 })
+  })
+
+  bus.on("ship", (id, state) => {
+    if (state === "lit") {
+      const last = litAt.get(id)
+      if (last !== undefined && clock.now - last < LIT_GAP) return
+      litAt.set(id, clock.now)
+      sound.once("horn-near")
+    } else if (state === "docked") sound.once("bell")
+    else if (state === "wrecked") sound.once("wreck")
+  })
+  bus.on("call", () => sound.once("horn-far"))
+  bus.on("warn", () => sound.once("horn-warn"))
+  bus.on("lightning", (power) => {
+    thunder.push(clock.now + THUNDER.lead + (1 - power) * THUNDER.spread)
+  })
+  bus.on("crank", () => sound.once("ratchet"))
+  bus.on("lampLow", () => sound.once("click"))
+
+  bus.on("dawn", () => {
+    dawn = true
+    thunder = []
+    sound.stop("ambient-wind", { fade: 4 })
+    sound.stop("ambient-rain", { fade: 4 })
+    sound.volume("ambient-sea", MIX.dawnSea, { fade: 6 }) // море стихает
+    sound.once("gulls")
+  })
+}

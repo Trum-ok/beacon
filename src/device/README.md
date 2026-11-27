@@ -1,6 +1,6 @@
 # device — ввод луча, жизненный цикл, датчики, вибрация
 
-Импортирует только `core/`. Подключено в `src/boot.ts`: system `Input`, `installLifecycle()`.
+Импортирует только `core/`. Подключено в `src/boot.ts`: system `Input`, `installLifecycle()`, `installHaptics()`.
 
 - `input.ts` — три источника за интерфейсом `AimSource` → нормированная точка `Aim` (u, v ∈ −1…1,
   u — вправо, v — к горизонту) → отображение в `BAY` (за край не выходит: u, v зажаты) →
@@ -22,7 +22,10 @@
 - `keys.ts` — `onKeyDown(fn)`: клавиши разработки/тестов (в `input.ts` имя `Input` занято системой).
 - `lifecycle.ts` — `installLifecycle()`: `app` pause / resume → лог `[evt] app pause|resume` и
   события `pause` / `resume` на `bus`. Headless их не шлёт.
-- `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`, лог `[evt] haptic <стиль> <повод>`.
+- `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`, лог `[evt] haptic <стиль> <повод>`;
+  `installHaptics()` — вибрация на события шины: `ship` → `lit` — `selection` (не чаще раза в 2,5
+  игровых с на корабль), `docked` — `success`, `wrecked` — `heavy`; `warn` — `warning`; `lightning` —
+  `thud`; `crank` — `light`. Звук на те же события — `audio/cues.ts`.
 - `tilt.ts` — чистые помощники наклона: `startMotion(interval)`, `aim(q)` → `{yaw, pitch, flat}`,
   `deadzone`, `softLimit`, `wrapDeg`, `deg`. Ориентация заперта в landscape — пересчёта осей не нужно.
 
@@ -38,9 +41,11 @@
 
 - `[evt] input <tilt|finger|script <имя>>` — смена источника;
 - `[evt] tilt zero` — снят «ноль» наклона;
+- `[evt] haptic <стиль> <повод>` — каждый импульс вибрации (`lit`, `docked`, `wrecked`, `warn`, `lightning`, `crank`);
 - `[evt] spot x=… z=…` (м, 1 знак) — пятно сдвинулось больше 2 м с прошлой строки или встало на цель.
 
 ## Тесты
 
 `input` — касание старта (`[evt] night`), палец (drag за край экрана → углы акватории), сценарий `probe` (выход за край зажимается,
 центр), возврат к пальцу. Наклон — только на телефоне.
+`sound` — `[evt] haptic …` на события ночи (вместе со звуком). Ощущение вибрации — только на телефоне (#6).

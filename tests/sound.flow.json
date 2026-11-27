@@ -1,0 +1,32 @@
+{
+  "name": "sound",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] sound loop ambient-sea", "audio": { "playing": 0 } } },
+    { "tap": "start", "expect": { "log": "[evt] sound unlock" } },
+    { "frames": 2, "expect": { "audio": { "played": "beach" } } },
+    { "frames": 240, "expect": { "node": "crank" } },
+    { "drag": { "x": 733, "y": 336 }, "to": { "x": 843, "y": 336 }, "ms": 250 },
+    { "drag": { "x": 823, "y": 320 }, "to": { "x": 640, "y": 320 }, "ms": 250 },
+    { "drag": { "x": 733, "y": 336 }, "to": { "x": 843, "y": 336 }, "ms": 250 },
+    { "drag": { "x": 823, "y": 320 }, "to": { "x": 640, "y": 320 }, "ms": 250, "expect": { "log": "[evt] haptic light crank", "audio": { "played": "ratchet" } } },
+    { "frames": 430, "expect": { "log": "[evt] sound once click", "audio": { "played": "click" } } },
+    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
+    { "frames": 110, "expect": { "log": "[evt] sound once horn-near" } },
+    { "frames": 1, "expect": { "log": "[evt] haptic selection lit", "audio": { "played": "horn-near" } } },
+    { "frames": 1300, "expect": { "log": "[evt] haptic success docked", "audio": { "played": "bell" } } },
+    { "frames": 520, "expect": { "log": "[evt] haptic heavy wrecked", "audio": { "played": "wreck" } } },
+    { "frames": 1, "expect": { "log": "[evt] haptic warning warn" } },
+    { "frames": 1, "expect": { "log": "[evt] sound once horn-warn" } },
+    { "frames": 520, "expect": { "log": "[evt] sound once horn-far", "audio": { "played": "horn-far" } } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 132, "expect": { "log": "[evt] sound loop ambient-wind", "audio": { "played": "wind" } } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "frames": 172, "expect": { "log": "[evt] haptic thud lightning" } },
+    { "frames": 150, "expect": { "log": "[evt] sound once thunder", "audio": { "played": "thunder" } } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 600, "expect": { "log": "[evt] sound once gulls", "audio": { "played": "gulls" } } },
+    { "frames": 1, "expect": { "log": "[evt] sound stop ambient-wind" } }
+  ]
+}

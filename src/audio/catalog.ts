@@ -1,7 +1,8 @@
-// Каталог звуков: id → файл и базовая громкость. Файлы и лицензии — ASSETS.md; сборка из
-// исходников — `_raw/audio/build-audio.sh` (без исходника он кладёт процедурную заглушку:
-// `asset()` отсутствующего файла — ошибка сборки, поэтому файл по пути должен быть всегда).
-// Форматы — WAV моно: у MP3 паддинг энкодера даёт щелчок на стыке цикла.
+// Каталог звуков: id → файл и базовая громкость. Файлы и лицензии — ASSETS.md; сборка —
+// `_raw/audio/build-audio.sh` (море — из исходника freesound, без него — процедурная заглушка;
+// остальное синтезирует `_raw/audio/gen_sfx.py`). `asset()` отсутствующего файла — ошибка сборки.
+// Форматы: петли — WAV моно (у MP3 паддинг энкодера даёт щелчок на стыке цикла), короткие — MP3 моно.
+// Какой звук на какое событие — `cues.ts`.
 
 export type SoundDef = {
   /** `asset("../../assets/…")` — литерал, путь от этого файла. */
@@ -10,11 +11,38 @@ export type SoundDef = {
   volume: number
   /** Фоновые петли: в группе звучит одна, новый `loop` плавно вытесняет старую (кроссфейд). */
   group?: "ambient"
+  /** Петля без группы (слой фона: ветер, дождь) — играется только через `sound.loop`. */
+  loop?: true
+  /** Короткий звук на AudioPlayer: сколько плееров в пуле (одновременных копий), по умолчанию 2. */
+  voices?: number
 }
 
 export const CATALOG = {
   /** Море: тихие волны у берега, цикл 40 с. */
   "ambient-sea": { src: asset("../../assets/audio/beach.wav"), volume: 0.8, group: "ambient" },
+  /** Ветер с порывами, петля 8 с; громкость — `weather.wind`. */
+  "ambient-wind": { src: asset("../../assets/audio/wind.wav"), volume: 0.7, loop: true },
+  /** Дождь: шорох и капли, петля 6 с; громкость — `weather.rain`. */
+  "ambient-rain": { src: asset("../../assets/audio/rain.wav"), volume: 0.8, loop: true },
+
+  /** Корабль попал в луч: короткий тёплый гудок. */
+  "horn-near": { src: asset("../../assets/audio/horn-near.mp3"), volume: 0.6, voices: 3 },
+  /** Потерянный зовёт: гудок вдали, с эхом. */
+  "horn-far": { src: asset("../../assets/audio/horn-far.mp3"), volume: 0.7 },
+  /** Корабль идёт на скалу: «ду-ду, ду-ду». */
+  "horn-warn": { src: asset("../../assets/audio/horn-warn.mp3"), volume: 0.45 },
+  /** Корабль в гавани: колокол «динь-дилинь». */
+  bell: { src: asset("../../assets/audio/bell.mp3"), volume: 0.8 },
+  /** Крушение: удар о скалу и треск дерева. */
+  wreck: { src: asset("../../assets/audio/wreck.mp3"), volume: 0.9 },
+  /** Гром — с задержкой после вспышки (`cues.ts`). */
+  thunder: { src: asset("../../assets/audio/thunder.mp3"), volume: 0.9 },
+  /** Оборот заводной рукояти: храповик. */
+  ratchet: { src: asset("../../assets/audio/ratchet.mp3"), volume: 0.6, voices: 3 },
+  /** Лампа тускнеет: тихий щелчок. */
+  click: { src: asset("../../assets/audio/click.mp3"), volume: 0.6, voices: 1 },
+  /** Рассвет: чайки вдали. */
+  gulls: { src: asset("../../assets/audio/gulls.mp3"), volume: 0.8 },
 } satisfies Record<string, SoundDef>
 
 /** Звук, который есть в каталоге. */

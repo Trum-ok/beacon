@@ -11,6 +11,7 @@ src/boot.ts             *
 src/core/*              *
 
 src/device/*            smoke input night beam video*
+src/device/haptics.ts   sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather
 src/scene/beam.ts       beam

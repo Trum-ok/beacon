@@ -4,6 +4,8 @@
 #
 # Исходники (скачать вручную с freesound — нужен вход; лицензии и ссылки — ASSETS.md):
 #   _raw/audio/beach_src.wav     ← amholma «Gentle Waves – Quiet Beach»  https://freesound.org/s/376795/
+# Звуки событий (гудки, колокол, гром, рукоять, чайки, петли ветра и дождя) — собственные, их синтезирует
+# _raw/audio/gen_sfx.py (python3, только стандартная библиотека), блок sfx ниже; ONLY="sfx" — только их.
 # Если исходника нет — собирается процедурная заглушка (шум), чтобы сборка и тесты жили без файлов:
 # `asset('./…')` — литерал, нет файла = ошибка сборки.
 #
@@ -66,6 +68,17 @@ anoisesrc=color=pink:amplitude=0.25:sample_rate=22050:duration=20:seed=11,highpa
   norm "$TMP/beach_ph.wav" "$TMP/beach.wav" 22050
   xfade_loop "$TMP/beach.wav" "$OUT/beach.wav" 0 16 2 22050   # L кратно периоду волны 8 с
 fi
+fi
+
+if want sfx; then
+# --- Процедурные звуки событий (собственные): _raw/audio/gen_sfx.py → assets/audio/ ---
+# Короткие (отклик) — MP3 mono 22 кГц 64k: лёгкие, щелчок паддинга в начале не слышен.
+# Петли (wind, rain) — WAV: у MP3 паддинг даёт щелчок на стыке цикла.
+python3 -I "$RAW/gen_sfx.py" "$TMP/sfx" >/dev/null
+for s in horn-near horn-far horn-warn bell wreck thunder ratchet click gulls; do
+  ffmpeg -hide_banner -loglevel error -y -i "$TMP/sfx/$s.wav" -ac 1 -ar 22050 -c:a libmp3lame -b:a 64k "$OUT/$s.mp3"
+done
+cp "$TMP/sfx/wind.wav" "$TMP/sfx/rain.wav" "$OUT/"
 fi
 
 du -h "$OUT"/*
