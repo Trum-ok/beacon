@@ -5,10 +5,10 @@
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] gulls n=2" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
-    { "frames": 600, "expect": { "log": "[evt] gull " }, "screenshot": "gulls-calm.png" },
-    { "frames": 1, "expect": { "log": "[evt] sound once gull" } },
-    { "frames": 600, "expect": { "log": " perched " }, "screenshot": "gulls-perch.png" },
+    { "frames": 900, "expect": { "log": " perched " }, "screenshot": "gulls-perch.png" },
     { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] input script hold" } },
+    { "frames": 900, "expect": { "log": " lit f=" }, "screenshot": "gulls-calm.png" },
+    { "frames": 1, "expect": { "log": "[evt] sound once gull" } },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 80, "expect": { "log": "[evt] gulls n=1" } },
     { "frames": 200, "expect": { "log": "[evt] gulls n=0" } },
