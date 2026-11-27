@@ -31,6 +31,8 @@ export const boot = (): void => {
   // Приложение горизонтальное: телефон держат боком. Desktop и headless вызов игнорируют —
   // там вьюпорт задают тесты и verify.sh (844×390).
   app.setOrientation("landscape")
+  // 120-герцовые экраны иначе рисуют 120 кадров/с: греются к шторму без видимой пользы (#93).
+  device.setFrameRate(60)
   const scene = createWorld()
     .system(Clock) // игровые часы — первыми в кадре
     .system(Framing) // размер экрана → `viewport`, fov под аспект
