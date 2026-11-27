@@ -15,10 +15,25 @@
   (`Material.unlit` transparent, тускнеет к пятну), пятно-ореол `beam-spot` на воде и прожектор
   `Light.spot`; радиус и яркость — `beamRadius(lamp)`; на событие `crank` — короткая вспышка (ярче и шире, ~0,35 с), даже при полном заводе. Ведёт туман сцены по `weather.fog` / `flash`.
   `spot`, `weather`, `flash` только читает (пишут `device/input.ts` и `core/night.ts`), отладочных клавиш нет.
-- `bay.ts` — system `Bay`: скалы по `seed` (видны только в луче), гавань — ворота между молами.
-  **Каркас** — задача «Корабль, скалы и гавань».
-- `ships.ts` — system `Ships` (после `Bay`): корабли lost / lit / docked / wrecked, руление к пятну,
-  единственный писатель `fleet`; шлёт `ship`, `call`, `warn`. **Каркас** — та же задача.
+- `bay.ts` — system `Bay`: скалы по `seed` на событие `night` (`ROCKS.count`, не ближе `ROCKS.clearance`
+  к краю `BAY` и к воротам; лог `[evt] rock <i> x= z= r=`) — экспорт `rocks` (имя, центр, радиус; имена —
+  для `nearMiss`). Скала видна только в луче (`beamRadius(lamp)`) или при молнии (`flash`): проявляется
+  светлым камнем со свечением и кольцом пены `rock-foam`, вне луча оседает горбиком цвета воды и тонет в
+  тумане. Гавань у `HARBOR`: молы `harbor-mole`, огни на концах (красный/зелёный `harbor-light`), причал
+  `harbor-quay` с фонарями — вспыхивают, когда корабль вошёл. Экспорт `GATE`, `GATE_RADIUS`, `inGate(x, z)`,
+  `rng(seed)` (mulberry32).
+- `ships.ts` — system `Ships` (после `Bay`): рыбацкие лодки из примитивов (`ship-<id>`: корпус, рубка,
+  мачта, фонарь `ship-lantern` + ореол `ship-glow`). Появляются у горизонта (не у скалы), пока на заливе
+  меньше `STAGES[].ships` (`core/night.ts`); имена — по сиду. Состояния: `lost` — дрейф `SHIP.drift`,
+  течение `weather.current` сносит, курс гуляет, фонарь мигает, иногда `call`; `lit` — в пятне: поворот
+  к пятну не быстрее `SHIP.turnRate`, `SHIP.speed`, у пятна сбавляет ход, ещё `SHIP.memory` с после
+  выхода (потом `lost`, `lostTimes` + 1); пятно у ворот — правит прямо в ворота; `docked` — прошёл
+  `inGate`, дальше сам к причалу; `wrecked` — ближе `rock.r + SHIP.hitRadius` к скале: крен,
+  погружение, шлюпка гребёт к гавани (`[evt] lifeboat <id>`); `waited` — недошедшие по событию `dawn`.
+  Перед скалой (`rock.r + SHIP.warnRadius`) — `warn` и `nearMiss`. При молнии корпуса светлеют. Качание —
+  `waveAt(x, z, nightTime, weather.wind)`. Единственный писатель `fleet`; лог
+  `[evt] ship <id> <состояние> x= z=` (при появлении ещё `name=`), `[evt] warn <id> rock=<i>`, `[evt] call <id>`.
+  Без `Physics`: только расстояния; кадр при ускорении ночи делится на шаги по 1/30 с.
 - `weather.ts` — system `Weather` (последней): вода, дождь и молния; `weather`, `flash` только читает.
   - Вода `water` — сетка-трапеция до горизонта (45×41 вершин, ряды гуще у берега), высоты — общая
     волна `waveAt(x, z, waveTime(), weather.wind)` из `core/wave.ts` (к горизонту гаснет), нормали
@@ -47,4 +62,10 @@ F ×30 до `[evt] rain 0.05`, кадр на ×1), шторм (`weather-storm`, 
 (шаг `key` в headless съедает ~90 кадров, на ×30 это 45 с ночи). Кадры — `lecodes render --desktop
 --script tests/weather.flow.json --width 844 --height 390 --frames 1 --out-dir tests/.shots/weather`
 (на desktop шаг вспышки попадает в неё точно по кадрам — при правке шагов проверить `flash on` в логе
-и что после скриншота нет `flash off`); `ships` — из задач эпика Must.
+и что после скриншота нет `flash off`);
+`ships` — касание старта, сценарий `hold` (`Digit2`) задаёт сид 7, `Digit0` — назад к пальцу; пальцем
+(drag по `ms`) пятно ведёт корабль 1 от горизонта в обход скал к воротам (`ship 1 lit` → `ship 1 docked`),
+корабль 2 — на скалу (`ship 2 wrecked`, `lifeboat 2`), корабль 3 без луча — потерян и зовёт (`call 3`);
+ускорение F до шторма, кадр на молнии, F до рассвета — недошедшие `waited`. Кадры `ships-*.png` —
+`lecodes render --desktop --script tests/ships.flow.json --width 844 --height 390 --frames 1`
+(на desktop тайминги иные — проверки там мягче: `dawn saved=`, `waited x=`).

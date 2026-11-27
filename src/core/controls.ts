@@ -13,7 +13,7 @@ export const LAMP = { x: 0, y: 14, z: 0 }
 export const BAY = { left: -34, right: 34, near: -17, far: -80 }
 
 /** Гавань — вход между молами у берега: корабль, прошедший ворота, «в гавани», дальше идёт сам. */
-export const HARBOR = { x: 16, z: -12, width: 7 }
+export const HARBOR = { x: 10, z: -15, width: 7 }
 
 /** Наклон телефона → нормированная точка (u, v) ∈ [−1, 1]²: u — вправо, v — к горизонту. */
 export const TILT = {
