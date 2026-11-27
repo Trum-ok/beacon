@@ -56,7 +56,7 @@ export const ATMOS: Record<Stage, Atmos> = {
 /** Цвет воды при создании сетки (дальше его ведёт атмосфера этапа, `weather.ts`). */
 export const WATER_COLOR = "#21477a"
 
-const FRAME = { frame: "#2c3650", brass: "#b08a4e", glass: "#a8c8ff10", moonDisc: "#f6f1dc" }
+const FRAME = { moonDisc: "#f6f1dc" }
 
 /** Камера: в фонарной комнате, чуть выше и впереди фонаря; смотрит на залив, горизонт у верхнего края. */
 export const CAMERA = {
@@ -138,45 +138,172 @@ export const grade = (scene: Scene, temperature: number, exposure: number): void
   scene.postProcessing.apply({ whiteBalance: { temperature, tint: 0 }, exposure })
 }
 
-/** Рама и стекло фонарной комнаты — узлы, чтобы проезд (`intro.ts`) прятал их снаружи. */
-const lantern: Mesh[] = []
+/** Рама, стекло и галерея фонарной комнаты — узлы, чтобы проезд (`intro.ts`) прятал их снаружи. */
+const lantern: Node[] = []
 
-/** Показать или спрятать раму и стекло фонарной комнаты: снаружи (проезд) они висели бы в воздухе. */
+/** Показать или спрятать фонарную комнату: снаружи (проезд) она висела бы в воздухе. */
 export const showLantern = (v: boolean): void => {
   for (const m of lantern) if (m.visible !== v) m.visible = v
 }
 
-/** Рама и стекло фонарной комнаты: боковые стойки восьмигранника, латунный поручень внизу, лёгкое стекло. */
+/** Фонарная комната вокруг `LAMP` — передний план кадра. Многогранник: широкое окно на залив
+ *  (углы ±45°) и узкие боковые грани; углы `corners` — градусы от оси кадра (−z). Высоты — от `LAMP.y`.
+ *  Всё ниже взгляда держится под ~41° вниз от камеры — гавань (z ≈ −19…−30) не закрыта: подоконник и
+ *  латунный поручень — нижняя полоса кадра, за стеклом — поручень и балясины наружной галереи,
+ *  стойки переплёта — по краям кадра. Горизонтальных перемычек нет: на высоте камеры она легла бы
+ *  ровно на горизонт. Тёплый отсвет лампы — слабый `emissive` на латуни и раме. */
+const ROOM = {
+  corners: [-112.5, -90, -67.5, -45, 45, 67.5, 90, 112.5],
+  /** радиус углов: стекло, галерея */
+  glassR: 3.2,
+  galleryR: 4.5,
+  /** высоты относительно `LAMP.y`: подоконник, низ стены, латунный поручень внутри, верх стоек */
+  sill: -0.5,
+  wallLow: -2.2,
+  rail: 0,
+  railIn: 0.42,
+  top: 5,
+  /** галерея снаружи: палуба, поручень, средняя перекладина, шаг балясин */
+  deck: -2.1,
+  galleryTop: -0.82,
+  galleryMid: -1.35,
+  balusterStep: 0.34,
+  /** линза лампы вокруг `LAMP`: радиус, высота, свечение (HDR — под bloom) */
+  lens: { r: 0.45, h: 0.9, glow: [3, 2.5, 1.6] as Rgb },
+  colors: { frame: "#28304a", wall: "#161c2e", sill: "#2b3452", brass: "#c09452", glow: "#3a2710", frameGlow: "#0e0a08", iron: "#1a2036", lens: "#fff2d0", glass: "#d6e6ff" },
+}
+
+type P2 = [number, number]
+
+/** Глубина стекла окна от фонаря по горизонтали (широкое окно, углы ±45°): от него начинается луч (`beam.ts`). */
+export const WINDOW_DEPTH = ROOM.glassR * Math.cos(Math.PI / 4)
+
+/** Точка на окружности радиуса `r` под углом `deg` от оси кадра (−z), относительно `LAMP`. */
+const around = (deg: number, r: number): P2 => {
+  const a = (deg * Math.PI) / 180
+  return [LAMP.x + r * Math.sin(a), LAMP.z - r * Math.cos(a)]
+}
+
+/** Брус между двумя точками на высоте `y`: длина вдоль отрезка, `h` — высота, `d` — толщина. */
+const beamBetween = (name: string, p: P2, q: P2, y: number, h: number, d: number, material: Material): Mesh => {
+  const dx = q[0] - p[0]
+  const dz = q[1] - p[1]
+  return Mesh.box({
+    name,
+    position: [(p[0] + q[0]) / 2, y, (p[1] + q[1]) / 2],
+    eulerAngles: [0, (Math.atan2(-dz, dx) * 180) / Math.PI, 0],
+    scale: [Math.hypot(dx, dz), h, d],
+    material,
+    castShadows: false,
+  })
+}
+
+/** Стекло: почти прозрачное, чуть плотнее к низу и к краям, с двумя мягкими косыми бликами. */
+const glassTexture = (): Texture => {
+  const W = 32, H = 64
+  const px = new Uint8Array(W * H * 4)
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const u = (i + 0.5) / W
+      const v = (j + 0.5) / H // 0 — низ (на desktop ряды снизу)
+      const edge = Math.pow(Math.abs(u - 0.5) * 2, 6)
+      const low = Math.pow(1 - v, 5)
+      const s = u * 0.9 + v * 0.55
+      const streak = Math.exp(-Math.pow((s - 0.62) / 0.035, 2)) + 0.6 * Math.exp(-Math.pow((s - 0.74) / 0.02, 2))
+      const k = (j * W + i) * 4
+      px[k] = 214
+      px[k + 1] = 230
+      px[k + 2] = 255
+      px[k + 3] = Math.round(255 * Math.min(0.2, 0.025 + 0.07 * edge + 0.09 * low + 0.05 * streak))
+    }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Фонарная комната: стойки переплёта, стена с подоконником, латунный поручень на кронштейнах, стекло,
+ *  наружная галерея с балясинами. ~60 узлов + одна `InstancedMesh` балясин, без теней. */
 const lanternRoom = (scene: Scene): void => {
-  const frame = Material.lit({ color: FRAME.frame, roughness: 0.8 })
-  const brass = Material.lit({ color: FRAME.brass, roughness: 0.4, metallic: 1 })
-  const R = 2.3
+  const C = ROOM.colors
+  const frame = Material.lit({ color: C.frame, roughness: 0.7, emissive: C.frameGlow })
+  // стена, подоконник и галерея — unlit: прожектор луча (`beam.ts`) бьёт из фонаря чуть выше
+  // подоконника и с пары метров высветил бы их белыми пятнами
+  const wall = Material.unlit({ color: C.wall })
+  const sill = Material.unlit({ color: C.sill })
+  const brass = Material.lit({ color: C.brass, roughness: 0.35, metallic: 1, emissive: C.glow })
+  const glass = Material.unlit({ color: C.glass, map: glassTexture(), transparent: true })
+  const iron = Material.unlit({ color: C.iron })
+  const Y = LAMP.y
   lantern.length = 0
-  for (const a of [-67.5, -45, 45, 67.5]) {
-    const r = (a * Math.PI) / 180
+  const n = ROOM.corners.length
+
+  // стойки переплёта по углам: тёмный брус и латунная кромка изнутри
+  for (const a of ROOM.corners) {
+    const h = ROOM.top - ROOM.sill
+    const [x, z] = around(a, ROOM.glassR)
+    const [bx, bz] = around(a, ROOM.glassR - 0.11)
     lantern.push(
-      Mesh.box({
-        name: "lantern-post",
-        position: [LAMP.x + R * Math.sin(r), LAMP.y + 1.5, LAMP.z - R * Math.cos(r)],
-        eulerAngles: [0, -a, 0],
-        scale: [0.05, 4, 0.05],
-        material: frame,
-        castShadows: false,
-      }),
+      Mesh.box({ name: "lantern-post", position: [x, Y + ROOM.sill + h / 2, z], eulerAngles: [0, -a, 0], scale: [0.17, h, 0.2], material: frame, castShadows: false }),
+      Mesh.box({ name: "lantern-post-trim", position: [bx, Y + ROOM.sill + h / 2, bz], eulerAngles: [0, -a, 0], scale: [0.05, h, 0.03], material: brass, castShadows: false }),
     )
   }
-  // латунный поручень — внизу кадра; стекло — едва заметное
+
+  for (let i = 0; i < n - 1; i++) {
+    const a = ROOM.corners[i], b = ROOM.corners[i + 1]
+    const g0 = around(a, ROOM.glassR), g1 = around(b, ROOM.glassR)
+    const s0 = around(a, ROOM.glassR - 0.12), s1 = around(b, ROOM.glassR - 0.12)
+    const r0 = around(a, ROOM.glassR - ROOM.railIn), r1 = around(b, ROOM.glassR - ROOM.railIn)
+    const wallH = ROOM.sill - ROOM.wallLow
+    lantern.push(
+      // стена под окном, подоконник и латунная полоса по стене
+      beamBetween("lantern-wall", g0, g1, Y + ROOM.wallLow + wallH / 2, wallH, 0.12, wall),
+      beamBetween("lantern-sill", s0, s1, Y + ROOM.sill, 0.12, 0.36, sill),
+      beamBetween("lantern-band", around(a, ROOM.glassR - 0.07), around(b, ROOM.glassR - 0.07), Y + ROOM.sill - 0.32, 0.05, 0.03, brass),
+      // латунный поручень внутри
+      beamBetween("lantern-rail", r0, r1, Y + ROOM.rail, 0.07, 0.07, brass),
+      // стекло грани
+      beamBetween("lantern-glass", g0, g1, Y + (ROOM.sill + ROOM.top) / 2, ROOM.top - ROOM.sill, 0.01, glass),
+    )
+    // кронштейны поручня: на широком окне по два, на боковых гранях по одному
+    const ks = Math.abs(b - a) > 60 ? [0.22, 0.78] : [0.5]
+    for (const k of ks) {
+      const m = (t: P2, u: P2): P2 => [t[0] + (u[0] - t[0]) * k, t[1] + (u[1] - t[1]) * k]
+      lantern.push(beamBetween("lantern-bracket", m(r0, r1), m(s0, s1), Y + ROOM.rail - 0.12, 0.04, 0.04, brass))
+      // у кронштейна — стойка к подоконнику
+      const [x, z] = m(s0, s1)
+      lantern.push(Mesh.box({ name: "lantern-bracket", position: [x, Y + (ROOM.rail + ROOM.sill) / 2 - 0.06, z], scale: [0.04, ROOM.rail - ROOM.sill - 0.12, 0.04], material: brass, castShadows: false }))
+    }
+  }
+
+  // наружная галерея: поручень и перекладина, балясины — одной InstancedMesh
+  const spots: { x: number; z: number }[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const p = around(ROOM.corners[i], ROOM.galleryR), q = around(ROOM.corners[i + 1], ROOM.galleryR)
+    lantern.push(
+      beamBetween("gallery-rail", p, q, Y + ROOM.galleryTop, 0.08, 0.1, iron),
+      beamBetween("gallery-rail", p, q, Y + ROOM.galleryMid, 0.04, 0.04, iron),
+    )
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+    const cnt = Math.max(1, Math.round(len / ROOM.balusterStep))
+    for (let j = 0; j < cnt; j++) {
+      const k = j / cnt
+      spots.push({ x: p[0] + (q[0] - p[0]) * k, z: p[1] + (q[1] - p[1]) * k })
+    }
+  }
+  const balusters = new InstancedMesh(Geometry.box(1), spots.length, { name: "gallery-baluster", material: iron, castShadows: false })
+  const bh = ROOM.galleryTop - ROOM.deck
+  spots.forEach((s, i) => balusters.setAt(i, { position: [s.x, Y + ROOM.deck + bh / 2, s.z], scale: [0.05, bh, 0.05] }))
+  balusters.commit()
+  lantern.push(balusters)
+
+  // пол комнаты и палуба галереи — один восьмигранник; лампа — пьедестал, светящаяся линза, колпак.
+  // С плана ночи лампа за спиной камеры, видна только на проезде (`intro.ts`): луч бьёт из неё.
+  const L = ROOM.lens
   lantern.push(
-    Mesh.box({ name: "lantern-rail", position: [LAMP.x, LAMP.y - 0.15, LAMP.z - R + 0.1], scale: [4, 0.07, 0.07], material: brass, castShadows: false }),
-    Mesh.plane({
-      name: "lantern-glass",
-      normal: [0, 0, 1],
-      position: [LAMP.x, LAMP.y + 0.5, LAMP.z - R],
-      scale: [14, 6, 1],
-      material: Material.unlit({ color: FRAME.glass, transparent: true }),
-      castShadows: false,
-    }),
+    Mesh.cylinder({ name: "lantern-floor", radius: ROOM.galleryR + 0.25, edges: 8, position: [LAMP.x, Y + ROOM.deck - 0.06, LAMP.z], eulerAngles: [0, 22.5, 0], scale: [1, 0.12, 1], material: wall, castShadows: false }),
+    Mesh.cylinder({ name: "lamp-pedestal", radiusBottom: 0.42, radiusTop: 0.24, edges: 8, position: [LAMP.x, Y + (ROOM.deck - L.h / 2) / 2, LAMP.z], scale: [1, -L.h / 2 - ROOM.deck, 1], material: brass, castShadows: false }),
+    Mesh.cylinder({ name: "lamp-lens", radius: L.r, edges: 12, position: [LAMP.x, Y, LAMP.z], scale: [1, L.h, 1], material: Material.lit({ color: C.lens, roughness: 0.2, emissive: L.glow }), castShadows: false }),
+    Mesh.cylinder({ name: "lamp-cap", radiusBottom: L.r * 0.7, radiusTop: 0.06, edges: 12, position: [LAMP.x, Y + L.h / 2 + 0.15, LAMP.z], scale: [1, 0.3, 1], material: brass, castShadows: false }),
   )
+
   scene.add(...lantern)
 }
 

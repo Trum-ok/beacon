@@ -8,7 +8,7 @@ import { clock } from "../core/clock"
 import { BEAM, LAMP, WAVE, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
 import { lamp, spot, weather } from "../core/state"
-import { CAMERA } from "./world"
+import { CAMERA, WINDOW_DEPTH } from "./world"
 
 const LIGHT = {
   /** Тёплый свет лампы (sRGB). */
@@ -43,7 +43,9 @@ const beamTexture = (): Texture => {
   const px = new Uint8Array(W * H * 4)
   for (let j = 0; j < H; j++) {
     const v = 1 - (j + 0.5) / H // на desktop v = 0 — последний ряд данных
-    const along = LIGHT.coneNear + (LIGHT.coneFar - LIGHT.coneNear) * Math.pow(v, 0.7)
+    // у стекла окна луч проявляется плавно, а не обрезанной кромкой
+    const fadeIn = Math.min(1, v / 0.1)
+    const along = (LIGHT.coneNear + (LIGHT.coneFar - LIGHT.coneNear) * Math.pow(v, 0.7)) * fadeIn * fadeIn * (3 - 2 * fadeIn)
     for (let i = 0; i < W; i++) {
       const u = (i + 0.5) / W
       const across = Math.pow(Math.max(0, 1 - Math.abs(2 * u - 1)), 1.3)
@@ -156,9 +158,12 @@ export class Beam extends System<"beam"> {
     const dz = s.z - from[2]
     const len = Math.hypot(dx, dy, dz)
 
-    // трапеция лежит вдоль луча и повёрнута плоскостью к камере (up-hint — направление на камеру)
-    this.cone.position = [from[0], from[1], from[2]]
-    this.cone.scale = [R, 1, len]
+    // трапеция начинается у стекла окна (`WINDOW_DEPTH` от фонаря по горизонтали), а не в фонаре:
+    // внутри фонарной комнаты, у самой камеры, её яркий конец резала бы стена под окном;
+    // лежит вдоль луча и повёрнута плоскостью к камере (up-hint — направление на камеру)
+    const k0 = Math.min(0.5, WINDOW_DEPTH / Math.max(1, Math.hypot(dx, dz)))
+    this.cone.position = [from[0] + dx * k0, from[1] + dy * k0, from[2] + dz * k0]
+    this.cone.scale = [R, 1, len * (1 - k0)]
     this.cone.lookAt([s.x, 0, s.z], "-z", [
       CAMERA.at[0] - (from[0] + dx / 2),
       CAMERA.at[1] - (from[1] + dy / 2),
