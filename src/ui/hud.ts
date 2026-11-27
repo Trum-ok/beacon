@@ -2,7 +2,7 @@
 // экран «продолжить» на паузе (касание → `continueNight()` → `recenter`).
 import { bus, type Stage } from "../core/events"
 import { continueNight, STAGES } from "../core/night"
-import { docked, flash, nightTime, phase } from "../core/state"
+import { docked, flash, nightTime, phase, stage } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
@@ -20,6 +20,15 @@ const STAGE_CARD: Record<Stage, [string, string]> = {
   rain: ["Дождь", "течение сносит тех, кто без света"],
   storm: ["Шторм", "молния на миг покажет весь залив"],
   dawn: ["Светает", "ещё немного — и утро"],
+}
+
+/** Погода сейчас — постоянно в плашке ночи: короткое имя и цвет отрезка дорожки. */
+const WEATHER_BADGE: Record<Stage, [string, string]> = {
+  calm: ["Тихо", "#ffe3a8"],
+  fog: ["Туман", "#c9d6ee"],
+  rain: ["Дождь", "#8fc3ff"],
+  storm: ["Шторм", "#c7a6ff"],
+  dawn: ["Светает", "#ffc59a"],
 }
 
 /** Виджет HUD поверх сцены. Подключает `src/boot.ts`. */
@@ -50,8 +59,20 @@ export const mountHud = (scene: Scene): void => {
       left: Math.round((TRACK * r.from) / dawnAt) - 1, bgColor: "rgba(255,244,220,0.55)",
     }),
   )
+  // отрезок текущего этапа — светится цветом погоды, видно, сколько ещё до следующей
+  const seg = () => {
+    const i = STAGES.findIndex((r) => r.stage === stage.value)
+    const from = STAGES[i]?.from ?? 0
+    const to = Math.min(dawnAt, STAGES[i + 1]?.from ?? dawnAt)
+    return { x: Math.round((TRACK * from) / dawnAt), w: Math.max(0, Math.round((TRACK * (to - from)) / dawnAt)) }
+  }
+  const color = () => WEATHER_BADGE[stage.value][1]
   const track = UIBox(
     UIBox().style({ position: "absolute", left: 0, top: 2, width: TRACK, height: 2, borderRadius: 1, bgColor: "rgba(242,245,255,0.28)" }),
+    UIBox().style({
+      position: "absolute", top: 1, height: 4, borderRadius: 2, opacity: 0.55,
+      left: () => seg().x, width: () => seg().w, bgColor: color,
+    }),
     UIBox().style({ position: "absolute", left: 0, top: 2, height: 2, borderRadius: 1, bgColor: "#ffe3a8", width: () => Math.round(TRACK * k()) }),
     ...ticks,
     UIBox().style({
@@ -59,17 +80,27 @@ export const mountHud = (scene: Scene): void => {
       left: () => Math.round(TRACK * k()) - 5,
     }),
   ).style({ width: TRACK, height: 6, mt: 5 })
-  const toDawn = UIWidget(
-    UIColumn(
+  const weatherName = UIText(() => WEATHER_BADGE[stage.value][0])
+    .named("hud-weather")
+    .style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 17, color })
+  const plaque = UIColumn(
+    UIRow(
+      weatherName,
+      UIText("·").style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "rgba(255,244,220,0.55)", mx: 6 }),
       UIText(() => {
         const t = Math.ceil(left())
         return t > 0 ? `до рассвета ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "светает"
       })
         .named("hud-dawn")
         .style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8" }),
-      track,
-    ).style({ alignItems: "flex-end", bgColor: "rgba(10,20,44,0.45)", px: 12, pt: 5, pb: 8, borderRadius: 14 }),
+    ).style({ alignItems: "center" }),
+    track,
   ).style({
+    alignItems: "flex-end", px: 12, pt: 5, pb: 8, borderRadius: 14,
+    // во вспышку молнии фон плотнеет, как у карточки этапа
+    bgColor: () => `rgba(10,20,44,${(0.45 + 0.4 * Math.min(1, flash.value * 2)).toFixed(2)})`,
+  })
+  const toDawn = UIWidget(plaque).style({
     top: "max(safe-top, 12px)", right: SIDE_R,
     display: () => (inNight() ? "flex" : "none"),
   })
@@ -86,10 +117,13 @@ export const mountHud = (scene: Scene): void => {
     bgColor: () => `rgba(10,20,44,${(0.58 + 0.34 * Math.min(1, flash.value * 2)).toFixed(2)})`,
   })
   const stageWidget = UIWidget(card).style({
-    top: 8, left: 0, right: 0, alignItems: "center",
+    // по центру свободного неба между «в гавани N» и плашкой ночи — не наползает на них
+    top: 8, left: 150, right: 270, alignItems: "center",
     display: () => (phase.value === "night" ? "flex" : "none"),
   })
   bus.on("stage", (s) => {
+    // смена погоды — плашка коротко вздрагивает, имя этапа остаётся на виду
+    if (s !== "calm") plaque.animateTo({ transform: ["scale(1)", "scale(1.12)", "scale(1)"], duration: 700 })
     const [t, line] = STAGE_CARD[s]
     cardTitle.text = t
     cardLine.text = line
