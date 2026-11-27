@@ -47,7 +47,9 @@ const order = (len: number, seed: number, key: string): number[] => {
 const times = (n: number): string =>
   n === 1 ? "Разок" : n === 2 ? "Дважды" : n === 3 ? "Трижды" : n < 5 ? `${n} раза` : `${n} раз`
 
-type Voice = { clean: string[]; lost: string[]; rock: string[]; both: string[] }
+/** Случаи спасённого (`clean` / `lost` / `rock` / `both`) и разбитого: `wreck` — у камней `{rock}`,
+ *  `wreckSea` — скала без имени. Разбитые пишут из шлюпки: лодку оставили, все целы. */
+type Voice = { clean: string[]; lost: string[]; rock: string[]; both: string[]; wreck: string[]; wreckSea: string[] }
 type Case = keyof Voice
 
 /** Рыбак — простой и тёплый. `{times}` — в начале фразы; `{rock}` — имя скалы, без склонения. */
@@ -92,6 +94,17 @@ const FISHING: Voice = {
     "{times} нас сносило, «{rock}» видели совсем близко. Дома теперь, греемся.",
     "{times} теряли луч, мимо камней «{rock}» шли на цыпочках. Добрая у вас вахта, смотритель.",
   ],
+  wreck: [
+    "Лодку оставили на камнях «{rock}», сами — в шлюпку и к вашему огню. Все целы, спасибо.",
+    "Камни «{rock}» нашу лодку не отпустили. Зато шлюпка дошла — греемся у вас на причале.",
+    "На «{rock}» сели крепко, а шлюпка не подвела. Новую лодку справим, люди-то целы.",
+    "У камней «{rock}» лодка легла на бок. Догребли на шлюпке по вашему свету. Кланяемся.",
+  ],
+  wreckSea: [
+    "Лодку оставили на камнях, сами — в шлюпку и к вашему огню. Все целы, спасибо.",
+    "Камни нашу лодку не отпустили. Зато шлюпка дошла — греемся у вас на причале.",
+    "Сели на камни крепко, а шлюпка не подвела. Новую лодку справим, люди-то целы.",
+  ],
 }
 
 /** Грузовой капитан — сухой и вежливый. */
@@ -128,12 +141,24 @@ const CARGO: Voice = {
     "{times} теряли видимость, «{rock}» — на малой дистанции. Всё штатно благодаря вам.",
     "{times} сносило, у камней «{rock}» было тесно. Груз и люди целы. Благодарю смотрителя.",
   ],
+  wreck: [
+    "Судно село на камни «{rock}». Команда эвакуирована на шлюпке, потерь нет. Благодарю маяк.",
+    "Посадка на камни «{rock}». Экипаж в шлюпке дошёл до гавани по вашему лучу. Признателен.",
+  ],
+  wreckSea: [
+    "Судно село на камни. Команда эвакуирована на шлюпке, потерь нет. Благодарю маяк.",
+    "Посадка на камни. Экипаж в шлюпке дошёл до гавани по вашему лучу. Признателен.",
+  ],
 }
 
 const caseOf = (s: Ship): Case => {
   const rock = s.nearMiss?.trim()
+  if (s.outcome === "wrecked") return rock ? "wreck" : "wreckSea"
   return s.lostTimes > 0 && rock ? "both" : s.lostTimes > 0 ? "lost" : rock ? "rock" : "clean"
 }
+
+/** Кто пишет записку на рассвете: спасённые и команды разбитых (из шлюпки); пережидающие — нет. */
+export const writesNote = (s: Ship): boolean => s.outcome === "docked" || s.outcome === "wrecked"
 
 const groupOf = (s: Ship): { key: string; list: string[] } => {
   const voice = s.kind === "cargo" ? "cargo" : "fishing"
@@ -164,19 +189,20 @@ const LOGS = {
     "Ни одного корабля за ночь. Протёр линзу, завёл рукоять, послушал море.",
     "Тихая вахта: ни паруса, ни огонька. Значит, все сидят по домам — и славно.",
   ],
+  // имён — одно-два, не перечень: {hero} — дольше всех плутал, {first} / {last} — пришёл первым / последним
   all: [
-    "Все до одного дома: {names}. Фонарь можно гасить, чайник — ставить.",
-    "Ночь была долгая, но к утру в гавани все: {names}. Хорошая вахта.",
-    "Привёл всех: {names}. Колокол звонил не зря. Теперь можно и вздремнуть.",
-    "Гавань полна: {names}. Шторм ушёл, а огни на причале ещё горят.",
-    "К рассвету у причала все: {names}. Залив спокоен, фонарь своё отработал.",
+    "Все до одного дома. Дольше всех плутали на «{hero}» — и те у причала. Фонарь можно гасить, чайник — ставить.",
+    "Ночь была долгая, но гавань полна. На «{hero}» теряли луч чаще других, а всё ж пришли. Хорошая вахта.",
+    "Привёл всех. Последними швартовались на «{last}» — колокол звонил не зря. Теперь можно и вздремнуть.",
+    "Первыми пришли на «{first}», последними — на «{last}». Шторм ушёл, а огни на причале ещё горят.",
+    "К рассвету у причала все. Залив спокоен, фонарь своё отработал.",
   ],
   some: [
-    "В гавани {names}. {rest} Утро всех соберёт.",
-    "Дома {names}. {rest} Фонарь отдохнёт до вечера.",
-    "К утру пришли {names}. {rest} Все живы — а это главное.",
-    "У причала {names}. {rest} Ночь была неспокойная, да обошлось.",
-    "Довёл {names}. {rest} Завтра ночью снова зажгу фонарь.",
+    "В гавани {saved} из {of}. На «{hero}» плутали дольше всех, но дошли. {rest} Утро всех соберёт.",
+    "Первыми пришли на «{first}». {rest} Фонарь отдохнёт до вечера.",
+    "К утру у причала {saved} из {of}. {rest} Все живы — а это главное.",
+    "Последними швартовались на «{last}». {rest} Ночь была неспокойная, да обошлось.",
+    "Довёл {saved} из {of}. {rest} Завтра ночью снова зажгу фонарь.",
   ],
   none: [
     "Этой ночью шторм был сильнее фонаря. {rest} Все целы — а это главное.",
@@ -186,12 +212,11 @@ const LOGS = {
   ],
 }
 
-const list = (names: string[]): string =>
-  names.length <= 1 ? names.join("") : names.slice(0, -1).join(", ") + " и " + names[names.length - 1]
-
-/** Журнал смотрителя по итогу ночи. */
+/** Журнал смотрителя по итогу ночи: исходы и одно-два имени (не перечень флота). */
 export const fallbackLog = (r: NightReport): string => {
-  const docked = r.ships.filter((s) => s.outcome === "docked").map((s) => `«${s.name}»`)
+  const home = r.ships.filter((s) => s.outcome === "docked")
+  const docked = home.map((s) => s.name)
+  const hero = home.reduce<Ship | null>((b, s) => (!b || s.lostTimes > b.lostTimes ? s : b), null)
   const wrecked = r.ships.filter((s) => s.outcome === "wrecked").length
   const waited = r.ships.filter((s) => s.outcome === "waited").length
   const rest = [
@@ -200,15 +225,31 @@ export const fallbackLog = (r: NightReport): string => {
   ].filter(Boolean).join(" ")
   const key: keyof typeof LOGS =
     r.ships.length === 0 ? "empty" : docked.length === r.ships.length ? "all" : docked.length > 0 ? "some" : "none"
-  const text = LOGS[key][order(LOGS[key].length, r.seed, `log.${key}`)[0]]
-  return cleanLine(text.replace("{names}", list(docked)).replace("{rest}", rest), LOG_MAX)
+  // «дольше всех плутали» — только если и правда плутали; иначе вариант без {hero}
+  const pool = LOGS[key].filter((t) => !t.includes("{hero}") || (hero?.lostTimes ?? 0) > 0)
+  const text = pool[order(pool.length, r.seed, `log.${key}`)[0]]
+  return cleanLine(
+    text
+      .replace("{hero}", hero?.name ?? "")
+      .replace("{first}", docked[0] ?? "")
+      .replace("{last}", docked[docked.length - 1] ?? "")
+      .replace("{saved}", String(docked.length))
+      .replace("{of}", String(r.ships.length))
+      .replace("{rest}", rest)
+      .replace(/\s+/g, " "),
+    LOG_MAX,
+  )
 }
 
-/** Записки спасённых по порядку флота: каждый следующий в группе берёт следующий вариант ночи. */
+/** Журнал ИИ, который перечисляет флот (больше двух имён кораблей), — не журнал, а список. */
+const listsShips = (log: string, r: NightReport): boolean =>
+  r.ships.filter((s) => s.name.trim() && log.includes(s.name)).length > 2
+
+/** Записки по порядку флота (спасённые и команды разбитых): каждый следующий в группе берёт следующий вариант ночи. */
 const fallbackNotes = (r: NightReport): { ship: string; options: string[] }[] => {
   const taken = new Map<string, number>()
   return r.ships
-    .filter((s) => s.outcome === "docked")
+    .filter(writesNote)
     .map((s) => {
       const { key } = groupOf(s)
       const k = taken.get(key) ?? 0
@@ -264,7 +305,8 @@ export const cleanDawn = (d: Dawn, r: NightReport): Dawn | null => {
     const text = cleanLine(n?.text ?? "", NOTE_MAX)
     if (ship && text && !byShip.has(ship)) byShip.set(ship, text)
   }
-  const log = cleanLine(d?.log ?? "", LOG_MAX)
+  const raw = cleanLine(d?.log ?? "", LOG_MAX)
+  const log = listsShips(raw, r) ? "" : raw
   const names = r.ships.flatMap((s) => [s.name, s.nearMiss ?? ""])
   const kept: Set<string>[] = []
   let fromAi = 0

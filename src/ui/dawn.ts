@@ -12,7 +12,7 @@ const body = font("nunito")
 const INK = "#3a2c4a"
 const SOFT = "#6b5a78"
 
-/** Сколько записок помещается рядом с итогом на 844×390; остальные — строкой «и ещё N». */
+/** Сколько записок помещается рядом с итогом на 844×390; остальные — за кнопкой «и ещё N». */
 const NOTES_SHOWN = 3
 const NOTES_CHARS = 240
 /** В альбоме журнал делит экран с пейзажем — записок меньше. */
@@ -31,6 +31,44 @@ const keeperLine = (saved: number, of: number): string =>
       : saved > 0
         ? "Кто-то дома, кто-то пережидает в бухте — утро всех соберёт."
         : "Этой ночью шторм был сильнее, но все целы и ждут утра."
+
+/** Какая страница записок открыта (листает «и ещё N»). */
+const notePage = signal(0)
+
+/** Корабль итога по имени записки (`report` — исход, камни, сколько терял луч). */
+const shipOf = (name: string) => report.value?.ships.find((s) => s.name === name)
+const fromLifeboat = (name: string): boolean => shipOf(name)?.outcome === "wrecked"
+
+/** Порядок показа записок: первой — команда из шлюпки, дальше — с камнями, которых ещё не было,
+ *  и с исходом, которого ещё не было (терял луч / прошёл без приключений); остальные — следом по флоту. */
+const pickOrder = <T extends { ship: string }>(notes: T[]): T[] => {
+  const kind = (x: T): string => {
+    const s = shipOf(x.ship)
+    return !s ? "clean" : s.outcome === "wrecked" ? "wreck" : s.lostTimes > 0 ? "lost" : "clean"
+  }
+  const left = [...notes]
+  const out: T[] = []
+  const kinds = new Set<string>()
+  const rocksSeen = new Set<string>()
+  const score = (x: T): number => {
+    const k = kind(x)
+    const rock = shipOf(x.ship)?.nearMiss?.trim() ?? ""
+    return (k === "wreck" && !kinds.has(k) ? 4 : 0) + (rock && !rocksSeen.has(rock) ? 2 : 0) + (!kinds.has(k) ? 1 : 0)
+  }
+  while (left.length) {
+    let bi = 0
+    for (let i = 1; i < left.length; i++) if (score(left[i]) > score(left[bi])) bi = i
+    const x = left.splice(bi, 1)[0]
+    out.push(x)
+    kinds.add(kind(x))
+    const rock = shipOf(x.ship)?.nearMiss?.trim()
+    if (rock) rocksSeen.add(rock)
+  }
+  return out
+}
+
+const word = (k: number): string =>
+  k % 10 === 1 && k % 100 !== 11 ? "записка" : k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14) ? "записки" : "записок"
 
 /** Виджет итога поверх сцены (виден в `phase` = `dawn`). Подключает `src/boot.ts`. */
 export const mountDawn = (scene: Scene): void => {
@@ -64,33 +102,57 @@ export const mountDawn = (scene: Scene): void => {
           : []),
       ]
     }
-    // в альбоме рядом с пейзажем — меньше записок; длинные — по 3 строки, но хотя бы одна
+    // страницы (в альбоме рядом с пейзажем — меньше записок; хотя бы одна) в порядке `pickOrder`:
+    // сначала разные исходы и камни, потом остальные; «и ещё N» листает дальше, с последней — к первой
     const max = portrait.value ? NOTES_SHOWN : NOTES_SHOWN_WIDE
     const cap = portrait.value ? NOTES_CHARS : NOTES_CHARS_WIDE
-    const shown: typeof n.notes = []
-    let chars = 0
-    for (const x of n.notes) {
-      if (shown.length >= max || (shown.length > 0 && chars + x.text.length > cap)) break
-      shown.push(x)
-      chars += x.text.length
+    const all = pickOrder(n.notes)
+    const pages: (typeof all)[] = []
+    for (let i = 0; i < all.length; ) {
+      const page: typeof all = []
+      let chars = 0
+      while (i < all.length && page.length < max && (page.length === 0 || chars + all[i].text.length <= cap)) {
+        chars += all[i].text.length
+        page.push(all[i++])
+      }
+      pages.push(page)
     }
-    const more = n.notes.length - shown.length
+    const p = pages.length ? notePage.value % pages.length : 0
+    const shown = pages[p] ?? []
+    const more = all.length - pages.slice(0, p + 1).reduce((a, pg) => a + pg.length, 0)
     return [
       head,
       UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 3 }),
       ...shown.map((x, i) =>
         UIColumn(
           UIText(x.text).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK }),
-          UIText(`— капитан «${x.ship}»`).style({ fontFamily: body, fontSize: 14, fontWeight: 700, color: "#c2552e", mt: 1 }),
+          UIText(fromLifeboat(x.ship) ? `— команда «${x.ship}», из шлюпки` : `— капитан «${x.ship}»`)
+            .style({ fontFamily: body, fontSize: 14, fontWeight: 700, color: "#c2552e", mt: 1 }),
         ).named(`dawn-note-${i}`).style({ mt: 6, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
       ),
-      ...(more > 0
-        ? [UIText(`и ещё ${more} ${more === 1 ? "записка" : more < 5 ? "записки" : "записок"}`).style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 5 })]
+      ...(pages.length > 1
+        ? [
+            // кнопка — внизу панели постоянной высоты: при листании не прыгает
+            UIBox().style({ flex: 1 }),
+            UIButton(
+              UIText(more > 0 ? `и ещё ${more} ${word(more)} ›` : "‹ к первым запискам").style({
+                fontFamily: body, fontSize: 14, fontWeight: 700, color: "#b04a26",
+              }),
+            )
+              .named("dawn-more")
+              .style({
+                mt: 6, height: 36, px: 14, borderRadius: 18, alignSelf: "flex-start", justifyContent: "center",
+                bgColor: "rgba(194,85,46,0.16)", borderWidth: 1.5, borderColor: "rgba(194,85,46,0.55)",
+              })
+              .onClick(() => (notePage.value = more > 0 ? p + 1 : 0)),
+          ]
         : []),
     ]
   }).style({
-    alignSelf: "stretch", bgColor: "rgba(255,248,236,0.78)", borderRadius: 14, px: 14, py: 10, mt: 10,
+    alignSelf: "stretch", bgColor: "rgba(255,248,236,0.9)", borderRadius: 14, px: 14, py: 10, mt: 10,
     maxHeight: () => (portrait.value ? 420 : 236),
+    // в альбоме высота постоянная — страницы записок разной длины, панель не скачет
+    height: () => (portrait.value ? "auto" : 236),
   })
 
   // журнал и кнопка — после посадки камеры; счёт — сразу
@@ -114,6 +176,7 @@ export const mountDawn = (scene: Scene): void => {
     pr: () => (portrait.value ? "max(comfort-right, 24px)" : "max(comfort-right, 48px)"),
   })
   bus.on("dawn", () => {
+    notePage.value = 0
     score.style.opacity = 0
     score.animateTo({ opacity: 1, duration: FADE_MS })
     for (const x of [after, veil]) x.style.opacity = 0

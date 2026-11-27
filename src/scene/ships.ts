@@ -22,6 +22,10 @@ const BOAT = {
   /** с — между появлениями кораблей (плюс случайная добавка `spawnJitter`). */
   spawnGap: 5,
   spawnJitter: 4,
+  /** с — после крушения новый не появляется (крушение — главный кадр, луч на нём); м — и потом
+   *  не у горизонта прямо за разбитым (в перспективе встал бы над ним). */
+  wreckQuiet: 3,
+  wreckColumn: 9,
   /** м — ближе этого к цели корабль сбавляет ход (не кружит вокруг пятна). */
   arrive: 5,
   /** м — если пятно ближе этого к воротам, корабль в луче правит прямо в ворота. */
@@ -41,6 +45,11 @@ const BOAT = {
   /** с — всплеск крушения: вспышка и кольца пены в точке удара; сколько показана скала после удара. */
   splash: 3.6,
   rockReveal: 4,
+  /** Брызги удара: капель, м/с вверх и вбок, с — сколько летят. */
+  drops: 12,
+  dropUp: 7,
+  dropOut: 3.2,
+  dropLife: 1.3,
   /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) у берега; к горизонту
    *  крупнее — ×(1 + farScale) у дальнего края: силуэт читается и там. */
   size: 1.8,
@@ -48,6 +57,8 @@ const BOAT = {
   farScale: 0.9,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
   dockSize: 0.95,
+  /** с — гаснет у причала, когда место занял новый (входящему туда идти дольше — не налезают). */
+  leave: 1.2,
   /** Гц и доля «горит» — мигание фонаря потерянного (заметное: гаснет целиком). */
   blinkHz: 1.1,
   blinkOn: 0.5,
@@ -60,7 +71,7 @@ const BOAT = {
 const LOOK = {
   lanternLost: "#ffa955",
   lanternLit: "#fff1c4",
-  glowLost: "#ffb36a20",
+  glowLost: "#ffb36a48",
   glowLit: "#fff0c02c",
   flags: ["#ff5a4a", "#ffd23c", "#4ad0ff", "#7dff8a", "#ff7ad9"],
   lifeLamp: "#ffd36b",
@@ -103,18 +114,23 @@ type Boat = {
   sunk: number
   /** Номер прихода в гавань (0, 1, …; −1 — не в гавани): по нему место у причала. */
   dock: number
+  /** с — сколько гаснет у причала после того, как его место занял новый (0 — стоит). */
+  leave: number
   lifeboat: Node | null
   lifeboatAt: { x: number; z: number }
   /** Шлюпка: 0 — гребёт к воротам, 1 — за воротами к причалу, 2 — дошла (скрыта). */
   lifeboatLeg: number
   oars: Node[]
   /** Всплеск крушения: короткая вспышка и два кольца пены контуром (пока идёт `splash` с). */
-  splash: { flash: Mesh; ring: Mesh; ring2: Mesh; at: { x: number; z: number } } | null
+  splash: { flash: Mesh; ring: Mesh; ring2: Mesh; drops: Mesh[]; at: { x: number; z: number } } | null
 }
 
-/** Места у причала: носом к пирсу, три в ряд вплотную к нему, второй ряд — за кормой первого
- *  (сдвиг по x от середины гавани, ряд от пирса). Лодка у причала 1,6 × 3,5 м (`dockSize`). */
-const DOCK_SLOTS: [number, number][] = [[0, 0], [-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1], [0, 1]]
+/** Места у причала: носом к пирсу, по две в колонку вдоль каждого мола (сдвиг по x от середины
+ *  гавани, ряд от пирса). Середина — проход: входящий идёт по нему и ни на кого не налезает; с общего
+ *  плана четыре силуэта читаются по отдельности, пять и больше слипаются. Лодка 1,6 × 3,5 м (`dockSize`). */
+const DOCK_SLOTS: [number, number][] = [[-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1]]
+/** Места, которые занимают по кругу после того, как все заняты: к ним путь от ворот свободен. */
+const DOCK_ROTATE = [2, 3]
 /** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
 const DOCK = { bow: 0.35, row: 3.8 }
 
@@ -230,6 +246,7 @@ export class Ships extends System<"ships"> {
       glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
       lifeLamp: Material.unlit({ color: LOOK.lifeLamp }),
+      drop: Material.unlit({ color: LOOK.splash }),
       hull: Material.lit({ map: paletteTexture(BOAT_PALETTE), roughness: 0.85, doubleSided: true }),
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
@@ -286,10 +303,11 @@ export class Ships extends System<"ships"> {
 
   private removeSplash(b: Boat): void {
     if (!b.splash) return
-    this.scene.remove(b.splash.flash, b.splash.ring, b.splash.ring2)
+    this.scene.remove(b.splash.flash, b.splash.ring, b.splash.ring2, ...b.splash.drops)
     b.splash.flash.destroy()
     b.splash.ring.destroy()
     b.splash.ring2.destroy()
+    for (const d of b.splash.drops) d.destroy()
     b.splash = null
   }
 
@@ -320,7 +338,12 @@ export class Ships extends System<"ships"> {
     let x = 0
     for (let i = 0; i < 12; i++) {
       x = BAY.left + 6 + r() * (BAY.right - BAY.left - 12)
-      if (rocks.every((rk) => Math.hypot(rk.x - x, rk.z - z) > rk.r + SHIP.warnRadius + 3)) break
+      const sinking = this.boats.filter((o) => o.info.state === "wrecked" && o.sunk < BOAT.sink)
+      if (
+        rocks.every((rk) => Math.hypot(rk.x - x, rk.z - z) > rk.r + SHIP.warnRadius + 3) &&
+        sinking.every((o) => Math.abs(o.x - x) > BOAT.wreckColumn)
+      )
+        break
     }
     const tx = -14 + r() * 28
     const h = Math.atan2(tx - x, BAY.near - z)
@@ -337,6 +360,7 @@ export class Ships extends System<"ships"> {
       warned: new Set(),
       sunk: 0,
       dock: -1,
+      leave: 0,
       lifeboat: null,
       lifeboatAt: { x, z },
       lifeboatLeg: 0,
@@ -487,9 +511,14 @@ export class Ships extends System<"ships"> {
       })
     const ring = foam()
     const ring2 = foam()
-    this.scene.add(flash, ring, ring2)
-    b.splash = { flash, ring, ring2, at }
+    // брызги: капли веером вверх из точки удара (летят по `draw`, без ГПСЧ — ночь та же)
+    const drops = Array.from({ length: BOAT.drops }, () =>
+      Mesh.sphere({ name: "wreck-drop", radius: 0.28, position: [at.x, 1, at.z], material: this.mats.drop, castShadows: false }),
+    )
+    this.scene.add(flash, ring, ring2, ...drops)
+    b.splash = { flash, ring, ring2, drops, at }
     revealRock(i, BOAT.rockReveal)
+    this.spawnIn = Math.max(this.spawnIn, BOAT.wreckQuiet)
     evt("wreck", b.info.id, "rock=" + i, "x=" + at.x.toFixed(1), "z=" + at.z.toFixed(1))
     this.setState(b, "wrecked")
   }
@@ -499,24 +528,27 @@ export class Ships extends System<"ships"> {
     b.h = wrap(b.h + Math.max(-max, Math.min(max, wrap(target - b.h))))
   }
 
-  /** Место у причала по номеру прихода: сначала шесть мест по порядку; дальше новый встаёт на место
-   *  во втором ряду (ближе к воротам — путь к нему ничего не пересекает), а прежний там уходит со сцены. */
+  /** Место у причала по номеру прихода: сначала все места по порядку; дальше новый встаёт на место
+   *  из `DOCK_ROTATE` (путь к нему от ворот свободен), а прежний там гаснет и уходит со сцены. */
   private slotOf(dock: number): number {
     const n = DOCK_SLOTS.length
-    return dock < n ? dock : 3 + ((dock - n) % 3)
+    return dock < n ? dock : DOCK_ROTATE[(dock - n) % DOCK_ROTATE.length]
   }
 
-  /** Ушёл ли со сцены: его место во втором ряду занял пришедший позже. */
+  /** Его место занял пришедший позже: гаснет (`BOAT.leave` с) и уходит со сцены. */
   private displaced(b: Boat): boolean {
     if (b.dock < 0) return false
     const slot = this.slotOf(b.dock)
-    if (slot < 3) return false
     for (let d = b.dock + 1; d < this.docked; d++) if (this.slotOf(d) === slot) return true
     return false
   }
 
   /** В гавани: дальше сам — к своему месту у причала, сбавляя ход; у места разворачивается носом к пирсу. */
   private harborStep(b: Boat, dt: number): void {
+    if (this.displaced(b)) {
+      b.leave += dt
+      return
+    }
     const [dx, row] = DOCK_SLOTS[this.slotOf(b.dock)]
     const tx = GATE.x + dx
     const len = 3.69 * BOAT.dockSize
@@ -621,13 +653,16 @@ export class Ships extends System<"ships"> {
         y -= 3.4 * k * k
         b.node.visible = k < 1
       }
-      b.node.position = [b.x, y, b.z]
-      // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края; за воротами — к размеру у причала
+      // место занял новый: тонет в тени причала и гаснет
+      const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
+      b.node.position = [b.x, y - 0.8 * fade, b.z]
+      // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края; у ворот — уже к размеру
+      // у причала (внутрь входит маленькой — не налезает на стоящих у молов)
       const open = BOAT.size * (1 + BOAT.farScale * farK(b.z))
-      const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + 1) / 4)) : 0
-      const sc = open + (BOAT.dockSize - open) * inK
+      const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + GATE_RADIUS) / GATE_RADIUS)) : 0
+      const sc = (open + (BOAT.dockSize - open) * inK) * (1 - 0.6 * fade)
       b.node.scale = sc
-      if (st === "docked") b.node.visible = !this.displaced(b)
+      if (st === "docked") b.node.visible = fade < 1
       b.node.eulerAngles = [pitch, deg(b.h), roll]
       boatsNow.push({ id: b.info.id, x: b.x, y, z: b.z, scale: sc, state: st })
       // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
@@ -639,13 +674,17 @@ export class Ships extends System<"ships"> {
             ? (this.t * BOAT.blinkHz + b.info.id * 0.37) % 1 < BOAT.blinkOn
             : true
       b.lantern.visible = on
-      b.glow.visible = on
+      // в гавани — без ореола: у причала огни стоят тесно и сливались бы в пятно
+      b.glow.visible = on && st !== "docked"
       const look = st === "docked" ? "docked" : steady ? "lit" : "lost"
       if (look !== b.look) {
         b.look = look
         b.lantern.material = steady ? this.mats.lanternLit : this.mats.lanternLost
         b.glow.material = steady ? this.mats.glowLit : this.mats.glowLost
         b.flag.visible = look === "docked"
+        // потерянный — тёмный корпус на тёмной воде: огонь крупнее и ореол шире, мигание видно издали
+        b.lantern.scale = look === "lost" ? 1.6 : 1
+        b.glow.scale = look === "lost" ? 2.6 : 1
       }
       // пена следом — только у идущего в луче; гуще на ходу
       const wakeOn = st === "lit" && b.speed > 0.8
@@ -653,7 +692,7 @@ export class Ships extends System<"ships"> {
       if (wakeOn) b.wake.material.color = "#ffffff" + hex2(40 + 150 * Math.min(1, b.speed / SHIP.speed))
       if (b.splash) {
         const k = Math.min(1, b.sunk / BOAT.splash)
-        b.splash.flash.scale = 0.6 + 1.4 * Math.min(1, k * 6)
+        b.splash.flash.scale = 0.8 + 2.6 * Math.min(1, k * 6)
         b.splash.flash.material.color = LOOK.splash + hex2(200 * Math.max(0, 1 - k * 3))
         // кольца — над пятном луча и гребнем волны; внешнее уходит за край пятна, на тёмную воду
         const sy = waveAt(b.splash.at.x, b.splash.at.z, t, wind).y + 0.3
@@ -663,6 +702,18 @@ export class Ships extends System<"ships"> {
         b.splash.ring.material.color = "#ffffff" + hex2(255 * (1 - k))
         b.splash.ring2.scale = 2 + 7 * k
         b.splash.ring2.material.color = "#ffffff" + hex2(240 * (1 - k * k))
+        // капли: веер по кругу, каждая своя высота; падают и прячутся под воду
+        const s = b.sunk
+        b.splash.drops.forEach((d, i) => {
+          const a = (i / b.splash!.drops.length) * Math.PI * 2 + 0.4
+          const up = BOAT.dropUp * (0.7 + 0.3 * ((i * 7) % 5) / 4)
+          const out = BOAT.dropOut * (0.6 + 0.4 * ((i * 3) % 4) / 3)
+          const dy = 1 + up * s - 4.9 * s * s
+          d.visible = s < BOAT.dropLife && dy > sy - 0.3
+          if (!d.visible) return
+          d.position = [b.splash!.at.x + Math.cos(a) * out * s, dy, b.splash!.at.z + Math.sin(a) * out * s]
+          d.scale = 1 - 0.5 * (s / BOAT.dropLife)
+        })
       }
       if (b.lifeboat && b.lifeboat.visible) {
         const p = b.lifeboatAt

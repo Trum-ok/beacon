@@ -14,8 +14,9 @@
     { "frames": 10, "expect": { "log": "[evt] ship 2 lost x=-15.7 z=-79.0" } },
     { "frames": 260, "expect": { "log": "[evt] ship 2 wrecked" } },
     { "frames": 30, "expect": { "log": "[evt] lifeboat 2" }, "screenshot": "ships-wreck.png" },
-    { "frames": 10, "expect": { "log": "[evt] ship 3 lost" } },
-    { "frames": 400, "expect": { "log": "[evt] call 3" }, "screenshot": "ships-lost.png" },
+    { "frames": 150 },
+    { "frames": 40, "expect": { "log": "[evt] ship 3 lost x=20.1 z=-79.0" } },
+    { "frames": 300, "expect": { "log": "[evt] ship 3 lit" }, "screenshot": "ships-lost.png" },
     { "frames": 450, "expect": { "log": "[evt] stage fog" }, "screenshot": "ships-fog.png" },
     { "frames": 250, "expect": { "log": "[evt] ship 3 docked" } },
     { "frames": 1, "expect": { "log": "[evt] lifeboat 2 harbor" } },
@@ -25,7 +26,7 @@
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
     { "frames": 172, "expect": { "log": "[evt] lightning" }, "screenshot": "ships-flash.png" },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "frames": 600, "expect": { "log": "[evt] dawn saved=3" } },
+    { "frames": 600, "expect": { "log": "[evt] dawn saved=4" } },
     { "frames": 1, "expect": { "log": "waited x=" }, "screenshot": "ships-dawn.png" }
   ]
 }

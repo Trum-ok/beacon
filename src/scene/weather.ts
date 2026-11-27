@@ -51,6 +51,11 @@ const FLASH = {
   veil: 0.22,
   /** Зигзаг виден, пока `flash` выше этой доли силы удара (первые доли секунды). */
   bolt: 0.45,
+  /** Удар: первые `peakFrames` кадров засветка сильнее (небо и кадр почти белые, свет ×2) — на видео
+   *  и на телефоне вспышку видно, а не только догадываешься по зигзагу. */
+  peakFrames: 3,
+  peakSky: 0.4,
+  peakVeil: 0.38,
 }
 
 /** Время волны, с: ночью — `nightTime` (корабли качаются в такт, `ships.ts` берёт то же), вне ночи
@@ -103,6 +108,9 @@ export class Weather extends System<"weather"> {
   private strikes = 0
   private boltOn = false
   private strikePower = 0
+  /** Кадров удара осталось (`FLASH.peakFrames` с события `lightning`). */
+  private peak = 0
+  private peakKey = 0
   private unsubs: (() => void)[] = []
   /** Текущая атмосфера — идёт к `ATMOS[этап]`; ключи — чтобы не перекрашивать без перемены. */
   private atm: Atmos = copyAtmos(ATMOS.calm)
@@ -187,6 +195,7 @@ export class Weather extends System<"weather"> {
       bus.on("lightning", (power) => {
         this.strikes += 1
         this.strikePower = power
+        this.peak = FLASH.peakFrames
         this.bolt.setGeometry(this.boltGeometry(this.strikes))
       }),
       // новая ночь — сразу вечер, без перетекания с рассвета
@@ -215,6 +224,7 @@ export class Weather extends System<"weather"> {
     this.rain(w.rain, w.wind)
     this.atmosphere()
     this.lightning(flash.value)
+    if (this.peak > 0) this.peak--
     this.fog()
   }
 
@@ -281,7 +291,7 @@ export class Weather extends System<"weather"> {
 
   /** Лунный свет и окружение: база этапа × вспышка молнии. */
   private lights(): void {
-    const k = Math.max(0, this.flashKey) / 20
+    const k = (Math.max(0, this.flashKey) / 20) * (this.peakKey > 0 ? 2 : 1)
     if (this.moon) this.moon.intensity = Math.round(this.atm.moonLux * (1 + FLASH.moon * k))
     this.scene.environmentIntensity = Math.round(this.atm.env * (1 + FLASH.env * k))
   }
@@ -443,15 +453,18 @@ export class Weather extends System<"weather"> {
 
   private lightning(f: number): void {
     const key = Math.round(Math.max(0, Math.min(1, f)) * 20)
-    if (key === this.flashKey) return
+    const pk = key > 0 ? this.peak : 0
+    if (key === this.flashKey && pk === this.peakKey) return
     const was = this.flashKey
     this.flashKey = key
+    this.peakKey = pk
     const k = key / 20
+    const boost = pk > 0 ? 1 : 0
     this.lights()
     this.sky.visible = k > 0
     this.veil.visible = k > 0
-    this.sky.material.color = "#dfe8ff" + hex2(255 * FLASH.sky * k)
-    this.veil.material.color = "#e8efff" + hex2(255 * FLASH.veil * k)
+    this.sky.material.color = "#dfe8ff" + hex2(255 * Math.min(1, FLASH.sky * k + FLASH.peakSky * boost))
+    this.veil.material.color = "#e8efff" + hex2(255 * Math.min(1, FLASH.veil * k + FLASH.peakVeil * boost))
     const boltOn = k > 0 && k >= this.strikePower * FLASH.bolt
     if (boltOn !== this.boltOn) {
       this.boltOn = boltOn

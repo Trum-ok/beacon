@@ -40,7 +40,7 @@ export const mountHud = (scene: Scene): void => {
   const pauseBtn = UIButton(bar(), bar())
     .named("pause")
     .style({
-      width: 40, height: 40, borderRadius: 20, bgColor: "rgba(10,20,44,0.45)",
+      width: 40, height: 40, borderRadius: 20, bgColor: "rgba(10,20,44,0.8)",
       flexDirection: "row", alignItems: "center", justifyContent: "center", mr: 8,
     })
     .onClick(() => {
@@ -60,7 +60,7 @@ export const mountHud = (scene: Scene): void => {
         .named("hud-docked")
         .style({
           fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8",
-          bgColor: "rgba(10,20,44,0.45)", px: 12, py: 5, borderRadius: 14,
+          bgColor: "rgba(10,20,44,0.8)", px: 12, py: 5, borderRadius: 14,
         }),
     ).style({ alignItems: "center" }),
   ).style({
@@ -118,7 +118,7 @@ export const mountHud = (scene: Scene): void => {
   ).style({
     alignItems: "flex-end", px: 12, pt: 5, pb: 8, borderRadius: 14,
     // во вспышку молнии фон плотнеет, как у карточки этапа
-    bgColor: () => `rgba(10,20,44,${(0.45 + 0.4 * Math.min(1, flash.value * 2)).toFixed(2)})`,
+    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * Math.min(1, flash.value * 2)).toFixed(2)})`,
   })
   const toDawn = UIWidget(plaque).style({
     top: "max(safe-top, 12px)", right: SIDE_R,
@@ -134,7 +134,7 @@ export const mountHud = (scene: Scene): void => {
   const card = UIColumn(cardTitle, cardLine).style({
     alignItems: "center", opacity: 0, px: 18, py: 5, borderRadius: 14,
     // молния заливает небо светом — на время `flash` фон плотнеет, текст не тонет
-    bgColor: () => `rgba(10,20,44,${(0.58 + 0.34 * Math.min(1, flash.value * 2)).toFixed(2)})`,
+    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * Math.min(1, flash.value * 2)).toFixed(2)})`,
   })
   const stageWidget = UIWidget(card).style({
     // по центру свободного неба между «в гавани N» и плашкой ночи — не наползает на них
