@@ -19,7 +19,7 @@ import { clock, Clock } from "../core/clock"
 import { BAY, FINGER, FLASH, GLASS, SMOOTH, TILT } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
-import { inputKind, phase, spot, type InputKind } from "../core/state"
+import { cranking, inputKind, phase, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
 import { aim, deadzone, startMotion, wrapDeg } from "./tilt"
 import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
@@ -504,7 +504,8 @@ export class Input extends System<"input"> {
       inputKind.value = this.source.kind
       evt("input", this.source.kind)
     }
-    if (a) this.target = toBay(a)
+    // пока крутят рукоять, наклон пятно не ведёт: свайп качает телефон, а луч должен стоять
+    if (a && !(cranking.value && this.source.kind === "tilt")) this.target = toBay(a)
     this.follow(dt)
     const gs = this.source.gestures?.() ?? []
     if (phase.value === "night") for (const g of gs) this.gesture(g)

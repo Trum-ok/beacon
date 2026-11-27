@@ -1,16 +1,17 @@
 // Заводная рукоять: круговой свайп заводит привод линзы (`lamp` → 1), завод убывает за `CRANK.charge` с.
 // Единственный писатель `lamp`; шлёт `crank` (каждый полный оборот), `lampLow` (долго нет касаний).
-// Держит экран: касание не реже раза в 8–10 с — наклон ОС активностью не считает.
+// Экран держит `app.setKeepAwake`; рукоять — ритм ночи: один оборот — полный завод на `CRANK.charge` с.
 //
 // Рукоять — круглый диск у правого нижнего края, под большой палец в горизонтальном хвате. Ручка
 // идёт за пальцем; завод — храповик: считается поворот в одну сторону (ту, куда пошёл палец), обратный
 // ход не заводит. Касание диска забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` скрыта.
-// Подсказка (точка бежит по кругу вокруг диска) — только при заводе ниже `LOW` и ~4 с в начале ночи, пока ни разу не крутили.
+// Подсказка (точка бежит по кругу вокруг диска) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
+// Ниже `CRANK.low` диск пульсирует — севшая лампа читается без текста. Пока палец на диске — `cranking`.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { inputKind, lamp, phase } from "../core/state"
+import { cranking, inputKind, lamp, phase } from "../core/state"
 
 /** Размеры диска, px. */
 const DIAL = 96
@@ -36,8 +37,6 @@ let lowSent = false
 /** рад — поворот с последнего полного оборота (копится между касаниями: полный оборот можно
  *  докрутить в несколько свайпов). */
 let turned = 0
-/** Завод, ниже которого видна подсказка «крути рукоять» (при полном заводе — ~5,6 с без касаний). */
-const LOW = 0.3
 /** с (игровые) — подсказка в начале ночи, пока игрок ни разу не крутил. */
 const INTRO_HINT = 4
 /** Игрок хоть раз крутил рукоять (за запуск) — вводная подсказка больше не нужна. */
@@ -48,7 +47,8 @@ const introOn = signal(false)
 /** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
 /** с — часы бега точки-подсказки вокруг диска; идут, пока подсказка видна. */
 const orbitT = signal(0)
-const hintOn = computed(() => phase.value === "night" && (introOn.value || lamp.value < LOW))
+const low = computed(() => phase.value === "night" && lamp.value < CRANK.low)
+const hintOn = computed(() => phase.value === "night" && (introOn.value || low.value))
 
 const wrapPi = (a: number): number => {
   while (a > Math.PI) a -= TAU
@@ -156,6 +156,16 @@ export const mountCrank = (scene: Scene): void => {
       boxShadow: () => `0 0 ${Math.round(6 + 22 * lamp.value)}px rgba(255,205,120,${(0.2 + 0.55 * lamp.value).toFixed(2)})`,
     })
 
+  // севшая лампа: диск дышит, пока не заведут
+  let pulsing = false
+  effect(() => {
+    const on = low.value
+    if (on === pulsing) return
+    pulsing = on
+    if (on) dial.animateTo({ transform: ["scale(1)", "scale(1.1)", "scale(1)"], duration: 900, loop: true })
+    else dial.animateTo({ transform: "scale(1)", duration: 150 })
+  })
+
   let armDeg = 0
   const setArm = (deg: number): void => {
     armDeg = deg
@@ -173,6 +183,7 @@ export const mountCrank = (scene: Scene): void => {
     .onTouchStart((ev) => {
       if (phase.value !== "night") return
       touched()
+      cranking.value = true
       shake.animateTo({ transform: "translateX(0px)", duration: 120 })
       const box = dial.getBoundingClientRect()
       const [sw, sh] = scene.camera.displaySize
@@ -212,12 +223,17 @@ export const mountCrank = (scene: Scene): void => {
       ev.track({
         claim: true,
         onMove: (p) => step(p.clientX, p.clientY),
-        onEnd: (p) => step(p.clientX, p.clientY),
+        onEnd: (p) => {
+          step(p.clientX, p.clientY)
+          cranking.value = false
+        },
+        onCancel: () => { cranking.value = false },
       })
     })
 
   bus.on("night", () => {
     lamp.value = 1
+    cranking.value = false
     idle = 0
     lowSent = false
     turned = 0

@@ -53,6 +53,10 @@ export const lamp = signal(1)
  *  `beamRadius(lamp, glass)` в `core/controls.ts`. Новая ночь — 0. */
 export const glass = signal(0)
 
+/** Палец на рукояти (свайп идёт). Пишет только `ui/crank.ts`; читает `device/input.ts`: пока крутят,
+ *  пятно от наклона держится — дрожь телефона от свайпа не сбивает луч. */
+export const cranking = signal(false)
+
 /** Корабли этой ночи, порядок — порядок появления. Пишет только `scene/ships.ts`; читают HUD,
  *  `core/night.ts` (итог), ai. */
 export const fleet = signal<ShipInfo[]>([])

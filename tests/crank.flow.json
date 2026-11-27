@@ -10,8 +10,8 @@
     { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 250 },
     { "drag": { "x": 793, "y": 320 }, "to": { "x": 610, "y": 320 }, "ms": 250 },
     { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 250 },
-    { "drag": { "x": 793, "y": 320 }, "to": { "x": 610, "y": 320 }, "ms": 250, "expect": { "log": "[evt] crank charge=0.81" } },
+    { "drag": { "x": 793, "y": 320 }, "to": { "x": 610, "y": 320 }, "ms": 250, "expect": { "log": "[evt] crank charge=1.00" } },
     { "frames": 10, "screenshot": "crank-1.png" },
-    { "frames": 420, "expect": { "log": "[evt] lamp-low charge=0.18" }, "screenshot": "crank-low.png" }
+    { "frames": 660, "expect": { "log": "[evt] lamp-low charge=0.21" }, "screenshot": "crank-low.png" }
   ]
 }

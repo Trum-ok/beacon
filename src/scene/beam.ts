@@ -5,7 +5,7 @@
 // цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
 import { clock } from "../core/clock"
-import { BEAM, LAMP, WAVE, beamRadius } from "../core/controls"
+import { BEAM, CRANK, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
 import { glass, lamp, phase, spot, weather } from "../core/state"
 import { CAMERA, WINDOW_DEPTH } from "./world"
@@ -160,6 +160,17 @@ export class Beam extends System<"beam"> {
     this.place()
   }
 
+  /** Множитель яркости севшей лампы: 1 при заводе ≥ `CRANK.low`, ниже — провалы до `BEAM.sputter`
+   *  тем глубже, чем меньше завод. От игрового времени — та же ночь кадр в кадр. */
+  private sputter(): number {
+    const depth = Math.max(0, (CRANK.low - lamp.value) / CRANK.low)
+    if (depth === 0) return 1
+    const t = clock.now
+    const w = 0.5 + 0.5 * Math.sin(t * 9.1) * Math.sin(t * 3.7 + 1.3)
+    const dip = Math.max(0, w - 0.35) / 0.65
+    return 1 - (1 - BEAM.sputter) * Math.min(1, 0.4 + depth) * dip
+  }
+
   /** Конус, прожектор и пятно — к текущему `spot`, радиус и яркость — от `lamp`. */
   private place(): void {
     const s = spot.value
@@ -196,8 +207,8 @@ export class Beam extends System<"beam"> {
     this.light.lookAt([s.x, 0, s.z])
     this.light.angle = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
 
-    // яркость от завода: тусклый, но не гаснет
-    const k = beamRadius(lamp.value, glass.value) / BEAM.radius // dimFloor…1
+    // яркость от завода (садится сильнее радиуса) и стекла: тусклый, но не гаснет; ниже `CRANK.low` — «чихает»
+    const k = beamBright(lamp.value) * (beamRadius(1, glass.value) / BEAM.radius) * this.sputter() // brightFloor…1
     const bright = Math.round(k * 50) * 100 + Math.round(p * 20)
     if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright
