@@ -199,6 +199,10 @@ const boatNode = (
   return { node, lantern, glow, flag, wake }
 }
 
+/** Лодки на заливе сейчас — для подсказок (`scene/marks.ts`): позиция у воды, масштаб, состояние.
+ *  Обновляет `Ships` каждый кадр отрисовки; остальные только читают. */
+export const boatsNow: { id: number; x: number; y: number; z: number; scale: number; state: ShipState }[] = []
+
 /** Спавнит корабли по этапу ночи (`STAGES[].ships` — сколько на заливе одновременно), ведёт их к
  *  пятну, проверяет скалы и ворота. Читает `spot`, `lamp`, `seed`, `stage`, `weather`;
  *  пишет только `fleet`. Подключает `src/boot.ts` после `Bay`. */
@@ -603,6 +607,7 @@ export class Ships extends System<"ships"> {
     const t = nightTime.value
     const wind = weather.value.wind
     const farK = (z: number): number => Math.max(0, Math.min(1, (-z - 30) / 45))
+    boatsNow.length = 0
     for (const b of this.boats) {
       const w = waveAt(b.x, b.z, t, wind)
       const st = b.info.state
@@ -620,9 +625,11 @@ export class Ships extends System<"ships"> {
       // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края; за воротами — к размеру у причала
       const open = BOAT.size * (1 + BOAT.farScale * farK(b.z))
       const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + 1) / 4)) : 0
-      b.node.scale = open + (BOAT.dockSize - open) * inK
+      const sc = open + (BOAT.dockSize - open) * inK
+      b.node.scale = sc
       if (st === "docked") b.node.visible = !this.displaced(b)
       b.node.eulerAngles = [pitch, deg(b.h), roll]
+      boatsNow.push({ id: b.info.id, x: b.x, y, z: b.z, scale: sc, state: st })
       // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
       const steady = st === "lit" || st === "docked"
       const on =

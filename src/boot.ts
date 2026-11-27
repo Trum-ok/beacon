@@ -15,10 +15,12 @@ import { Finale } from "./scene/finale"
 import { Glass } from "./scene/glass"
 import { Gulls } from "./scene/gulls"
 import { Intro } from "./scene/intro"
+import { Marks } from "./scene/marks"
 import { NotesWall } from "./scene/notes-wall"
 import { Ships } from "./scene/ships"
 import { Weather } from "./scene/weather"
 import { createWorld, Framing } from "./scene/world"
+import { mountCoach } from "./ui/coach"
 import { mountCrank } from "./ui/crank"
 import { mountDawn } from "./ui/dawn"
 import { mountHud } from "./ui/hud"
@@ -37,6 +39,7 @@ export const boot = (): void => {
     .system(Input) // наклон / палец / сценарий → `spot`
     .system(Bay) // скалы по сиду и гавань
     .system(Ships) // корабли идут к пятну → `fleet`
+    .system(Marks) // где на экране цели подсказок → `marks`
     .system(Glass) // стекло фонарной: дождь заливает, мах протирает → `glass` (до луча)
     .system(Beam) // луч и пятно по `spot`, `lamp` и `glass`
     .system(Weather) // дождь, волна, молнии по `weather` и `flash`
@@ -49,6 +52,7 @@ export const boot = (): void => {
   installDawnNotes() // рассвет → записки ИИ или фоллбэк → `dawnNotes`
   installLifecycle() // pause / resume → ночь встаёт / «продолжить»
   mountHud(scene)
+  mountCoach(scene) // немые подсказки первой ночи → `coach`
   mountCrank(scene)
   mountDawn(scene)
   mountStart(scene) // последним — поверх остальных

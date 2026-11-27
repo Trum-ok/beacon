@@ -1,0 +1,162 @@
+// Немые подсказки первой ночи — пиктограммы вместо текста, цепочкой «наклони → свети сюда → веди сюда»:
+// - телефон внизу по центру покачивается, светлая точка над ним ходит в такт — «наклоняй, пятно идёт
+//   за телефоном»; гаснет, когда пятно прошло `TILT_LEARN` м;
+// - золотая двойная стрелка над потерянной лодкой и кольцо вокруг неё — «свети сюда»; гаснет, когда
+//   первая лодка попала в луч;
+// - пока лодка в луче — та же стрелка над воротами гавани — «веди сюда»; гаснет после первого захода.
+// Выученное помнится за запуск: на «Ещё ночь» подсказки не возвращаются. Единственный писатель
+// `coach`; где цели на экране — `marks` (`scene/marks.ts`). Касания проходят в сцену.
+import { clock, Clock } from "../core/clock"
+import { bus, evt } from "../core/events"
+import { coach, fleet, marks, phase, spot, viewport } from "../core/state"
+
+/** м — сколько должно пройти пятно, чтобы наклон считался понятым. */
+const TILT_LEARN = 12
+/** с — пиктограмма телефона появляется не сразу: сначала глаз видит залив. */
+const TILT_DELAY = 0.8
+
+const GOLD = "#ffd58a"
+const CREAM = "#f6f1e4"
+
+const learned = { tilt: false, ship: false, harbor: false }
+let path = 0
+let last: { x: number; z: number } | null = null
+let since = 0
+/** с — часы покачивания пиктограмм. Идут от `clock`, пока видна хоть одна подсказка: движение — стилем от
+ *  signal'а, без `animateTo({ loop })` — бесконечная анимация в headless растягивает шаги flow, а ночь по
+ *  сиду и сценарию должна идти кадр в кадр. */
+const beat = signal(0)
+const TAU = Math.PI * 2
+
+/** Следит, что игрок уже сделал, и пишет `coach`. Тикает после `Clock`. */
+class Coach extends System<"coach"> {
+  static after = [Clock]
+  update(): void {
+    let next = { tilt: false, ship: false, harbor: false }
+    if (phase.value === "night") {
+      since += clock.dt
+      const s = spot.value
+      if (last) path += Math.hypot(s.x - last.x, s.z - last.z)
+      last = { x: s.x, z: s.z }
+      if (path >= TILT_LEARN) learned.tilt = true
+      const ships = fleet.value
+      const anyLit = ships.some((o) => o.state === "lit")
+      if (anyLit || ships.some((o) => o.state === "docked")) learned.tilt = learned.ship = true
+      if (ships.some((o) => o.state === "docked")) learned.harbor = true
+      next = {
+        tilt: !learned.tilt && since >= TILT_DELAY,
+        ship: !learned.ship && ships.some((o) => o.state === "lost"),
+        harbor: !learned.harbor && anyLit,
+      }
+    }
+    if (next.tilt || next.ship || next.harbor) beat.value += clock.dt
+    const c = coach.value
+    if (c.tilt !== next.tilt || c.ship !== next.ship || c.harbor !== next.harbor) {
+      coach.value = next
+      evt("coach", `tilt=${+next.tilt}`, `ship=${+next.ship}`, `harbor=${+next.harbor}`)
+    }
+  }
+}
+
+/** Двойная золотая стрелка вниз — «сюда». Две планки буквой V, вторая — бледнее, выше. */
+const chevrons = (): UIBox => {
+  const v = (top: number, alpha: number): UIBox =>
+    UIBox(
+      UIBox().style({
+        position: "absolute", left: 0, top: 6, width: 17, height: 5, borderRadius: 3, bgColor: GOLD,
+        opacity: alpha, transform: "rotate(38deg)",
+      }),
+      UIBox().style({
+        position: "absolute", left: 11, top: 6, width: 17, height: 5, borderRadius: 3, bgColor: GOLD,
+        opacity: alpha, transform: "rotate(-38deg)",
+      }),
+    ).style({ position: "absolute", left: 0, top, width: 28, height: 18 })
+  return UIBox(v(0, 0.5), v(10, 1)).style({ width: 28, height: 30 })
+}
+
+/** Стрелка с кольцом у цели: стрелка качается над точкой `top`, кольцо расходится от `y`. */
+const pointer = (name: string, pick: () => { x: number; y: number; top: number } | null, ring: boolean) => {
+  const arrow = chevrons()
+  const halo = UIBox().style({
+    position: "absolute", left: 0, top: 0, width: 44, height: 44, borderRadius: 22, borderWidth: 2,
+    borderColor: GOLD, opacity: 0,
+  })
+  const at = () => pick() ?? { x: -100, y: -100, top: -100 }
+  const arrowW = UIWidget(arrow)
+    .named(name)
+    .style({
+      left: () => at().x - 14, top: () => at().top - 34, opacity: 0,
+      display: () => (pick() ? "flex" : "none"),
+    })
+  const haloW = UIWidget(halo).style({
+    left: () => at().x - 22, top: () => at().y - 22,
+    display: () => (ring && pick() ? "flex" : "none"),
+  })
+  // стрелка качается вниз-вверх (1 с), кольцо расходится и тает (1,4 с)
+  arrow.style({ transform: () => `translateY(${(-1 - 4 * Math.cos(TAU * beat.value)).toFixed(1)}px)` })
+  const k = () => (beat.value % 1.4) / 1.4
+  if (ring) {
+    halo.style({ transform: () => `scale(${(0.5 + (1 - (1 - k()) ** 3)).toFixed(3)})` })
+    halo.style({ opacity: () => +(0.9 * (1 - k())).toFixed(3) })
+  }
+  let shown = false
+  effect(() => {
+    const on = !!pick()
+    if (on === shown) return
+    shown = on
+    arrowW.animateTo({ opacity: on ? 1 : 0, duration: on ? 350 : 250 })
+  })
+  return [haloW, arrowW]
+}
+
+/** Подсказки поверх сцены. Подключает `src/boot.ts`. */
+export const mountCoach = (scene: Scene): void => {
+  scene.system(Coach)
+  bus.on("night", () => {
+    path = 0
+    last = null
+    since = 0
+  })
+
+  // ── телефон: качается, точка-пятно над ним ходит в такт ──
+  const phone = UIBox(
+    UIBox().style({ position: "absolute", left: 4, top: 8, width: 4, height: 4, borderRadius: 2, bgColor: CREAM, opacity: 0.7 }),
+    UIBox().style({ position: "absolute", right: 3, top: 3, width: 8, height: 12, borderRadius: 3, bgColor: "rgba(246,241,228,0.25)" }),
+  ).style({
+    position: "absolute", left: 37, top: 30, width: 46, height: 26, borderRadius: 7, borderWidth: 2,
+    borderColor: CREAM, bgColor: "rgba(10,20,44,0.55)",
+  })
+  const dot = UIBox().style({
+    position: "absolute", left: 52, top: 4, width: 16, height: 16, borderRadius: 8,
+    bgGradient: "radial-gradient(circle, #fff6dd, #ffd58a 55%, rgba(255,213,138,0) 100%)",
+    boxShadow: "0 0 12px rgba(255,213,138,0.8)",
+  })
+  const track = UIBox().style({
+    position: "absolute", left: 22, top: 11, width: 76, height: 2, borderRadius: 1, bgColor: "rgba(246,241,228,0.22)",
+  })
+  const glyph = UIBox(track, dot, phone).named("coach-tilt").style({ width: 120, height: 60, opacity: 0 })
+  // телефон качается (2,2 с туда-обратно), точка-пятно ходит в такт: наклон вправо — пятно вправо
+  const sway = () => Math.sin((TAU * beat.value) / 2.2)
+  phone.style({ transform: () => `rotate(${(16 * sway()).toFixed(1)}deg)` })
+  dot.style({ transform: () => `translateX(${(32 * sway()).toFixed(1)}px)` })
+  const tiltW = UIWidget(glyph).style({
+    left: () => Math.round((viewport.value.w || 844) / 2) - 60,
+    bottom: "max(safe-bottom, 14px)",
+    display: () => (phase.value === "night" ? "flex" : "none"),
+  })
+  let tiltShown = false
+  effect(() => {
+    const on = coach.value.tilt
+    if (on === tiltShown) return
+    tiltShown = on
+    glyph.animateTo({ opacity: on ? 1 : 0, duration: on ? 500 : 350 })
+  })
+
+  const [shipHalo, shipArrow] = pointer("coach-ship", () => marks.value.ship, true)
+  const [, gateArrow] = pointer("coach-harbor", () => marks.value.gate, false)
+
+  scene.widgets.append(tiltW)
+  scene.widgets.append(shipHalo)
+  scene.widgets.append(shipArrow)
+  scene.widgets.append(gateArrow)
+}

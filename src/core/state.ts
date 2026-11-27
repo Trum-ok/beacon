@@ -68,6 +68,17 @@ export const report = signal<NightReport | null>(null)
  *  ещё не пришли (итог «спасено N из M» показывается сразу, записки догружаются). */
 export const dawnNotes = signal<DawnNotes | null>(null)
 
+/** Немые подсказки первой ночи: что игрок ещё не сделал ни разу (за запуск). `tilt` — не сдвигал пятно,
+ *  `ship` — ни одна лодка не была в луче (есть потерянная), `harbor` — лодка в луче, а в гавань ещё никто
+ *  не входил. Пишет только `ui/coach.ts`; `scene/marks.ts` по ним ищет цели на экране. */
+export const coach = signal({ tilt: false, ship: false, harbor: false })
+
+/** Точка на экране, logical px: `x`, `y` — у воды, `top` — над мачтой / воротами. */
+export type ScreenMark = { x: number; y: number; top: number }
+/** Где на экране цели подсказок: лодка, которую осветить, и ворота гавани (`null` — подсказки нет).
+ *  Пишет только `scene/marks.ts` (по `coach`); рисует `ui/coach.ts`. */
+export const marks = signal<{ ship: ScreenMark | null; gate: ScreenMark | null }>({ ship: null, gate: null })
+
 /** Лучший результат «спасено» за все ночи. Пишет только `core/night.ts` (и сохраняет). */
 export const best = signal(0)
 

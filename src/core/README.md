@@ -5,7 +5,7 @@
 
 - `state.ts` — signal'ы ночи, у каждого указан единственный писатель: `phase`, `stage`, `nightTime`,
   `seed`, `weather`, `flash` (пишет `night.ts`); `spot`, `inputKind` (`device/input.ts`); `lamp`
-  (`ui/crank.ts`); `glass` — стекло фонарной 0…1 (`scene/glass.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `viewport` (размер экрана) и из него `portrait` (`scene/world.ts`, system `Framing`); `report`, `best`
+  (`ui/crank.ts`); `glass` — стекло фонарной 0…1 (`scene/glass.ts`); `coach` — немые подсказки (`ui/coach.ts`); `marks` — их цели на экране (`scene/marks.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `viewport` (размер экрана) и из него `portrait` (`scene/world.ts`, system `Framing`); `report`, `best`
   (`night.ts`); `dawnNotes` (`ai/`).
 - `events.ts` — шина `bus` (`on/off/emit`) по карте `GameEvents` (у каждого события — кто шлёт и кто
   ловит), тип `Stage`. Жесты (#88): `tap` и `wipe` шлёт `device/input.ts`, `signal` и `reply` —

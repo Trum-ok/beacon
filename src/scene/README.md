@@ -1,7 +1,7 @@
 # scene — 3D-сцена залива
 
 Импортирует только `core/` и `scene/`. Сцену создаёт и открывает `src/boot.ts`; порядок систем —
-`Bay` → `Ships` → `Beam` → `Weather` → `Gulls` (после `Clock`, `Night`, `Input`). Координаты и размеры
+`Bay` → `Ships` → `Marks` → `Beam` → `Weather` → `Gulls` (после `Clock`, `Night`, `Input`). Координаты и размеры
 акватории, фонаря и гавани — `core/controls.ts`.
 
 - `world.ts` — `createWorld()`: ночной залив из фонарной комнаты — небо-купол `sky` (тёмный зенит,
@@ -103,6 +103,9 @@
   `waveAt(x, z, nightTime, weather.wind)`. Единственный писатель `fleet`; лог
   `[evt] ship <id> <состояние> x= z=` (при появлении ещё `name=`), `[evt] warn <id> rock=<i>`, `[evt] call <id>`.
   Без `Physics`: только расстояния; кадр при ускорении ночи делится на шаги по 1/30 с.
+- `marks.ts` — system `Marks` (после `Ships`): где на экране цели подсказок по `coach` — потерянная лодка,
+  ближайшая к пятну (держится, пока потеряна), и ворота `GATE`; мировая точка → logical px через линзу камеры,
+  пишет `marks` (`y` — у воды, `top` — над мачтой). Позиции лодок — `boatsNow` из `ships.ts`.
 - `weather.ts` — system `Weather` (после `Beam`): атмосфера этапа, вода, дождь, молния и туман; `stage`,
   `phase`, `weather`, `flash` только читает.
   - Атмосфера — плавно (`ATMOS_EASE` с) к `ATMOS[stage]` (на итоге — к `dawn`), применяется раз в

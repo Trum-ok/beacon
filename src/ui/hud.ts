@@ -15,7 +15,7 @@ const TRACK = 116
 
 /** Что всплывает при смене этапа: название и одна строка — какая сила пришла. */
 const STAGE_CARD: Record<Stage, [string, string]> = {
-  calm: ["Тихий вечер", "наклони телефон — луч поведёт корабль"],
+  calm: ["Тихий вечер", ""],
   fog: ["Туман", "скалы видны, только пока на них светишь"],
   rain: ["Дождь", "течение сносит тех, кто без света"],
   storm: ["Шторм", "молния на миг покажет весь залив"],
@@ -147,6 +147,7 @@ export const mountHud = (scene: Scene): void => {
     const [t, line] = STAGE_CARD[s]
     cardTitle.text = t
     cardLine.text = line
+    cardLine.style.display = line ? "flex" : "none"
     card.animateTo({ opacity: [0, 1, 1, 1, 0], transform: ["translateY(8px)", "translateY(0px)", "translateY(0px)", "translateY(0px)", "translateY(-6px)"], duration: 3600 })
   })
 

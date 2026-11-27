@@ -6,17 +6,17 @@
 // идёт за пальцем; завод — храповик: считается поворот в одну сторону (ту, куда пошёл палец), обратный
 // ход не заводит. Касание диска забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` скрыта.
-// Подсказка «крути рукоять» — только при заводе ниже `LOW` и ~4 с в начале ночи, пока ни разу не крутили.
+// Подсказка (точка бежит по кругу вокруг диска) — только при заводе ниже `LOW` и ~4 с в начале ночи, пока ни разу не крутили.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { inputKind, lamp, phase } from "../core/state"
 
-const body = font("nunito")
-
 /** Размеры диска, px. */
 const DIAL = 96
 const KNOB = 28
+/** px — круг, по которому бежит точка-подсказка (чуть шире диска). */
+const ORBIT = DIAL + 26
 /** px — ближе к центру угол пальца шумит, такие сдвиги не считаем. */
 const MIN_R = 6
 /** Делений завода по ободу. */
@@ -46,6 +46,8 @@ let everCranked = false
 let introLeft = 0
 const introOn = signal(false)
 /** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
+/** с — часы бега точки-подсказки вокруг диска; идут, пока подсказка видна. */
+const orbitT = signal(0)
 const hintOn = computed(() => phase.value === "night" && (introOn.value || lamp.value < LOW))
 
 const wrapPi = (a: number): number => {
@@ -76,6 +78,7 @@ class Crank extends System<"crank"> {
       introLeft = Math.max(0, introLeft - dt)
       if (introLeft === 0) introOn.value = false
     }
+    if (hintOn.value) orbitT.value += dt
     if (inputKind.value === "script") return
     if (lamp.value > 0) lamp.value = Math.max(0, lamp.value - dt / CRANK.charge)
     idle += dt
@@ -120,6 +123,30 @@ export const mountCrank = (scene: Scene): void => {
     bgGradient: "radial-gradient(circle at 40% 40%, #fff6dd, #d9a654)",
   })
 
+  // подсказка без слов: светлая точка бежит по кругу вокруг диска — «крути так». Проявляется и тает
+  const orbitDot = UIBox().style({
+    position: "absolute", left: ORBIT / 2 - 7, top: 0, width: 14, height: 14, borderRadius: 7,
+    bgGradient: "radial-gradient(circle, #fff6dd, #ffd58a 55%, rgba(255,213,138,0) 100%)",
+    boxShadow: "0 0 10px rgba(255,213,138,0.9)",
+  })
+  const orbitTrail = UIBox().style({
+    position: "absolute", left: ORBIT / 2 - 5 - 16, top: 4, width: 10, height: 10, borderRadius: 5,
+    bgColor: "rgba(255,213,138,0.4)",
+  })
+  const orbit = UIBox(orbitTrail, orbitDot).named("crank-hint").style({
+    position: "absolute", left: (DIAL - ORBIT) / 2, top: (DIAL - ORBIT) / 2, width: ORBIT, height: ORBIT, opacity: 0,
+  })
+  // оборот за 1,3 с — от часов игры (`orbitT`), а не `animateTo({ loop })`: бесконечная анимация в headless
+  // растягивает шаги flow
+  orbit.style({ transform: () => `rotate(${(((orbitT.value / 1.3) * 360) % 360).toFixed(1)}deg)` })
+  let hintShown = false
+  effect(() => {
+    const on = hintOn.value
+    if (on === hintShown) return
+    hintShown = on
+    orbit.animateTo({ opacity: on ? 1 : 0, duration: on ? 260 : 400 })
+  })
+
   const dial = UIBox(...ticks, arm, hub)
     .named("crank")
     .style({
@@ -129,20 +156,6 @@ export const mountCrank = (scene: Scene): void => {
       boxShadow: () => `0 0 ${Math.round(6 + 22 * lamp.value)}px rgba(255,205,120,${(0.2 + 0.55 * lamp.value).toFixed(2)})`,
     })
 
-  const hint = UIText("крути рукоять").style({
-    fontFamily: body, fontSize: 14, fontWeight: 700, color: "#ffe3a8",
-    bgColor: "rgba(10,20,44,0.5)", px: 10, py: 3, borderRadius: 12,
-  })
-  // проявляется и тает, а не мигает; прозрачность — на обёртке, чтобы не спорить с дрожью текста
-  const hintBox = UIBox(hint).style({ mb: 6, opacity: 0 })
-  let hintShown = false
-  effect(() => {
-    const on = hintOn.value
-    if (on === hintShown) return
-    hintShown = on
-    hintBox.animateTo({ opacity: on ? 1 : 0, duration: on ? 260 : 400 })
-  })
-
   let armDeg = 0
   const setArm = (deg: number): void => {
     armDeg = deg
@@ -150,7 +163,9 @@ export const mountCrank = (scene: Scene): void => {
   }
   setArm(0)
 
-  const widget = UIWidget(UIColumn(hintBox, dial).style({ alignItems: "center" }))
+  // точка-подсказка — соседом диска, а не внутри: рамка диска (центр рукояти для пальца) не растёт
+  const shake = UIBox(dial, orbit).style({ width: DIAL, height: DIAL })
+  const widget = UIWidget(shake)
     .style({
       right: `max(comfort-right, ${RIGHT}px)`, bottom: `max(safe-bottom, ${BOTTOM}px)`,
       display: () => (phase.value === "night" ? "flex" : "none"),
@@ -158,7 +173,7 @@ export const mountCrank = (scene: Scene): void => {
     .onTouchStart((ev) => {
       if (phase.value !== "night") return
       touched()
-      hint.animateTo({ transform: "translateX(0px)", duration: 120 })
+      shake.animateTo({ transform: "translateX(0px)", duration: 120 })
       const box = dial.getBoundingClientRect()
       const [sw, sh] = scene.camera.displaySize
       const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - DIAL / 2
@@ -212,7 +227,7 @@ export const mountCrank = (scene: Scene): void => {
   })
   bus.on("resume", () => touched())
   bus.on("lampLow", () => {
-    hint.animateTo({
+    shake.animateTo({
       transform: ["translateX(0px)", "translateX(-5px)", "translateX(5px)", "translateX(-3px)", "translateX(0px)"],
       duration: 700, loop: true,
     })

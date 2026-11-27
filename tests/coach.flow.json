@@ -1,0 +1,13 @@
+{
+  "name": "coach",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "frames": 90, "expect": { "log": "[evt] coach tilt=1 ship=1 harbor=0" }, "screenshot": "coach-start.png" },
+    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
+    { "frames": 100, "expect": { "log": "[evt] coach tilt=0 ship=0 harbor=1" }, "screenshot": "coach-harbor.png" },
+    { "frames": 600, "expect": { "log": "[evt] ship 1 docked" } },
+    { "frames": 5, "expect": { "log": "[evt] coach tilt=0 ship=0 harbor=0" } }
+  ]
+}
