@@ -184,19 +184,31 @@ const around = (deg: number, r: number): P2 => {
   return [LAMP.x + r * Math.sin(a), LAMP.z - r * Math.cos(a)]
 }
 
+/** Брусья фонарной комнаты по материалам: каждый — одна `InstancedMesh` (единичный куб, растянутый
+ *  трансформом экземпляра), а не меш на брус. */
+type Bars = Map<Material, { name: string; at: { position: [number, number, number]; yaw: number; scale: [number, number, number] }[] }>
+
+/** Брус с центром `position`, повёрнутый на `yaw`° вокруг вертикали, размеров `scale`. */
+const bar = (bars: Bars, name: string, material: Material, position: [number, number, number], yaw: number, scale: [number, number, number]): void => {
+  let set = bars.get(material)
+  if (!set) bars.set(material, (set = { name, at: [] }))
+  set.at.push({ position, yaw, scale })
+}
+
 /** Брус между двумя точками на высоте `y`: длина вдоль отрезка, `h` — высота, `d` — толщина. */
-const beamBetween = (name: string, p: P2, q: P2, y: number, h: number, d: number, material: Material): Mesh => {
+const beamBetween = (bars: Bars, name: string, p: P2, q: P2, y: number, h: number, d: number, material: Material): void => {
   const dx = q[0] - p[0]
   const dz = q[1] - p[1]
-  return Mesh.box({
-    name,
-    position: [(p[0] + q[0]) / 2, y, (p[1] + q[1]) / 2],
-    eulerAngles: [0, (Math.atan2(-dz, dx) * 180) / Math.PI, 0],
-    scale: [Math.hypot(dx, dz), h, d],
-    material,
-    castShadows: false,
-  })
+  bar(bars, name, material, [(p[0] + q[0]) / 2, y, (p[1] + q[1]) / 2], (Math.atan2(-dz, dx) * 180) / Math.PI, [Math.hypot(dx, dz), h, d])
 }
+
+/** Брусья — по одной `InstancedMesh` на материал (имя — первого бруса этого материала). */
+const instanceBars = (bars: Bars): InstancedMesh[] =>
+  [...bars].map(([material, set]) => {
+    const im = new InstancedMesh(Geometry.box(1), set.at.length, { name: set.name, material, castShadows: false })
+    set.at.forEach((b, i) => im.setAt(i, { position: b.position, rotation: Quat.fromEuler(0, b.yaw, 0), scale: b.scale }))
+    return im.commit()
+  })
 
 /** Стекло: почти прозрачное, чуть плотнее к низу и к краям, с двумя мягкими косыми бликами. */
 const glassTexture = (): Texture => {
@@ -220,7 +232,7 @@ const glassTexture = (): Texture => {
 }
 
 /** Фонарная комната: стойки переплёта, стена с подоконником, латунный поручень на кронштейнах, стекло,
- *  наружная галерея с балясинами. ~60 узлов + одна `InstancedMesh` балясин, без теней. */
+ *  наружная галерея с балясинами. Брусья — шесть `InstancedMesh` (по материалу), лампа — 4 меша, без теней. */
 const lanternRoom = (scene: Scene): void => {
   const C = ROOM.colors
   const frame = Material.lit({ color: C.frame, roughness: 0.7, emissive: C.frameGlow })
@@ -235,15 +247,15 @@ const lanternRoom = (scene: Scene): void => {
   lantern.length = 0
   const n = ROOM.corners.length
 
+  const bars: Bars = new Map()
+
   // стойки переплёта по углам: тёмный брус и латунная кромка изнутри
   for (const a of ROOM.corners) {
     const h = ROOM.top - ROOM.sill
     const [x, z] = around(a, ROOM.glassR)
     const [bx, bz] = around(a, ROOM.glassR - 0.11)
-    lantern.push(
-      Mesh.box({ name: "lantern-post", position: [x, Y + ROOM.sill + h / 2, z], eulerAngles: [0, -a, 0], scale: [0.17, h, 0.2], material: frame, castShadows: false }),
-      Mesh.box({ name: "lantern-post-trim", position: [bx, Y + ROOM.sill + h / 2, bz], eulerAngles: [0, -a, 0], scale: [0.05, h, 0.03], material: brass, castShadows: false }),
-    )
+    bar(bars, "lantern-post", frame, [x, Y + ROOM.sill + h / 2, z], -a, [0.17, h, 0.2])
+    bar(bars, "lantern-brass", brass, [bx, Y + ROOM.sill + h / 2, bz], -a, [0.05, h, 0.03])
   }
 
   for (let i = 0; i < n - 1; i++) {
@@ -252,35 +264,31 @@ const lanternRoom = (scene: Scene): void => {
     const s0 = around(a, ROOM.glassR - 0.12), s1 = around(b, ROOM.glassR - 0.12)
     const r0 = around(a, ROOM.glassR - ROOM.railIn), r1 = around(b, ROOM.glassR - ROOM.railIn)
     const wallH = ROOM.sill - ROOM.wallLow
-    lantern.push(
-      // стена под окном, подоконник и латунная полоса по стене
-      beamBetween("lantern-wall", g0, g1, Y + ROOM.wallLow + wallH / 2, wallH, 0.12, wall),
-      beamBetween("lantern-sill", s0, s1, Y + ROOM.sill, 0.12, 0.36, sill),
-      beamBetween("lantern-band", around(a, ROOM.glassR - 0.07), around(b, ROOM.glassR - 0.07), Y + ROOM.sill - 0.32, 0.05, 0.03, brass),
-      // латунный поручень внутри
-      beamBetween("lantern-rail", r0, r1, Y + ROOM.rail, 0.07, 0.07, brass),
-      // стекло грани
-      beamBetween("lantern-glass", g0, g1, Y + (ROOM.sill + ROOM.top) / 2, ROOM.top - ROOM.sill, 0.01, glass),
-    )
+    // стена под окном, подоконник и латунная полоса по стене
+    beamBetween(bars, "lantern-wall", g0, g1, Y + ROOM.wallLow + wallH / 2, wallH, 0.12, wall)
+    beamBetween(bars, "lantern-sill", s0, s1, Y + ROOM.sill, 0.12, 0.36, sill)
+    beamBetween(bars, "lantern-brass", around(a, ROOM.glassR - 0.07), around(b, ROOM.glassR - 0.07), Y + ROOM.sill - 0.32, 0.05, 0.03, brass)
+    // латунный поручень внутри
+    beamBetween(bars, "lantern-brass", r0, r1, Y + ROOM.rail, 0.07, 0.07, brass)
+    // стекло грани
+    beamBetween(bars, "lantern-glass", g0, g1, Y + (ROOM.sill + ROOM.top) / 2, ROOM.top - ROOM.sill, 0.01, glass)
     // кронштейны поручня: на широком окне по два, на боковых гранях по одному
     const ks = Math.abs(b - a) > 60 ? [0.22, 0.78] : [0.5]
     for (const k of ks) {
       const m = (t: P2, u: P2): P2 => [t[0] + (u[0] - t[0]) * k, t[1] + (u[1] - t[1]) * k]
-      lantern.push(beamBetween("lantern-bracket", m(r0, r1), m(s0, s1), Y + ROOM.rail - 0.12, 0.04, 0.04, brass))
+      beamBetween(bars, "lantern-brass", m(r0, r1), m(s0, s1), Y + ROOM.rail - 0.12, 0.04, 0.04, brass)
       // у кронштейна — стойка к подоконнику
       const [x, z] = m(s0, s1)
-      lantern.push(Mesh.box({ name: "lantern-bracket", position: [x, Y + (ROOM.rail + ROOM.sill) / 2 - 0.06, z], scale: [0.04, ROOM.rail - ROOM.sill - 0.12, 0.04], material: brass, castShadows: false }))
+      bar(bars, "lantern-brass", brass, [x, Y + (ROOM.rail + ROOM.sill) / 2 - 0.06, z], 0, [0.04, ROOM.rail - ROOM.sill - 0.12, 0.04])
     }
   }
 
-  // наружная галерея: поручень и перекладина, балясины — одной InstancedMesh
+  // наружная галерея: поручень и перекладина, балясины — тоже брусья железа
   const spots: { x: number; z: number }[] = []
   for (let i = 0; i < n - 1; i++) {
     const p = around(ROOM.corners[i], ROOM.galleryR), q = around(ROOM.corners[i + 1], ROOM.galleryR)
-    lantern.push(
-      beamBetween("gallery-rail", p, q, Y + ROOM.galleryTop, 0.08, 0.1, iron),
-      beamBetween("gallery-rail", p, q, Y + ROOM.galleryMid, 0.04, 0.04, iron),
-    )
+    beamBetween(bars, "gallery-iron", p, q, Y + ROOM.galleryTop, 0.08, 0.1, iron)
+    beamBetween(bars, "gallery-iron", p, q, Y + ROOM.galleryMid, 0.04, 0.04, iron)
     const len = Math.hypot(q[0] - p[0], q[1] - p[1])
     const cnt = Math.max(1, Math.round(len / ROOM.balusterStep))
     for (let j = 0; j < cnt; j++) {
@@ -288,11 +296,9 @@ const lanternRoom = (scene: Scene): void => {
       spots.push({ x: p[0] + (q[0] - p[0]) * k, z: p[1] + (q[1] - p[1]) * k })
     }
   }
-  const balusters = new InstancedMesh(Geometry.box(1), spots.length, { name: "gallery-baluster", material: iron, castShadows: false })
   const bh = ROOM.galleryTop - ROOM.deck
-  spots.forEach((s, i) => balusters.setAt(i, { position: [s.x, Y + ROOM.deck + bh / 2, s.z], scale: [0.05, bh, 0.05] }))
-  balusters.commit()
-  lantern.push(balusters)
+  for (const s of spots) bar(bars, "gallery-iron", iron, [s.x, Y + ROOM.deck + bh / 2, s.z], 0, [0.05, bh, 0.05])
+  lantern.push(...instanceBars(bars))
 
   // пол комнаты и палуба галереи — один восьмигранник; лампа — пьедестал, светящаяся линза, колпак.
   // С плана ночи лампа за спиной камеры, видна только на проезде (`intro.ts`): луч бьёт из неё.
