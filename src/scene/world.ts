@@ -35,8 +35,8 @@ export const ATMOS: Record<Stage, Atmos> = {
     moonLux: 12000, env: 9000, moon: [184, 205, 242], temperature: -0.15, exposure: 0, moonShow: 1,
   },
   fog: {
-    zenith: [30, 42, 80], horizon: [150, 166, 200], water: [34, 60, 98], fog: [196, 208, 232],
-    moonLux: 8000, env: 10000, moon: [190, 204, 230], temperature: -0.1, exposure: 0, moonShow: 0.55,
+    zenith: [44, 56, 92], horizon: [184, 194, 216], water: [26, 46, 80], fog: [236, 240, 250],
+    moonLux: 7000, env: 14000, moon: [190, 204, 230], temperature: -0.08, exposure: 0, moonShow: 0.35,
   },
   rain: {
     zenith: [16, 24, 54], horizon: [92, 112, 156], water: [24, 50, 90], fog: [132, 152, 196],
@@ -66,7 +66,7 @@ export const CAMERA = {
 
 /** Туман: плотность при `weather.fog` = 0 и = 1, и как сильно молния (`flash` = 1) его прореживает.
  *  `cutoff` — дальше тумана нет: купол неба (`SKY.radius`) остаётся своим цветом, вода (до `−950`) в тумане. */
-const FOG = { min: 0.004, max: 0.08, flashThin: 0.85, heightFalloff: 0.1, cutoff: 980, flashColor: [214, 226, 255] }
+const FOG = { min: 0.004, max: 0.065, start: [6, 22], flashThin: 0.85, heightFalloff: 0.1, cutoff: 980, flashColor: [214, 226, 255] }
 
 /** Купол неба: радиус, м (дальше воды и тумана), и ряды градиента; градиент — по углу над горизонтом:
  *  горизонт → зенит к `fadeDeg` (камера видит небо примерно до +8°). */
@@ -137,14 +137,23 @@ export const grade = (scene: Scene, temperature: number, exposure: number): void
   scene.postProcessing.apply({ whiteBalance: { temperature, tint: 0 }, exposure })
 }
 
+/** Рама и стекло фонарной комнаты — узлы, чтобы проезд (`intro.ts`) прятал их снаружи. */
+const lantern: Mesh[] = []
+
+/** Показать или спрятать раму и стекло фонарной комнаты: снаружи (проезд) они висели бы в воздухе. */
+export const showLantern = (v: boolean): void => {
+  for (const m of lantern) if (m.visible !== v) m.visible = v
+}
+
 /** Рама и стекло фонарной комнаты: боковые стойки восьмигранника, латунный поручень внизу, лёгкое стекло. */
 const lanternRoom = (scene: Scene): void => {
   const frame = Material.lit({ color: FRAME.frame, roughness: 0.8 })
   const brass = Material.lit({ color: FRAME.brass, roughness: 0.4, metallic: 1 })
   const R = 2.3
+  lantern.length = 0
   for (const a of [-67.5, -45, 45, 67.5]) {
     const r = (a * Math.PI) / 180
-    scene.add(
+    lantern.push(
       Mesh.box({
         name: "lantern-post",
         position: [LAMP.x + R * Math.sin(r), LAMP.y + 1.5, LAMP.z - R * Math.cos(r)],
@@ -156,7 +165,7 @@ const lanternRoom = (scene: Scene): void => {
     )
   }
   // латунный поручень — внизу кадра; стекло — едва заметное
-  scene.add(
+  lantern.push(
     Mesh.box({ name: "lantern-rail", position: [LAMP.x, LAMP.y - 0.15, LAMP.z - R + 0.1], scale: [4, 0.07, 0.07], material: brass, castShadows: false }),
     Mesh.plane({
       name: "lantern-glass",
@@ -167,6 +176,7 @@ const lanternRoom = (scene: Scene): void => {
       castShadows: false,
     }),
   )
+  scene.add(...lantern)
 }
 
 /** Создаёт ночную сцену: небо, луна, туман, постобработка, фонарная комната, камера. Открывает `src/boot.ts`. */
@@ -257,7 +267,7 @@ export const fogOptions = (fog: number, flash: number, tint: readonly number[] =
     density,
     height: 0,
     heightFalloff: FOG.heightFalloff,
-    start: 6,
+    start: FOG.start[0] + (FOG.start[1] - FOG.start[0]) * f,
     maxOpacity: 0.94,
     cutoff: FOG.cutoff,
   }
