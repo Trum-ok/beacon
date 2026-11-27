@@ -11,7 +11,7 @@
 // Сценарий включает клавиша: `Digit1`…`Digit9` — сценарий из `SCRIPTS` по номеру, `Digit0` — назад к
 // живому вводу (flow: `{ "key": "Digit1", "ms": 20 }`). Код — `playScript(script)`.
 import { clock, Clock } from "../core/clock"
-import { BAY, SMOOTH, TILT } from "../core/controls"
+import { BAY, FINGER, SMOOTH, TILT } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { inputKind, spot, type InputKind } from "../core/state"
@@ -61,8 +61,6 @@ export const SCRIPTS: InputScript[] = [
   },
 ]
 
-/** Края экрана для пальца: палец у самого края уже даёт край акватории (до него трудно дотянуться). */
-const FINGER_REACH = 1.1
 /** м — сдвиг пятна, после которого пишется `[evt] spot`; и ближе этого к цели пятно встаёт на цель. */
 const LOG_STEP = 2
 const SNAP = 0.01
@@ -120,7 +118,7 @@ class FingerSource implements AimSource {
     const [w0, h0] = this.scene.camera.displaySize
     const w = w0 > 0 ? w0 : 844
     const h = h0 > 0 ? h0 : 390
-    this.at = { u: clamp1(((x / w) * 2 - 1) * FINGER_REACH), v: clamp1((1 - (y / h) * 2) * FINGER_REACH) }
+    this.at = { u: clamp1(((x / w) * 2 - 1) * FINGER.reach), v: clamp1((1 - (y / h) * 2) * FINGER.reach) }
   }
   async start(): Promise<boolean> {
     this.on = true
