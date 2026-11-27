@@ -1,0 +1,20 @@
+{
+  "name": "beam",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "frames": 10, "screenshot": "beam-0.png" },
+    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 1 x=-28 z=-14" } },
+    { "frames": 10, "screenshot": "beam-1.png" },
+    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 2 x=28 z=-72" } },
+    { "frames": 10, "screenshot": "beam-2.png" },
+    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 3 x=14 z=-16" } },
+    { "frames": 10, "screenshot": "beam-3.png" },
+    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 0 x=0 z=-40" } },
+    { "key": "F7", "ms": 16, "expect": { "log": "[evt] beam fog 1 fog=1 flash=0" } },
+    { "frames": 10, "screenshot": "beam-fog.png" },
+    { "key": "F7", "ms": 16, "expect": { "log": "[evt] beam fog 2 fog=1 flash=1" } },
+    { "frames": 10, "screenshot": "beam-flash.png" }
+  ]
+}
