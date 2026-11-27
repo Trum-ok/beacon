@@ -1,8 +1,363 @@
-// Погода по `weather` и `flash`: дождь (частицы, плотные в луче и вблизи), ветер и волна, вспышка
-// молнии на весь залив. Туман — `world.ts` (задача луча).
-// КАРКАС: задача «Шторм и дождь в сером виде» (эпик Must).
+// Погода по `weather` и `flash`: волна (вода — сетка, которую двигает `waveAt`), дождь (частицы:
+// плотные у камеры и в луче, редкие над заливом) и вспышка молнии на весь залив (лунный свет и
+// окружение вверх, засветка неба и кадра, зигзаг молнии у горизонта). Туман ведёт `beam.ts`
+// (`fogOptions` из `world.ts` сам светлеет на вспышке). Серые формы и простые частицы — полировка позже.
+import { BAY, LAMP, beamRadius } from "../core/controls"
+import { bus, evt } from "../core/events"
+import { clock } from "../core/clock"
+import { flash, lamp, nightTime, phase, spot, weather } from "../core/state"
+import { waveAt } from "../core/wave"
+import { CAMERA, NIGHT_LIGHT, WATER_COLOR } from "./world"
 
-/** Рисует дождь, волну и молнии. Подключает `src/boot.ts`. */
+/** Вода: сетка-трапеция под кадр (ряды гуще у берега), волна гаснет к горизонту. */
+const WATER = {
+  /** Ряды и столбцы сетки. */
+  rows: 44,
+  cols: 40,
+  /** z ближнего и дальнего ряда, м. */
+  near: -2,
+  far: -700,
+  /** Полуширина ряда, м: `side + spread × |z|` — шире кадра (горизонтальный fov ~105°). */
+  side: 30,
+  spread: 1.5,
+  /** Волна в полную силу до `fullTo` м от фонаря, к `zeroAt` гаснет в ноль (горизонт ровный). */
+  fullTo: 140,
+  zeroAt: 420,
+  /** Во сколько раз круче нормали, чем настоящий склон: серые формы читают волну только светом. */
+  normalGain: 3,
+}
+
+/** Дождь: три системы частиц — у камеры, в луче, над заливом. Частота — частиц/с при `rain` = 1. */
+const RAIN = {
+  /** м/с — падение; ветер (`wind` = 1) сносит на `windX` м/с вбок. */
+  fall: 15,
+  windX: -7,
+  near: { rate: 260, max: 420, size: 0.025, stretch: 0.05, color: "#cfe0ff", opacity: 0.4 },
+  beam: { rate: 420, max: 520, size: 0.07, stretch: 0.05, color: "#fff0c8", opacity: 0.9 },
+  bay: { rate: 700, max: 700, size: 0.09, stretch: 0.04, color: "#b8ccf0", opacity: 0.32 },
+}
+
+/** Вспышка: во сколько раз растут лунный свет и окружение при `flash` = 1, засветка неба и кадра. */
+const FLASH = {
+  moon: 9,
+  env: 3,
+  sky: 0.55,
+  veil: 0.22,
+  /** Зигзаг виден, пока `flash` выше этой доли силы удара (первые доли секунды). */
+  bolt: 0.45,
+}
+
+/** Время волны, с: ночью — `nightTime` (корабли качаются в такт, `ships.ts` берёт то же), вне ночи
+ *  вода идёт дальше от него же. Пишет только `Weather`. */
+let idle = 0
+export const waveTime = (): number => nightTime.value + idle
+
+const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
+
+/** Детерминированный ГПСЧ для формы молнии (тот же сид ночи → та же молния). */
+const rng = (s: number): (() => number) => {
+  let a = s >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Рисует волну, дождь и молнии по `weather` и `flash` — только читает их (пишет `core/night.ts`).
+ *  Подключает `src/boot.ts` после `Beam`. */
 export class Weather extends System<"weather"> {
-  update(): void {}
+  private water!: Mesh
+  private pos!: Float32Array
+  private nrm!: Float32Array
+  private uv!: Float32Array
+  private idx!: Uint16Array
+  private base!: Float32Array // x, z, вес волны на вершину
+  private near!: Particles
+  private beamRain!: Particles
+  private bayRain!: Particles
+  private sky!: Mesh
+  private veil!: Mesh
+  private bolt!: Mesh
+  private moon: Light | null = null
+  private rainKey = -1
+  private windKey = -1
+  private flashKey = -1
+  private strikes = 0
+  private boltOn = false
+  private strikePower = 0
+  private unsub: (() => void) | null = null
+
+  protected onAttach(): void {
+    const scene = this.scene
+    this.moon = Light.lastSun
+    this.buildWater()
+
+    const rain = (o: (typeof RAIN)["near"], name: string): Particles => {
+      const p = new Particles({
+        render: "stretch",
+        stretch: o.stretch,
+        size: o.size,
+        color: o.color,
+        opacity: o.opacity,
+        blend: name === "rain-beam" ? "add" : "alpha",
+        emissive: name === "rain-beam" ? 1.5 : 0,
+        maxParticles: o.max,
+        rate: 0,
+        space: "world",
+        lifetime: 0.9,
+        startVelocity: [0, -RAIN.fall, 0],
+        seed: name.length,
+      })
+      p.name = name
+      return p
+    }
+    // у камеры: короткий ящик перед стеклом фонарной комнаты
+    this.near = rain(RAIN.near, "rain-near")
+    this.near.position = [CAMERA.at[0], CAMERA.at[1], CAMERA.at[2]]
+    this.near.shape = { type: "box", min: [-9, -2, -16], max: [9, 6, -3] }
+    this.near.lifetime = 0.8
+    // в луче: столб над пятном, тёплые и яркие
+    this.beamRain = rain(RAIN.beam, "rain-beam")
+    this.beamRain.lifetime = 0.65
+    // над заливом: редкие и тусклые, мелкие на экране — заливка дешёвая
+    this.bayRain = rain(RAIN.bay, "rain-bay")
+    this.bayRain.shape = { type: "box", min: [BAY.left - 12, 1, BAY.far - 10], max: [BAY.right + 12, 10, BAY.near + 2] }
+    this.bayRain.lifetime = 0.7
+
+    // вспышка: засветка неба (сфера внутри купола), лёгкая засветка всего кадра, зигзаг у горизонта
+    this.sky = Mesh.sphere({
+      name: "flash-sky",
+      radius: 1,
+      scale: 590,
+      position: [CAMERA.at[0], 0, CAMERA.at[2]],
+      material: Material.unlit({ color: "#dfe8ff00", transparent: true, doubleSided: true }),
+      castShadows: false,
+    })
+    this.veil = Mesh.plane({
+      name: "flash-veil",
+      normal: [0, 0, 1],
+      material: Material.unlit({ color: "#e8efff00", transparent: true }),
+      castShadows: false,
+      renderPriority: 7,
+    })
+    // плоскость перед объективом, во весь кадр
+    const [ax, ay, az] = CAMERA.at
+    const [lx, ly, lz] = CAMERA.lookAt
+    const dl = Math.hypot(lx - ax, ly - ay, lz - az)
+    this.veil.position = [ax + ((lx - ax) / dl) * 0.6, ay + ((ly - ay) / dl) * 0.6, az + ((lz - az) / dl) * 0.6]
+    this.veil.lookAt([lx, ly, lz], "-z")
+    this.veil.scale = [4, 4, 1]
+    this.bolt = Mesh.from(this.boltGeometry(1), {
+      name: "lightning-bolt",
+      material: Material.unlit({ color: "#f4f7ff" }),
+      castShadows: false,
+    })
+    this.bolt.visible = false
+    scene.add(this.water, this.near, this.beamRain, this.bayRain, this.sky, this.bolt, this.veil)
+    this.sky.visible = false
+    this.veil.visible = false
+
+    this.unsub = bus.on("lightning", (power) => {
+      this.strikes += 1
+      this.strikePower = power
+      this.bolt.setGeometry(this.boltGeometry(this.strikes))
+    })
+    this.update()
+  }
+
+  protected onDetach(): void {
+    this.unsub?.()
+  }
+
+  update(): void {
+    const ph = phase.value
+    if (ph !== "night" && ph !== "paused") idle += clock.dt > 0 ? clock.dt : 1 / 60
+    else idle = 0
+    const w = weather.value
+
+    // волна: 30 Гц хватает глазу, вдвое дешевле для CPU и загрузки буфера
+    if (clock.frame % 2 === 0) this.moveWater(waveTime(), w.wind)
+
+    this.rain(w.rain, w.wind)
+    this.lightning(flash.value)
+  }
+
+  // ── вода ──────────────────────────────────────────────────────────────────
+
+  private buildWater(): void {
+    const R = WATER.rows
+    const C = WATER.cols
+    const n = (R + 1) * (C + 1)
+    this.pos = new Float32Array(n * 3)
+    this.nrm = new Float32Array(n * 3)
+    this.uv = new Float32Array(n * 2)
+    this.base = new Float32Array(n * 3)
+    for (let r = 0; r <= R; r++) {
+      // ряды гуще у берега: z по степени
+      const t = Math.pow(r / R, 2.2)
+      const z = WATER.near + (WATER.far - WATER.near) * t
+      const half = WATER.side + WATER.spread * Math.abs(z)
+      const d = Math.abs(z - LAMP.z)
+      const wgt = d <= WATER.fullTo ? 1 : Math.max(0, 1 - (d - WATER.fullTo) / (WATER.zeroAt - WATER.fullTo))
+      for (let c = 0; c <= C; c++) {
+        const s = (c / C) * 2 - 1
+        // столбцы гуще в середине кадра
+        const x = half * Math.sign(s) * Math.pow(Math.abs(s), 1.6)
+        const i = r * (C + 1) + c
+        this.base[i * 3] = x
+        this.base[i * 3 + 1] = z
+        this.base[i * 3 + 2] = wgt
+        this.uv[i * 2] = c / C
+        this.uv[i * 2 + 1] = r / R
+      }
+    }
+    const ix: number[] = []
+    for (let r = 0; r < R; r++)
+      for (let c = 0; c < C; c++) {
+        const a = r * (C + 1) + c
+        const b = a + 1
+        const d = a + C + 1
+        const e = d + 1
+        ix.push(a, b, d, b, e, d)
+      }
+    this.idx = new Uint16Array(ix)
+    this.fillWater(0, 0)
+    this.water = Mesh.from(this.geometry(), {
+      name: "water",
+      material: Material.lit({ color: WATER_COLOR, roughness: 0.5 }),
+      castShadows: false,
+    })
+    this.water.culling = false
+  }
+
+  private geometry(): Geometry {
+    return new Geometry(this.pos, this.nrm, this.idx, this.uv)
+  }
+
+  /** Высоты по `waveAt`, нормали — по соседям сетки. */
+  private fillWater(t: number, wind: number): void {
+    const R = WATER.rows
+    const C = WATER.cols
+    const P = this.pos
+    const B = this.base
+    for (let i = 0; i < (R + 1) * (C + 1); i++) {
+      const x = B[i * 3]
+      const z = B[i * 3 + 1]
+      const g = B[i * 3 + 2]
+      P[i * 3] = x
+      P[i * 3 + 1] = g > 0 ? waveAt(x, z, t, wind).y * g : 0
+      P[i * 3 + 2] = z
+    }
+    for (let r = 0; r <= R; r++)
+      for (let c = 0; c <= C; c++) {
+        const i = r * (C + 1) + c
+        const l = r * (C + 1) + Math.max(0, c - 1)
+        const rt = r * (C + 1) + Math.min(C, c + 1)
+        const u = Math.max(0, r - 1) * (C + 1) + c
+        const dn = Math.min(R, r + 1) * (C + 1) + c
+        // касательные по x и по z
+        const ax = P[rt * 3] - P[l * 3]
+        const ay = P[rt * 3 + 1] - P[l * 3 + 1]
+        const bz = P[dn * 3 + 2] - P[u * 3 + 2]
+        const by = P[dn * 3 + 1] - P[u * 3 + 1]
+        // n = (−dy/dx, 1, −dy/dz)
+        const nx = ax !== 0 ? (-ay / ax) * WATER.normalGain : 0
+        const nz = bz !== 0 ? (-by / bz) * WATER.normalGain : 0
+        const len = Math.hypot(nx, 1, nz)
+        this.nrm[i * 3] = nx / len
+        this.nrm[i * 3 + 1] = 1 / len
+        this.nrm[i * 3 + 2] = nz / len
+      }
+  }
+
+  private moveWater(t: number, wind: number): void {
+    this.fillWater(t, wind)
+    this.water.setGeometry(this.geometry())
+  }
+
+  // ── дождь ─────────────────────────────────────────────────────────────────
+
+  private rain(rain: number, wind: number): void {
+    const k = Math.round(Math.max(0, Math.min(1, rain)) * 20) / 20
+    if (k !== this.rainKey) {
+      const prev = this.rainKey
+      this.rainKey = k
+      this.near.rate = RAIN.near.rate * k
+      this.beamRain.rate = RAIN.beam.rate * k
+      this.bayRain.rate = RAIN.bay.rate * k
+      if ((prev > 0) !== (k > 0) || (k === 1 && prev >= 0)) evt("rain", k.toFixed(2))
+    }
+    const wk = Math.round(Math.max(0, Math.min(1, wind)) * 10) / 10
+    if (wk !== this.windKey) {
+      this.windKey = wk
+      const v: [number, number, number] = [RAIN.windX * wk, -RAIN.fall, 0]
+      this.near.startVelocity = v
+      this.beamRain.startVelocity = v
+      this.bayRain.startVelocity = v
+    }
+    // столб в луче идёт за пятном; ящик — радиус «в луче», сверху с запасом на снос ветром
+    if (k > 0) {
+      const s = spot.value
+      const R = beamRadius(lamp.value)
+      this.beamRain.position = [s.x - RAIN.windX * wk * 0.3, 0, s.z]
+      this.beamRain.shape = { type: "box", min: [-R * 0.8, 0.5, -R * 0.8], max: [R * 0.8, 9, R * 0.8] }
+    }
+  }
+
+  // ── молния ────────────────────────────────────────────────────────────────
+
+  /** Зигзаг у горизонта: лента в плоскости, повёрнутой к камере. Форма — от номера удара. */
+  private boltGeometry(n: number): Geometry {
+    const rnd = rng(n * 7919 + 13)
+    const z = -300
+    let x = -110 + rnd() * 220
+    const top = 60
+    const segs = 9
+    const pts: [number, number][] = []
+    for (let i = 0; i <= segs; i++) {
+      pts.push([x, top - (top - 4) * (i / segs)])
+      x += (rnd() - 0.5) * 18
+    }
+    const vs: number[] = []
+    const ns: number[] = []
+    const uv: number[] = []
+    const ix: number[] = []
+    const W = 1.2
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py] = pts[i]
+      const half = W * (1 - (i / segs) * 0.6)
+      vs.push(px - half, py, z, px + half, py, z)
+      ns.push(0, 0, 1, 0, 0, 1)
+      uv.push(0, i / segs, 1, i / segs)
+      if (i > 0) {
+        const a = (i - 1) * 2
+        ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+      }
+    }
+    return new Geometry(new Float32Array(vs), new Float32Array(ns), new Uint16Array(ix), new Float32Array(uv))
+  }
+
+  private lightning(f: number): void {
+    const key = Math.round(Math.max(0, Math.min(1, f)) * 20)
+    if (key === this.flashKey) return
+    const was = this.flashKey
+    this.flashKey = key
+    const k = key / 20
+    if (this.moon) this.moon.intensity = NIGHT_LIGHT.moonLux * (1 + FLASH.moon * k)
+    this.scene.environmentIntensity = NIGHT_LIGHT.env * (1 + FLASH.env * k)
+    this.sky.visible = k > 0
+    this.veil.visible = k > 0
+    this.sky.material.color = "#dfe8ff" + hex2(255 * FLASH.sky * k)
+    this.veil.material.color = "#e8efff" + hex2(255 * FLASH.veil * k)
+    const boltOn = k > 0 && k >= this.strikePower * FLASH.bolt
+    if (boltOn !== this.boltOn) {
+      this.boltOn = boltOn
+      this.bolt.visible = boltOn
+    }
+    if (was <= 0 && key > 0) evt("flash", "on")
+    if (was > 0 && key === 0) evt("flash", "off")
+  }
 }

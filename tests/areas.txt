@@ -12,7 +12,7 @@ src/core/*              *
 
 src/device/*            smoke input night beam video*
 src/scene/*             smoke
-src/scene/world.ts      beam
+src/scene/world.ts      beam weather
 src/scene/beam.ts       beam
 src/scene/bay.ts        ships night video*
 src/scene/ships.ts      ships night video*
