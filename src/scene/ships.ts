@@ -43,9 +43,11 @@ const BOAT = {
   rockReveal: 4,
   /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) у берега; к горизонту
    *  крупнее — ×(1 + farScale) у дальнего края: силуэт читается и там. */
-  size: 1.25,
-  lifeboatSize: 1.9,
+  size: 1.8,
+  lifeboatSize: 2.5,
   farScale: 0.9,
+  /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
+  dockSize: 0.95,
   /** Гц и доля «горит» — мигание фонаря потерянного (заметное: гаснет целиком). */
   blinkHz: 1.1,
   blinkOn: 0.5,
@@ -99,6 +101,8 @@ type Boat = {
   warned: Set<number>
   /** с — сколько прошло после крушения. */
   sunk: number
+  /** Номер прихода в гавань (0, 1, …; −1 — не в гавани): по нему место у причала. */
+  dock: number
   lifeboat: Node | null
   lifeboatAt: { x: number; z: number }
   /** Шлюпка: 0 — гребёт к воротам, 1 — за воротами к причалу, 2 — дошла (скрыта). */
@@ -108,8 +112,40 @@ type Boat = {
   splash: { flash: Mesh; ring: Mesh; ring2: Mesh; at: { x: number; z: number } } | null
 }
 
-/** Места у причала (сдвиг по x, ряд от причала). */
-const DOCK_SLOTS: [number, number][] = [[0, 0], [-2.3, 0], [2.3, 0], [-1.2, 1], [1.2, 1]]
+/** Места у причала: носом к пирсу, три в ряд вплотную к нему, второй ряд — за кормой первого
+ *  (сдвиг по x от середины гавани, ряд от пирса). Лодка у причала 1,6 × 3,5 м (`dockSize`). */
+const DOCK_SLOTS: [number, number][] = [[0, 0], [-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1], [0, 1]]
+/** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
+const DOCK = { bow: 0.35, row: 3.8 }
+
+/** Палитра пака (8 × 4 клетки, `CBP_Palette`) с тёмным корпусом: белые борта и мачта — в тёмный
+ *  сланец, красный — глубже, окна — тёплый свет. Силуэт лодки тёмный на светлой воде и в пятне луча. */
+const BOAT_PALETTE = [
+  "#c49a6c", "#9c7a52", "#6b4e33", "#8f8a7e", "#a8a49b", "#8c8a84", "#6e6a63", "#5d5953",
+  "#e8e2d6", "#a8261a", "#3f6f9a", "#1e2c44", "#e8b83a", "#e07a2e", "#4f7a5a", "#3f8f8a",
+  "#2f3436", "#5a636a", "#8a4a2e", "#c9b27a", "#5c6b5a", "#ffe39a", "#ffc864", "#e3e0d4",
+  "#3f7f9a", "#4a6b3a", "#d8c79a", "#1d1f21", "#9a3b2e", "#4a5560", "#262c3a", "#9aa1a6",
+]
+
+/** Текстура палитры 64 × 64: клетки 8 px, ряды отражены (4 ряда сверху и они же снизу наоборот) —
+ *  верно при любом направлении v на хосте. */
+const paletteTexture = (cells: string[]): Texture => {
+  const N = 64
+  const px = new Uint8Array(N * N * 4)
+  for (let y = 0; y < N; y++) {
+    const band = Math.floor(y / 8)
+    const row = band < 4 ? band : 7 - band
+    for (let x = 0; x < N; x++) {
+      const c = cells[row * 8 + Math.floor(x / 8)]
+      const k = (y * N + x) * 4
+      px[k] = parseInt(c.slice(1, 3), 16)
+      px[k + 1] = parseInt(c.slice(3, 5), 16)
+      px[k + 2] = parseInt(c.slice(5, 7), 16)
+      px[k + 3] = 255
+    }
+  }
+  return Texture.fromPixels(N, N, px)
+}
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 const rad = (d: number): number => (d * Math.PI) / 180
@@ -157,6 +193,7 @@ const boatNode = (
     if (gone.has(node)) return m.destroy()
     m.name = "ship-body"
     m.castShadows = false
+    for (const part of modelParts(m)) part.setMaterial(mats.hull)
     node.add(m)
   })
   return { node, lantern, glow, flag, wake }
@@ -172,6 +209,8 @@ export class Ships extends System<"ships"> {
   private r: () => number = rng(1)
   private names: string[] = []
   private nextId = 1
+  /** Сколько кораблей за ночь вошло в гавань (номер следующего прихода). */
+  private docked = 0
   private spawnIn = 0
   private t = 0
   private ringTex!: Texture
@@ -187,6 +226,7 @@ export class Ships extends System<"ships"> {
       glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
       lifeLamp: Material.unlit({ color: LOOK.lifeLamp }),
+      hull: Material.lit({ map: paletteTexture(BOAT_PALETTE), roughness: 0.85, doubleSided: true }),
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
     }
@@ -222,6 +262,7 @@ export class Ships extends System<"ships"> {
       ;[this.names[i], this.names[j]] = [this.names[j], this.names[i]]
     }
     this.nextId = 1
+    this.docked = 0
     this.spawnIn = 0
     this.t = 0
     fleet.value = []
@@ -257,6 +298,7 @@ export class Ships extends System<"ships"> {
     if (prev === next) return
     if (prev === "lit" && next === "lost") b.info.lostTimes += 1
     b.info.state = next
+    if (next === "docked") b.dock = this.docked++
     evt("ship", b.info.id, next, "x=" + b.x.toFixed(1), "z=" + b.z.toFixed(1))
     if (publish) this.publish()
     bus.emit("ship", b.info.id, next, prev)
@@ -290,6 +332,7 @@ export class Ships extends System<"ships"> {
       wanderPhase: r() * 10,
       warned: new Set(),
       sunk: 0,
+      dock: -1,
       lifeboat: null,
       lifeboatAt: { x, z },
       lifeboatLeg: 0,
@@ -452,19 +495,39 @@ export class Ships extends System<"ships"> {
     b.h = wrap(b.h + Math.max(-max, Math.min(max, wrap(target - b.h))))
   }
 
-  /** В гавани: дальше сам — к причалу за воротами, сбавляя ход. */
+  /** Место у причала по номеру прихода: сначала шесть мест по порядку; дальше новый встаёт на место
+   *  во втором ряду (ближе к воротам — путь к нему ничего не пересекает), а прежний там уходит со сцены. */
+  private slotOf(dock: number): number {
+    const n = DOCK_SLOTS.length
+    return dock < n ? dock : 3 + ((dock - n) % 3)
+  }
+
+  /** Ушёл ли со сцены: его место во втором ряду занял пришедший позже. */
+  private displaced(b: Boat): boolean {
+    if (b.dock < 0) return false
+    const slot = this.slotOf(b.dock)
+    if (slot < 3) return false
+    for (let d = b.dock + 1; d < this.docked; d++) if (this.slotOf(d) === slot) return true
+    return false
+  }
+
+  /** В гавани: дальше сам — к своему месту у причала, сбавляя ход; у места разворачивается носом к пирсу. */
   private harborStep(b: Boat, dt: number): void {
-    // место у причала — по порядку прихода: три в ряд у причала, дальше второй ряд ближе к воротам
-    const slot = this.boats.filter((o) => o.info.state === "docked").indexOf(b)
-    const [dx, row] = DOCK_SLOTS[slot % DOCK_SLOTS.length]
+    const [dx, row] = DOCK_SLOTS[this.slotOf(b.dock)]
     const tx = GATE.x + dx
-    const tz = GATE.z + HARBOR.moleLen - 3.6 - row * 2.6
+    const len = 3.69 * BOAT.dockSize
+    const tz = GATE.z + HARBOR.moleLen - 0.25 - DOCK.bow - len / 2 - row * DOCK.row
     const d = Math.hypot(tx - b.x, tz - b.z)
-    if (d < 0.3) return
-    this.turnTo(b, Math.atan2(tx - b.x, tz - b.z), dt)
-    const v = BOAT.harborSpeed * Math.min(1, d / 3)
-    b.x += Math.sin(b.h) * v * dt
-    b.z += Math.cos(b.h) * v * dt
+    // у места — носом к пирсу (курс 0), издали — к месту
+    const near = Math.max(0, Math.min(1, 1 - (d - 0.5) / 2))
+    this.turnTo(b, wrap(Math.atan2(tx - b.x, tz - b.z) * (1 - near)), dt)
+    if (d < 0.15) return
+    const v = Math.min(d / Math.max(dt, 1e-3), BOAT.harborSpeed * Math.min(1, d / 3 + 0.15))
+    // последние метры — прямо к точке: курс уже выровнен, не кружит
+    const ax = near > 0.5 ? (tx - b.x) / d : Math.sin(b.h)
+    const az = near > 0.5 ? (tz - b.z) / d : Math.cos(b.h)
+    b.x += ax * v * dt
+    b.z += az * v * dt
   }
 
   /** Разбит: крен и погружение; команда уходит на шлюпке с огоньком — к воротам, за ними к причалу. */
@@ -500,7 +563,16 @@ export class Ships extends System<"ships"> {
           lb.add(pivot)
           b.oars.push(pivot)
         })
-      b.lifeboatAt = { x: b.x + Math.cos(b.h) * 2.6, z: b.z - Math.sin(b.h) * 2.6 }
+      // шлюпка — у борта, с той стороны, где нет скалы: видна рядом с обломками, а не в камне
+      const off = 4.2
+      const rk = rocks.reduce<{ x: number; z: number } | null>(
+        (best, r) => (!best || Math.hypot(r.x - b.x, r.z - b.z) < Math.hypot(best.x - b.x, best.z - b.z) ? r : best),
+        null,
+      )
+      const sx = Math.cos(b.h)
+      const sz = -Math.sin(b.h)
+      const side = rk && (rk.x - b.x) * sx + (rk.z - b.z) * sz > 0 ? -1 : 1
+      b.lifeboatAt = { x: b.x + sx * off * side, z: b.z + sz * off * side }
       this.scene.add(lb)
       b.lifeboat = lb
       evt("lifeboat", b.info.id)
@@ -509,7 +581,8 @@ export class Ships extends System<"ships"> {
       const p = b.lifeboatAt
       // сначала к воротам (чуть перед ними), потом внутрь, к причалу
       const tx = GATE.x
-      const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + HARBOR.moleLen - 2.5
+      // за воротами шлюпка уходит к берегу вдоль мола — у причала места лодкам
+      const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + 1
       const d = Math.hypot(tx - p.x, tz - p.z)
       if (d > 0.6) {
         const v = Math.min(d, BOAT.lifeboatSpeed * dt)
@@ -544,8 +617,11 @@ export class Ships extends System<"ships"> {
         b.node.visible = k < 1
       }
       b.node.position = [b.x, y, b.z]
-      // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края
-      b.node.scale = BOAT.size * (1 + BOAT.farScale * farK(b.z))
+      // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края; за воротами — к размеру у причала
+      const open = BOAT.size * (1 + BOAT.farScale * farK(b.z))
+      const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + 1) / 4)) : 0
+      b.node.scale = open + (BOAT.dockSize - open) * inK
+      if (st === "docked") b.node.visible = !this.displaced(b)
       b.node.eulerAngles = [pitch, deg(b.h), roll]
       // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
       const steady = st === "lit" || st === "docked"
@@ -584,7 +660,7 @@ export class Ships extends System<"ships"> {
       if (b.lifeboat && b.lifeboat.visible) {
         const p = b.lifeboatAt
         const lw = waveAt(p.x, p.z, t, wind)
-        const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + HARBOR.moleLen
+        const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + 3
         b.lifeboat.position = [p.x, lw.y, p.z]
         b.lifeboat.scale = BOAT.lifeboatSize * (1 + BOAT.farScale * farK(p.z))
         b.lifeboat.eulerAngles = [deg(lw.pitch), deg(Math.atan2(GATE.x - p.x, tz - p.z)), deg(lw.roll)]

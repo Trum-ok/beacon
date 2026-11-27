@@ -31,19 +31,19 @@ export type Atmos = {
  *  темнее; рассвет — светлый и тёплый. Переход между ними — `weather.ts` (`ATMOS_EASE`). */
 export const ATMOS: Record<Stage, Atmos> = {
   calm: {
-    zenith: [14, 24, 66], horizon: [132, 162, 216], water: [30, 66, 118], fog: [168, 194, 240],
+    zenith: [14, 24, 66], horizon: [112, 142, 204], water: [30, 66, 118], fog: [86, 116, 182],
     moonLux: 12000, env: 9000, moon: [184, 205, 242], temperature: -0.15, exposure: 0, moonShow: 1,
   },
   fog: {
-    zenith: [44, 56, 92], horizon: [184, 194, 216], water: [26, 46, 80], fog: [236, 240, 250],
-    moonLux: 7000, env: 14000, moon: [190, 204, 230], temperature: -0.08, exposure: 0, moonShow: 0.35,
+    zenith: [30, 44, 88], horizon: [104, 128, 184], water: [24, 44, 82], fog: [70, 96, 156],
+    moonLux: 7000, env: 11000, moon: [190, 204, 230], temperature: -0.08, exposure: 0, moonShow: 0.35,
   },
   rain: {
-    zenith: [16, 24, 54], horizon: [92, 112, 156], water: [24, 50, 90], fog: [132, 152, 196],
+    zenith: [16, 24, 54], horizon: [84, 104, 152], water: [24, 50, 90], fog: [64, 84, 138],
     moonLux: 6000, env: 7000, moon: [170, 190, 230], temperature: -0.18, exposure: -0.1, moonShow: 0.3,
   },
   storm: {
-    zenith: [6, 10, 28], horizon: [54, 68, 104], water: [14, 32, 64], fog: [76, 94, 134],
+    zenith: [6, 10, 28], horizon: [54, 68, 104], water: [14, 32, 64], fog: [44, 58, 100],
     moonLux: 3500, env: 4200, moon: [160, 180, 220], temperature: -0.22, exposure: -0.3, moonShow: 0.12,
   },
   dawn: {
