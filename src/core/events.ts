@@ -49,6 +49,8 @@ export type GameEvents = {
   dawn: () => void
   /** Пролёт рассвета сел на пейзаж с маяком. Шлёт `scene/finale.ts`; ловит ui (итог проявляет журнал). */
   landscape: () => void
+  /** Записки этой ночи (`dawnNotes`) — на стену фонарной комнаты. Шлёт `ui/dawn.ts` (кнопка «на стену»); ловит `scene/notes-wall.ts`. */
+  pin: () => void
   /** Приложение свернули / вернули. Шлёт `device/lifecycle.ts`; ночь встаёт / продолжается. */
   pause: () => void
   resume: () => void

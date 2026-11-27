@@ -1,0 +1,35 @@
+{
+  "name": "notes-wall",
+  "width": 844,
+  "height": 390,
+  "clients": { "keeper": {} },
+  "steps": [
+    { "client": "keeper", "frames": 1, "expect": { "log": "[evt] notes wall n=0 load" } },
+    { "client": "keeper", "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "client": "keeper", "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
+    { "client": "keeper", "frames": 900, "expect": { "log": "[evt] ship 1 docked" } },
+    { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "client": "keeper", "frames": 420, "expect": { "log": "[evt] dawn saved=" } },
+    { "client": "keeper", "expect": { "log": "[ai] dawn notes=5 source=fallback" } },
+    { "client": "keeper", "frames": 540, "expect": { "log": "[evt] finale land", "node": "pin-notes", "text": "Записки на стену" } },
+    { "client": "keeper", "tap": "pin-notes", "expect": { "log": "[evt] notes pinned n=5 added=5" } },
+    { "client": "keeper", "frames": 2, "expect": { "node": "pin-notes", "text": "На стене" }, "screenshot": "notes-pinned.png" },
+    { "client": "keeper", "tap": "again", "expect": { "log": "[evt] notes wall n=5 new=5" } },
+    { "client": "keeper", "frames": 120, "expect": { "log": "[evt] notes wall settled n=5" }, "screenshot": "notes-wall-1.png" },
+
+    { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "client": "keeper", "key": "Digit3", "ms": 16, "expect": { "log": "[evt] notes wall n=5 new=0" } },
+    { "client": "keeper", "frames": 900, "expect": { "log": "[evt] ship 1 docked" } },
+    { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "client": "keeper", "frames": 420, "expect": { "log": "[evt] dawn saved=" } },
+    { "client": "keeper", "frames": 540, "expect": { "log": "[evt] finale land", "node": "pin-notes", "text": "Записки на стену" } },
+    { "client": "keeper", "tap": "pin-notes", "expect": { "log": "[evt] notes pinned n=10 added=5" } },
+    { "client": "keeper", "tap": "pin-notes", "expect": { "node": "pin-notes", "text": "На стене" } },
+    { "client": "keeper", "tap": "again", "expect": { "log": "[evt] notes wall n=10 new=5" } },
+    { "client": "keeper", "frames": 120, "expect": { "log": "[evt] notes wall settled n=10" }, "screenshot": "notes-wall-2.png" },
+
+    { "clients": "*", "close": true },
+    { "restart": "keeper" },
+    { "client": "keeper", "frames": 1, "expect": { "log": "[evt] notes wall n=10 load" } }
+  ]
+}

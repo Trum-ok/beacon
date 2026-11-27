@@ -52,7 +52,7 @@
   `setFixedStep(step)` (сценарий ввода: кадр N — всегда та же секунда ночи), ускорение `speed` /
   `setSpeed()`; system `Clock` тикает их первой в кадре и двигает номер кадра в `evt`.
 - `save.ts` — `localStorage` с версией формата: `loadSave(key, version, valid)` → значение или `null`
-  (нет / битое / чужая версия), `writeSave(key, version, data)`. Ключи: `mayak.best` (`night.ts`).
+  (нет / битое / чужая версия), `writeSave(key, version, data)`. Ключи: `mayak.best` (`night.ts`), `mayak.notes-wall` (`scene/notes-wall.ts`).
 
 Тесты: `smoke` — загрузка, `[evt] boot`, кадр; `night` — старт → все этапы по порядку
 (ускорение клавишей F) → молния → рассвет «спасено 0 из M» → «Ещё ночь»; кадры старта, HUD, рассвета.

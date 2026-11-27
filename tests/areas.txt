@@ -22,8 +22,9 @@ src/scene/intro.ts      intro intro-skip night finale
 src/scene/shore.ts      intro intro-skip finale
 src/scene/finale.ts     finale dawn* intro
 src/scene/beam.ts       beam finale glass
+src/scene/notes-wall.ts notes-wall
 src/ui/*                night pause
-src/ui/dawn.ts          dawn* viewport finale
+src/ui/dawn.ts          dawn* viewport finale notes-wall
 src/ui/crank.ts         crank
 src/ui/coach.ts         coach
 src/scene/marks.ts      coach

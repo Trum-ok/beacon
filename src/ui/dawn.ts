@@ -155,8 +155,31 @@ export const mountDawn = (scene: Scene): void => {
     height: () => (portrait.value ? "auto" : 236),
   })
 
-  // журнал и кнопка — после посадки камеры; счёт — сразу
-  const after = UIColumn(notes, UIRow(again).style({ mt: 10 })).style({ alignSelf: "stretch" })
+  // «на стену» — записки ночи в фонарную комнату (`scene/notes-wall.ts` по событию `pin`): видна, когда
+  // кто-то спасён; активна, когда записки пришли; после нажатия — «на стене»
+  const pinned = signal(false)
+  const hasNotes = () => (dawnNotes.value?.notes.length ?? 0) > 0
+  const pin = UIButton(
+    UIText(() => (pinned.value ? "На стене" : "Записки на стену")).style({
+      fontFamily: body, fontSize: 16, fontWeight: 700, color: () => (pinned.value ? SOFT : "#8a3a1c"),
+    }),
+  )
+    .named("pin-notes")
+    .style({
+      height: 42, px: 18, ml: 10, borderRadius: 21, borderWidth: 2, justifyContent: "center", alignItems: "center",
+      borderColor: () => (pinned.value ? "rgba(107,90,120,0.35)" : "#d9733f"),
+      bgColor: () => (pinned.value ? "rgba(255,248,236,0.5)" : "rgba(255,248,236,0.85)"),
+      opacity: () => (dawnNotes.value ? 1 : 0.45),
+      display: () => (hasNotes() || (!dawnNotes.value && saved() > 0) ? "flex" : "none"),
+    })
+    .onClick(() => {
+      if (pinned.value || !hasNotes()) return
+      pinned.value = true
+      bus.emit("pin")
+    })
+
+  // журнал и кнопки — после посадки камеры; счёт — сразу
+  const after = UIColumn(notes, UIRow(again, pin).style({ mt: 10, alignItems: "center" })).style({ alignSelf: "stretch" })
 
   // слева — итог (под ним тёплая вуаль), справа — пейзаж с маяком (`scene/finale.ts`)
   const column = UIColumn(score, after).style({
@@ -177,6 +200,7 @@ export const mountDawn = (scene: Scene): void => {
   })
   bus.on("dawn", () => {
     notePage.value = 0
+    pinned.value = false
     score.style.opacity = 0
     score.animateTo({ opacity: 1, duration: FADE_MS })
     for (const x of [after, veil]) x.style.opacity = 0
