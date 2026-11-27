@@ -47,6 +47,7 @@ Download на странице пака; в проект взяты GLB из п�
 |---|---|---|---|---|
 | `assets/fonts/nunito-*.ttf` (400, 600, 700, 800) | https://fonts.google.com/specimen/Nunito | Vernon Adams, Cyreal, Jacques Le Bailly | SIL OFL 1.1 | подтянуты `font()` при компиляции (`fonts.lock.json`, `FONT-NOTICES.md`) |
 | `assets/fonts/comfortaa-*.ttf` (400, 700) | https://fonts.google.com/specimen/Comfortaa | Johan Aakerlund | SIL OFL 1.1 | то же |
+| `assets/fonts/lora-*.ttf` (700, 700 italic) | https://fonts.google.com/specimen/Lora | Cyreal | SIL OFL 1.1 | то же |
 
 ## Своё
 

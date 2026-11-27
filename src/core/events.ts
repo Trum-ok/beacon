@@ -51,7 +51,7 @@ export const bus = {
     const i = list ? list.indexOf(fn as Handler) : -1
     if (list && i >= 0) list.splice(i, 1)
   },
-  emit<K extends keyof GameEvents>(name: K, ...args: Parameters<GameEvents[K] & Handler>): void {
+  emit<K extends keyof GameEvents>(name: K, ...args: Parameters<GameEvents[K]>): void {
     for (const fn of [...(handlers.get(name) ?? [])]) (fn as (...a: unknown[]) => void)(...args)
   },
 }

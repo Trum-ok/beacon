@@ -1,0 +1,20 @@
+{
+  "name": "night",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 10, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "night-start.png" },
+    { "tap": "start", "expect": { "log": "[evt] stage calm", "notText": "Держи телефон перед собой — ты светишь" } },
+    { "frames": 75, "expect": { "node": "hud-docked", "text": "в гавани 0" }, "screenshot": "night-hud.png" },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 1, "expect": { "log": "[evt] stage fog" } },
+    { "frames": 1, "expect": { "log": "[evt] stage rain" } },
+    { "frames": 1, "expect": { "log": "[evt] stage storm" } },
+    { "frames": 1, "expect": { "log": "[evt] lightning" } },
+    { "frames": 1, "expect": { "log": "[evt] stage dawn" } },
+    { "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=0", "text": "спасено 0 из 0" } },
+    { "frames": 30, "expect": { "node": "again", "notNode": "hud-docked" }, "screenshot": "night-dawn.png" },
+    { "tap": "again", "expect": { "log": "[evt] night" } },
+    { "frames": 2, "expect": { "node": "hud-docked", "notText": "спасено 0 из 0" } }
+  ]
+}

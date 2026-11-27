@@ -1,6 +1,70 @@
-// Рассвет: «спасено N из M» сразу, записки капитанов и журнал смотрителя догружаются (`dawnNotes`);
-// «Ещё ночь» → `startNight()` с новым сидом.
-// КАРКАС: задача «Ночь-дуга и рассвет» (эпик Must); записки — задача «ИИ-записки».
+// Рассвет: «спасено N из M» сразу (из `report`), записки капитанов и журнал смотрителя догружаются
+// (`dawnNotes`; пока их нет — заранее написанная строка журнала); «Ещё ночь» → `startNight()` с новым сидом.
+import { startNight } from "../core/night"
+import { best, dawnNotes, phase, report } from "../core/state"
+
+const title = font("lora", { weights: [700], italic: true })
+const body = font("nunito")
+
+const INK = "#3a2c4a"
+const SOFT = "#6b5a78"
+
+/** Строка журнала, пока ИИ не ответил (или не ответит). */
+const keeperLine = (saved: number, of: number): string =>
+  of === 0
+    ? "Ночь прошла тихо: фонарь горел до утра, залив спал."
+    : saved === of
+      ? "Все до одного дома. Фонарь можно гасить."
+      : saved > 0
+        ? "Кто-то дома, кто-то пережидает в бухте — утро всех соберёт."
+        : "Этой ночью шторм был сильнее, но все целы и ждут утра."
 
 /** Виджет итога поверх сцены (виден в `phase` = `dawn`). Подключает `src/boot.ts`. */
-export const mountDawn = (scene: Scene): void => { void scene }
+export const mountDawn = (scene: Scene): void => {
+  const saved = () => report.value?.ships.filter((s) => s.outcome === "docked").length ?? 0
+  const of = () => report.value?.ships.length ?? 0
+
+  const score = UIColumn(
+    UIText("Рассвет").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 34, color: INK }),
+    UIText(() => `спасено ${saved()} из ${of()}`)
+      .named("dawn-saved")
+      .style({ fontFamily: body, fontSize: 30, fontWeight: 700, color: "#c2552e", mt: 4 }),
+    UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 6 }),
+    UIButton(UIText("Ещё ночь").style({ fontFamily: body, fontSize: 18, fontWeight: 700, color: "#fff8ec" }))
+      .named("again")
+      .style({ mt: 18, height: 46, px: 28, borderRadius: 23, bgColor: "#d9733f", justifyContent: "center", alignItems: "center" })
+      .onClick(() => startNight()),
+  ).style({ alignItems: "flex-start", width: 300 })
+
+  // записки капитанов и журнал смотрителя: ответ ИИ / фоллбэк, а до него — строка журнала
+  const notes = UIColumn(() => {
+    const n = dawnNotes.value
+    const head = UIText("Журнал смотрителя").style({ fontFamily: title, fontStyle: "italic", fontSize: 18, color: INK })
+    if (!n) {
+      return [
+        head,
+        UIText(keeperLine(saved(), of())).named("dawn-log").style({ fontFamily: body, fontSize: 15, color: SOFT, mt: 4 }),
+      ]
+    }
+    return [
+      head,
+      UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 15, color: SOFT, mt: 4 }),
+      ...n.notes.slice(0, 3).map((x) =>
+        UIText(`«${x.text}» — ${x.ship}`).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK, mt: 8 }),
+      ),
+    ]
+  }).style({
+    flex: 1, bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16, ml: 28, maxHeight: 280,
+  })
+
+  const widget = UIWidget(
+    UIRow(score, notes).style({
+      flex: 1, alignItems: "center", px: 40, py: 24,
+      bgGradient: "linear-gradient(to top, rgba(255,214,160,0.92), rgba(255,190,170,0.78) 55%, rgba(150,170,220,0.55))",
+    }),
+  ).named("dawn").style({
+    top: 0, left: 0, right: 0, bottom: 0,
+    display: () => (phase.value === "dawn" ? "flex" : "none"),
+  })
+  scene.widgets.append(widget)
+}
