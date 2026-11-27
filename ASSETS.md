@@ -56,4 +56,5 @@ Download на странице пака; в проект взяты GLB из п�
 | `assets/audio/horn-near.mp3`, `horn-far.mp3`, `horn-warn.mp3` (гудки) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` (python3, стандартная библиотека) | автор проекта | собственное | MP3 моно 22 кГц 64k (`build-audio.sh`, блок sfx) |
 | `assets/audio/bell.mp3`, `wreck.mp3`, `thunder.mp3`, `gulls.mp3` (колокол, крушение, гром, чайки) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
 | `assets/audio/ratchet.mp3`, `click.mp3` (рукоять, лампа) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
+| `assets/audio/flash.mp3`, `signal.mp3` (вспышка фонаря, сигнал корабля) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
 | `assets/audio/wind.wav`, `rain.wav` (петли ветра и дождя) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | WAV моно 22 кГц, петли 8 и 6 с с кроссфейдом |

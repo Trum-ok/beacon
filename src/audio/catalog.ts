@@ -45,6 +45,10 @@ export const CATALOG = {
   gull: { src: asset("../../assets/audio/gull.mp3"), volume: 0.5, voices: 2 },
   /** Рассвет: чайки вдали. */
   gulls: { src: asset("../../assets/audio/gulls.mp3"), volume: 0.8 },
+  /** Вспышка фонаря в ответ на сигнал (тап): «пшш-тинь». */
+  flash: { src: asset("../../assets/audio/flash.mp3"), volume: 0.7, voices: 2 },
+  /** Корабль просит ответа (мигает): два свистка вдали. */
+  signal: { src: asset("../../assets/audio/signal.mp3"), volume: 0.55 },
 } satisfies Record<string, SoundDef>
 
 /** Звук, который есть в каталоге. */

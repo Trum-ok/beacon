@@ -20,6 +20,8 @@
 | `weather.wind` / `weather.rain` | слои `ambient-wind` → `wind.wav` (8 с), `ambient-rain` → `rain.wav` (6 с); громкость — сила × доля, шаг 0,05; тихо — плавно стоп |
 | `ship` → `lit` | `horn-near` (не чаще раза в 2,5 игровых с на корабль) |
 | `call` | `horn-far` |
+| `signal` | `signal` — два свистка вдали (корабль мигает, просит ответа) |
+| `reply` | `flash` — «пшш-тинь» вспышки (и мимо тоже); ответивший ещё гудит `horn-near` (`ship` → `lit`) |
 | `warn` | `horn-warn` |
 | `ship` → `docked` | `bell` |
 | `ship` → `wrecked` | `wreck` |

@@ -126,6 +126,15 @@
   скала проступает и без луча (`revealRock`), крен, погружение; шлюпка `lifeboat` (`rowboat.glb` ×`BOAT.lifeboatSize`,
   спасательно-оранжевая, с огоньком и вёслами `oar.glb`; появляется у борта со стороны от скалы) гребёт к воротам, за ними
   скрывается (места у причала — лодкам) (`[evt] lifeboat <id>`, `[evt] lifeboat <id> harbor`); `waited` — недошедшие по событию `dawn`.
+  Сигнал и вспышка (#89): потерянный без луча `FLASH.signalAfter` с начинает мигать сигналом
+  `FLASH.signalFor` с — фонарь чаще (`signalHz`), белый-горячий, ореол ×`signalGlow` пульсирует
+  (`[evt] signal <id> x= z=`, без ответа — `[evt] signal <id> off`, через `signalAfter` снова). На `tap`
+  (не чаще `FLASH.cooldown`) — вспышка: всплеск `flash-burst`, кольцо `flash-ring`, точечный свет и тонкий
+  луч `flash-ray` от окна фонарной к точке (тап в небо — только луч к горизонту); узлы одни на ночь.
+  Отвечает ближайший мигающий у точки на воде (допуск `pickNear`…`pickFar` по z тапа), вспышка — у него:
+  `[evt] reply <id> x= z=` (мимо — `reply miss`), огонь вспыхивает и ровно горит («понял»), и `FLASH.follow`
+  с корабль в состоянии `lit` идёт к пятну даже вне луча (`ship <id> lit`; потом, вне луча, через
+  `SHIP.memory` — снова `lost`).
   Перед скалой (`rock.r + SHIP.warnRadius`) — `warn` и `nearMiss`. Качание —
   `waveAt(x, z, nightTime, weather.wind)`. Единственный писатель `fleet`; лог
   `[evt] ship <id> <состояние> x= z=` (при появлении ещё `name=`), `[evt] warn <id> rock=<i>`, `[evt] call <id>`.
@@ -184,6 +193,11 @@ F ×30 до `[evt] rain 0.05`, кадр на ×1), шторм (`weather-storm`, 
 --script tests/weather.flow.json --width 844 --height 390 --frames 1 --out-dir tests/.shots/weather`
 (на desktop шаг вспышки попадает в неё точно по кадрам — при правке шагов проверить `flash on` в логе
 и что после скриншота нет `flash off`);
+`flash` — сценарий `flash` (`Digit5`, сид 7, пятно у ворот): корабль 1 без луча мигает (`signal 1`,
+кадр `flash-signal`), тап мимо (`reply miss`, кадр `flash-miss`), тап у корабля (`reply 1`, `ship 1 lit`,
+кадр `flash-reply`), пятно уходит в середину залива — корабль 1 идёт за ним вне луча и потом в гавань,
+тап в небо; корабль 2 снова просит (`signal 2`). Кадры — `lecodes render --desktop --script
+tests/flash.flow.json --width 844 --height 390 --frames 1`;
 `ships` — касание старта, сценарий `guide` (`Digit3`, сид 7, завод не убывает) — пятно по ключевым
 кадрам ведёт корабль 1 от горизонта между скалами к воротам (`ship 1 lit` → `ship 1 docked`),
 корабль 2 — на скалу в середине залива (`ship 2 wrecked`, `lifeboat 2`, потом `lifeboat 2 harbor`), корабль 3 без луча — потерян и

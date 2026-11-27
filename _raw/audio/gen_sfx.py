@@ -21,6 +21,8 @@
   gulls      3,6 с  рассвет: три крика чаек вдали
   wind       8 с    петля: ветер с порывами (громкость — от weather.wind)
   rain       6 с    петля: дождь, шорох и капли (громкость — от weather.rain)
+  flash      0,9 с  вспышка фонаря в ответ на сигнал (#89): «пшш-тинь» — шипящий всплеск и звонкий тон
+  signal     0,8 с  корабль просит ответа: два коротких свистка вдали «фью-фьюить»
 """
 import math
 import os
@@ -291,6 +293,46 @@ def gull(rnd):
     return normalize(out[: int(0.6 * SR)], 0.6)
 
 
+# ── вспышка и сигнал (#89) ───────────────────────────────────────────────────
+
+def flash(rnd):
+    out = silence(0.9)
+    n = int(0.35 * SR)
+    # «пшш»: шум, полоса уходит вверх и гаснет
+    hiss = bandpass(noise(n, rnd), 1200, 4200)
+    mix(out, [v * math.sin(math.pi * min(1, i / (0.02 * SR)) / 2) * math.exp(-i / (0.09 * SR)) for i, v in enumerate(hiss)])
+    # «тинь»: чистый тон с обертоном, мягкая атака, долгий звон
+    m = int(0.8 * SR)
+    ting = []
+    for i in range(m):
+        t = i / SR
+        g = min(1.0, t / 0.008) * math.exp(-t / 0.22)
+        ting.append(g * (math.sin(TAU * 1760 * t) + 0.35 * math.sin(TAU * 2640 * t) + 0.15 * math.sin(TAU * 3520 * t)))
+    mix(out, ting, 0.06, 0.55)
+    return normalize(lowpass(out[: int(0.9 * SR)], 4500), 0.65)
+
+
+def whistle(f0, f1, dur):
+    n = int(dur * SR)
+    env = env_adsr(n, 0.03, dur * 0.5)
+    ph, out = 0.0, []
+    for i in range(n):
+        f = f0 + (f1 - f0) * math.sin(0.5 * math.pi * i / n)
+        ph += TAU * f / SR
+        out.append(env[i] * (math.sin(ph) + 0.12 * math.sin(2 * ph)))
+    return out
+
+
+def signal(rnd):
+    out = silence(0.8)
+    mix(out, whistle(1050, 1350, 0.16), 0.02, 1.0)
+    mix(out, whistle(1050, 1500, 0.24), 0.26, 0.9)
+    breath = bandpass(noise(len(out), rnd), 1500, 3500)
+    out = [v + 0.02 * b for v, b in zip(out, breath)]
+    out = echo(lowpass(out, 3000), [(0.2, 0.22)])
+    return normalize(out[: int(0.8 * SR)], 0.55)
+
+
 # ── петли ────────────────────────────────────────────────────────────────────
 
 def wind(rnd):
@@ -340,6 +382,9 @@ def main():
         "gulls": gulls(rnd), "wind": wind(rnd), "rain": rain(rnd),
         "gull": gull(rnd),  # последним: rnd общий, остальные звуки не меняются
     }
+    rnd2 = random.Random(89)  # свой сид: прежние файлы не меняются
+    sounds["flash"] = flash(rnd2)
+    sounds["signal"] = signal(rnd2)
     for name, x in sounds.items():
         write(os.path.join(out, name + ".wav"), x)
         print(f"{name}: {len(x) / SR:.2f} s")

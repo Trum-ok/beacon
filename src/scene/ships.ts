@@ -3,13 +3,14 @@
 // писатель `fleet`; шлёт `ship`, `call`, `warn` (`core/events.ts`). Один тип — рыбацкая лодка
 // `fishing_boat.glb` с фонарём-огоньком на мачте (его видно на всём заливе); шлюпка — `rowboat.glb` с
 // вёслами `oar.glb`. Качание — `waveAt`.
-import { BAY, HARBOR, SHIP, beamRadius } from "../core/controls"
+import { BAY, FLASH, HARBOR, LAMP, SHIP, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { STAGES } from "../core/night"
 import type { ShipInfo, ShipState } from "../core/report"
 import { clock } from "../core/clock"
 import { fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt } from "../core/wave"
+import { WINDOW_DEPTH } from "./world"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
 
 const NAMES = [
@@ -62,6 +63,13 @@ const BOAT = {
   /** Гц и доля «горит» — мигание фонаря потерянного (заметное: гаснет целиком). */
   blinkHz: 1.1,
   blinkOn: 0.5,
+  /** Сигнал (просит ответа, #89): мигает чаще, огонь ярче, ореол крупнее — его видно на всём заливе. */
+  signalHz: 2.6,
+  signalOn: 0.55,
+  signalGlow: 3.2,
+  /** с — вспышка в ответ: всплеск у точки тапа, луч от окна, кольцо на воде; отклик корабля «понял». */
+  flash: 0.5,
+  ack: 0.9,
   /** Наибольший шаг симуляции, с (при ускорении ночи кадр делится на шаги). */
   step: 1 / 30,
 }
@@ -80,7 +88,15 @@ const LOOK = {
   lifeboatGlow: "#6a2a0c",
   lifeGlow: "#ffd06a30",
   splash: "#fff3d8",
+  /** Сигнал: белый-горячий огонь с крупным тёплым ореолом. */
+  lanternSignal: "#fff4c8",
+  glowSignal: "#ffc4605a",
+  /** Вспышка в ответ на тап (цвет; прозрачность — по ходу вспышки). */
+  flash: "#ffe9a8",
 }
+
+/** лм — точечный свет вспышки на пике (гаснет вместе с ней). */
+const FLASH_LUMENS = 400000
 
 /** Где на модели лодки (до масштаба) фонарь на мачте, флажок и след за кормой (нос — +z). */
 const RIG = {
@@ -98,7 +114,7 @@ type Boat = {
   flag: Mesh
   wake: Mesh
   /** Каким огнём сейчас горит фонарь (меняем материал только при перемене). */
-  look: "lost" | "lit" | "docked" | ""
+  look: "lost" | "lit" | "docked" | "signal" | ""
   x: number
   z: number
   /** Курс, рад: направление (sin h, cos h) по (x, z); 0 — к берегу (+z). */
@@ -121,6 +137,14 @@ type Boat = {
   /** Шлюпка: 0 — гребёт к воротам, 1 — за воротами к причалу, 2 — дошла (скрыта). */
   lifeboatLeg: number
   oars: Node[]
+  /** с потерянным без луча (к `FLASH.signalAfter` — сигнал). */
+  lostFor: number
+  /** с — сколько ещё мигает сигналом (0 — не просит). */
+  signal: number
+  /** с — ответили вспышкой: идёт к пятну, даже вне луча. */
+  follow: number
+  /** с — отклик «понял»: фонарь вспыхивает и ровно горит. */
+  ack: number
   /** Всплеск крушения: короткая вспышка и два кольца пены контуром (пока идёт `splash` с). */
   splash: { flash: Mesh; ring: Mesh; ring2: Mesh; drops: Mesh[]; at: { x: number; z: number } } | null
 }
@@ -238,6 +262,12 @@ export class Ships extends System<"ships"> {
   private boatKit!: Kit
   private rowKit!: Kit
   private oarKit!: Kit
+  /** Вспышка в ответ на тап: одни узлы на ночь, прячутся между вспышками. */
+  private fx!: { burst: Mesh; ring: Mesh; ray: Mesh; light: Light }
+  /** с — сколько осталось вспышке (0 — нет); где она; сим-время последней (`FLASH.cooldown`). */
+  private flashT = 0
+  private flashAt = { x: 0, z: 0, hit: true }
+  private lastFlash = -1e9
 
   protected onAttach(): void {
     this.mats = {
@@ -250,6 +280,8 @@ export class Ships extends System<"ships"> {
       hull: Material.lit({ map: paletteTexture(BOAT_PALETTE), roughness: 0.85, doubleSided: true }),
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
+      lanternSignal: Material.unlit({ color: LOOK.lanternSignal }),
+      glowSignal: Material.unlit({ color: LOOK.glowSignal, transparent: true }),
     }
     LOOK.flags.forEach((c, i) => (this.mats["flag" + i] = Material.unlit({ color: c })))
     this.boatKit = kit(Model.load(asset("../../assets/models/fishing_boat.glb")))
@@ -257,7 +289,24 @@ export class Ships extends System<"ships"> {
     this.oarKit = kit(Model.load(asset("../../assets/models/oar.glb")))
     this.ringTex = foamTexture(0.22)
     this.wakeTex = foamTexture(0.12)
+    const fxMat = (): Material => Material.unlit({ color: LOOK.flash + "00", transparent: true })
+    this.fx = {
+      burst: Mesh.sphere({ name: "flash-burst", radius: 1, material: fxMat(), castShadows: false }),
+      ring: Mesh.plane({
+        name: "flash-ring",
+        normal: [0, 1, 0],
+        material: Material.unlit({ color: "#ffffff00", map: this.ringTex, transparent: true }),
+        castShadows: false,
+      }),
+      ray: Mesh.cylinder({ name: "flash-ray", radius: 0.5, edges: 6, material: fxMat(), castShadows: false }),
+      light: Light.point({ color: LOOK.flash, intensity: 0, range: 30 }),
+    }
+    for (const n of Object.values(this.fx)) {
+      n.visible = false
+      this.scene.add(n)
+    }
     bus.on("night", (s) => this.reset(s))
+    bus.on("tap", (at) => this.onTap(at))
     // рассвет: кто не дошёл и не разбит — переждал шторм (`waited`)
     bus.on("dawn", () => {
       let changed = false
@@ -286,6 +335,8 @@ export class Ships extends System<"ships"> {
     this.docked = 0
     this.spawnIn = 0
     this.t = 0
+    this.flashT = 0
+    this.lastFlash = -1e9
     fleet.value = []
   }
 
@@ -365,6 +416,10 @@ export class Ships extends System<"ships"> {
       lifeboatAt: { x, z },
       lifeboatLeg: 0,
       oars: [],
+      lostFor: 0,
+      signal: 0,
+      follow: 0,
+      ack: 0,
       splash: null,
     }
     this.boats.push(b)
@@ -388,6 +443,7 @@ export class Ships extends System<"ships"> {
   /** Шаг симуляции: появления, состояния, руление. `live` — идёт ночь (на рассвете только гавань и обломки). */
   private simulate(dt: number, live: boolean): void {
     this.t += dt
+    this.flashT = Math.max(0, this.flashT - dt)
     if (live) {
       const want = STAGES.find((s) => s.stage === stage.value)?.ships ?? 0
       const active = this.boats.filter((b) => b.info.state === "lost" || b.info.state === "lit").length
@@ -415,7 +471,10 @@ export class Ships extends System<"ships"> {
 
       // в луче: пятно рядом — держит курс на него ещё SHIP.memory с после выхода
       const inBeam = Math.hypot(b.x - s.x, b.z - s.z) < R
-      if (inBeam) {
+      // ответили вспышкой — идёт к пятну, как в луче, ещё `FLASH.follow` с
+      b.follow = Math.max(0, b.follow - dt)
+      b.ack = Math.max(0, b.ack - dt)
+      if (inBeam || b.follow > 0) {
         b.memory = SHIP.memory
         if (st === "lost") this.setState(b, "lit")
       } else if (st === "lit") {
@@ -432,6 +491,8 @@ export class Ships extends System<"ships"> {
         this.turnTo(b, Math.atan2(tx - b.x, tz - b.z), dt)
         const want = lure ? SHIP.speed : SHIP.speed * Math.min(1, d / BOAT.arrive)
         b.speed += (Math.max(want, 0.25) - b.speed) * Math.min(1, dt * 2)
+        b.lostFor = 0
+        b.signal = 0
       } else {
         // потерян: медленный дрейф, курс гуляет, у края — обратно в залив
         b.h = wrap(b.h + Math.sin(this.t * 0.37 + b.wanderPhase) * BOAT.wander * dt)
@@ -440,6 +501,7 @@ export class Ships extends System<"ships"> {
           this.turnTo(b, Math.atan2(0 - b.x, (BAY.near + BAY.far) / 2 - b.z), dt)
         }
         b.speed += (SHIP.drift - b.speed) * Math.min(1, dt * 0.8)
+        this.signalStep(b, dt)
         b.callIn -= dt
         if (b.callIn <= 0) {
           b.callIn = BOAT.callGap + this.r() * BOAT.callJitter
@@ -485,6 +547,99 @@ export class Ships extends System<"ships"> {
       }
     }
     if (changed) this.publish()
+  }
+
+  /** Сигнал потерянного: долго без луча — мигает `FLASH.signalFor` с; без ответа гаснет и через
+   *  `FLASH.signalAfter` просит снова. */
+  private signalStep(b: Boat, dt: number): void {
+    if (b.signal > 0) {
+      b.signal -= dt
+      if (b.signal <= 0) {
+        b.signal = 0
+        b.lostFor = 0
+        evt("signal", b.info.id, "off")
+      }
+      return
+    }
+    b.lostFor += dt
+    if (b.lostFor < FLASH.signalAfter) return
+    b.signal = FLASH.signalFor
+    evt("signal", b.info.id, "x=" + b.x.toFixed(1), "z=" + b.z.toFixed(1))
+    bus.emit("signal", b.info.id)
+  }
+
+  /** Тап — вспышка из фонаря (не чаще `FLASH.cooldown`): отвечает ближайший мигающий корабль у точки на
+   *  воде (допуск — от `pickNear` у берега до `pickFar` у горизонта), он идёт к пятну `FLASH.follow` с. */
+  private onTap(at: { x: number; z: number; hit: boolean }): void {
+    if (phase.value !== "night" || this.t - this.lastFlash < FLASH.cooldown) return
+    this.lastFlash = this.t
+    this.flashT = BOAT.flash
+    this.flashAt = { x: at.x, z: at.z, hit: at.hit }
+    let best: Boat | null = null
+    let bestD = Infinity
+    if (at.hit) {
+      const k = Math.max(0, Math.min(1, (BAY.near - at.z) / (BAY.near - BAY.far)))
+      const pick = FLASH.pickNear + (FLASH.pickFar - FLASH.pickNear) * k
+      for (const b of this.boats) {
+        if (b.info.state !== "lost" || b.signal <= 0) continue
+        const d = Math.hypot(b.x - at.x, b.z - at.z)
+        if (d < pick && d < bestD) {
+          best = b
+          bestD = d
+        }
+      }
+    }
+    if (best) {
+      best.signal = 0
+      best.lostFor = 0
+      best.follow = FLASH.follow
+      best.ack = BOAT.ack
+      // вспышка — у ответившего
+      this.flashAt = { x: best.x, z: best.z, hit: true }
+    }
+    evt("reply", best ? best.info.id : "miss", "x=" + this.flashAt.x.toFixed(1), "z=" + this.flashAt.z.toFixed(1))
+    bus.emit("reply", best ? best.info.id : null)
+  }
+
+  /** Вспышка: всплеск света у точки, кольцо на воде, точечный свет и тонкий луч от окна фонарной
+   *  (тап в небо — только луч к горизонту). Узлы одни на ночь. */
+  private drawFlash(t: number, wind: number): void {
+    const fx = this.fx
+    const on = this.flashT > 0
+    for (const n of Object.values(fx)) n.visible = on
+    if (!on) return
+    const k = 1 - this.flashT / BOAT.flash // 0 → 1
+    const a = Math.pow(1 - k, 1.6)
+    const { x, z, hit } = this.flashAt
+    const far = Math.max(0, Math.min(1, (-z - 30) / 45))
+    const y = hit ? waveAt(x, z, t, wind).y : 0
+    const col = (alpha: number): string => LOOK.flash + hex2(255 * Math.max(0, Math.min(1, alpha)))
+    fx.burst.visible = hit
+    fx.ring.visible = hit
+    fx.light.visible = hit
+    fx.burst.position = [x, y + 1.6, z]
+    fx.burst.scale = (0.6 + 1.4 * Math.min(1, k * 4)) * (1 + far)
+    fx.burst.material.color = col(0.8 * a)
+    fx.ring.position = [x, y + 0.3, z]
+    fx.ring.scale = (4 + 22 * Math.sqrt(k)) * (1 + 0.5 * far)
+    fx.ring.material.color = "#ffffff" + hex2(255 * a)
+    fx.light.position = [x, y + 5, z]
+    fx.light.intensity = FLASH_LUMENS * a
+    // луч вспышки — от окна фонарной к точке (в небо — к горизонту, выше воды)
+    const ty = hit ? y + 1 : 30
+    const tz = hit ? z : BAY.far * 2
+    const dx = x - LAMP.x
+    const dz = tz - LAMP.z
+    const k0 = Math.min(0.5, (WINDOW_DEPTH + 2) / Math.max(1, Math.hypot(dx, dz)))
+    const sx = LAMP.x + dx * k0
+    const sy = LAMP.y + (ty - LAMP.y) * k0
+    const sz = LAMP.z + dz * k0
+    const len = Math.hypot(x - sx, ty - sy, tz - sz)
+    const w = 0.12 + 0.3 * (1 - k)
+    fx.ray.position = [(sx + x) / 2, (sy + ty) / 2, (sz + tz) / 2]
+    fx.ray.lookAt([x, ty, tz], "y")
+    fx.ray.scale = [w, len, w]
+    fx.ray.material.color = col(0.6 * a)
   }
 
   /** Удар о скалу `i`: вспышка и кольцо пены между лодкой и скалой, скала проступает и без луча. */
@@ -640,6 +795,7 @@ export class Ships extends System<"ships"> {
     const wind = weather.value.wind
     const farK = (z: number): number => Math.max(0, Math.min(1, (-z - 30) / 45))
     boatsNow.length = 0
+    this.drawFlash(t, wind)
     for (const b of this.boats) {
       const w = waveAt(b.x, b.z, t, wind)
       const st = b.info.state
@@ -667,25 +823,32 @@ export class Ships extends System<"ships"> {
       boatsNow.push({ id: b.info.id, x: b.x, y, z: b.z, scale: sc, state: st })
       // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
       const steady = st === "lit" || st === "docked"
+      const sig = st === "lost" && b.signal > 0
       const on =
         st === "wrecked"
           ? b.sunk < 0.5
-          : st === "lost"
-            ? (this.t * BOAT.blinkHz + b.info.id * 0.37) % 1 < BOAT.blinkOn
-            : true
+          : sig
+            ? (this.t * BOAT.signalHz) % 1 < BOAT.signalOn
+            : st === "lost"
+              ? (this.t * BOAT.blinkHz + b.info.id * 0.37) % 1 < BOAT.blinkOn
+              : true
       b.lantern.visible = on
       // в гавани — без ореола: у причала огни стоят тесно и сливались бы в пятно
       b.glow.visible = on && st !== "docked"
-      const look = st === "docked" ? "docked" : steady ? "lit" : "lost"
+      const look = st === "docked" ? "docked" : steady ? "lit" : sig ? "signal" : "lost"
       if (look !== b.look) {
         b.look = look
-        b.lantern.material = steady ? this.mats.lanternLit : this.mats.lanternLost
-        b.glow.material = steady ? this.mats.glowLit : this.mats.glowLost
+        b.lantern.material = steady ? this.mats.lanternLit : sig ? this.mats.lanternSignal : this.mats.lanternLost
+        b.glow.material = steady ? this.mats.glowLit : sig ? this.mats.glowSignal : this.mats.glowLost
         b.flag.visible = look === "docked"
         // потерянный — тёмный корпус на тёмной воде: огонь крупнее и ореол шире, мигание видно издали
         b.lantern.scale = look === "lost" ? 1.6 : 1
         b.glow.scale = look === "lost" ? 2.6 : 1
       }
+      // сигнал — крупный пульсирующий ореол; ответил — огонь вспыхивает и ровно горит («понял»)
+      const ackK = b.ack / BOAT.ack
+      b.glow.scale = sig ? BOAT.signalGlow * (0.85 + 0.15 * Math.sin(this.t * 16)) : 1 + 2.6 * ackK
+      b.lantern.scale = sig ? 1.6 : 1 + 1.2 * ackK
       // пена следом — только у идущего в луче; гуще на ходу
       const wakeOn = st === "lit" && b.speed > 0.8
       b.wake.visible = wakeOn

@@ -16,7 +16,7 @@ src/device/haptics.ts   sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport
 src/scene/bay.ts        ships night video*
-src/scene/ships.ts      ships night video* coach
+src/scene/ships.ts      ships night video* coach flash
 src/scene/weather.ts    weather
 src/scene/intro.ts      intro intro-skip night finale
 src/scene/shore.ts      intro intro-skip finale

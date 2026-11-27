@@ -72,6 +72,9 @@ export const installCues = (): void => {
     else if (state === "wrecked") sound.once("wreck")
   })
   bus.on("call", () => sound.once("horn-far"))
+  bus.on("signal", () => sound.once("signal"))
+  // вспышка — всегда «пшш-тинь»; ответивший корабль ещё и гудит, войдя в «луч» (`ship lit`)
+  bus.on("reply", () => sound.once("flash"))
   bus.on("warn", () => sound.once("horn-warn"))
   bus.on("gull", () => sound.once("gull"))
   bus.on("lightning", (power) => {
