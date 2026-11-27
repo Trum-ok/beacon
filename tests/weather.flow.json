@@ -1,0 +1,24 @@
+{
+  "name": "weather",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "keyDown": "Digit2" },
+    { "keyUp": "Digit2", "expect": { "log": "[evt] input script hold" } },
+    { "frames": 60, "expect": { "log": "[evt] stage calm" }, "screenshot": "weather-calm.png" },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x30" } },
+    { "frames": 150, "expect": { "log": "[evt] rain 0.05" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x1" } },
+    { "frames": 1, "screenshot": "weather-rain.png" },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF" },
+    { "frames": 76, "expect": { "log": "[evt] stage storm" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF" },
+    { "frames": 60, "screenshot": "weather-storm.png" },
+    { "frames": 106, "expect": { "log": "[evt] flash on" }, "screenshot": "weather-flash.png" }
+  ]
+}

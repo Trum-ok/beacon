@@ -1,7 +1,8 @@
 // 3D-сцена: ночной залив из фонарной комнаты. «Сказочно-синяя» ночь: небо-купол с градиентом от
 // тёмно-синего зенита к светлому горизонту, луна, лунный свет, вода до горизонта, туман по высоте.
 // Камера неподвижна в фонарной комнате (`LAMP`), за рамой и стеклом. Временная разметка акватории
-// (`BAY`) — тонкие линии на воде, для отладки ввода. Луч и пятно — `beam.ts`.
+// (`BAY`) — тонкие линии на воде, для отладки ввода. Луч и пятно — `beam.ts`; вода с волной, дождь и
+// вспышка молнии — `weather.ts`.
 // Всё — примитивы: модели, вода и постобработка придут задачей полировки.
 import { BAY, LAMP } from "../core/controls"
 
@@ -21,6 +22,12 @@ const NIGHT = {
   bounds: "#7fd2ff",
 }
 
+/** Цвет воды — сетку с волной строит `weather.ts`. */
+export const WATER_COLOR = NIGHT.water
+
+/** Базовый свет ночи: лунный свет, лк, и окружение (IBL), лк. Вспышка молнии (`weather.ts`) умножает их. */
+export const NIGHT_LIGHT = { moonLux: 12000, env: 9000 }
+
 /** Камера: в фонарной комнате, чуть выше и впереди фонаря; смотрит на залив, горизонт у верхнего края. */
 export const CAMERA = {
   at: [LAMP.x, LAMP.y + 1.5, LAMP.z - 0.4] as [number, number, number],
@@ -29,7 +36,7 @@ export const CAMERA = {
 }
 
 /** Туман: плотность при `weather.fog` = 0 и = 1, и как сильно молния (`flash` = 1) его прореживает. */
-const FOG = { min: 0.004, max: 0.045, flashThin: 0.85, heightFalloff: 0.12, cutoff: 320 }
+const FOG = { min: 0.004, max: 0.045, flashThin: 0.85, heightFalloff: 0.12, cutoff: 320, flashColor: [214, 226, 255] }
 
 /** Вертикальный градиент купола: ряд j — высота от зенита (верх) к горизонту и чуть ниже. */
 const skyTexture = (): Texture => {
@@ -96,12 +103,12 @@ export const createWorld = (): Scene => {
   const scene = new Scene({
     skybox: "#30508a",
     fog: fogOptions(0.2, 0),
-    environmentIntensity: 9000,
+    environmentIntensity: NIGHT_LIGHT.env,
     postProcessing: { toneMapping: "neutral", bloom: { intensity: 0.3, levels: 6 } },
   })
 
   // лунный свет — холодный и мягкий, сзади-сбоку: вода читается, но не пересвечена
-  scene.add(Light.sun({ direction: [0.35, -0.45, -0.8], color: NIGHT.moon, intensity: 12000, shadowsQuality: 1, shadowDistance: 60 }))
+  scene.add(Light.sun({ direction: [0.35, -0.45, -0.8], color: NIGHT.moon, intensity: NIGHT_LIGHT.moonLux, shadowsQuality: 1, shadowDistance: 60 }))
 
   // небо — купол с градиентом (туман его не трогает: `cutoff`)
   scene.add(
@@ -126,16 +133,7 @@ export const createWorld = (): Scene => {
     }),
   )
 
-  // вода — плоскость до горизонта (заглушка)
-  scene.add(
-    Mesh.plane({
-      name: "water",
-      normal: [0, 1, 0],
-      scale: 1000,
-      material: Material.lit({ color: NIGHT.water, roughness: 0.55 }),
-      castShadows: false,
-    }),
-  )
+  // вода — сетка с волной до горизонта, её строит и двигает `weather.ts` (`waveAt`)
 
   // временная разметка акватории — для отладки ввода
   const bounds = Material.unlit({ color: NIGHT.bounds + "60", transparent: true })
@@ -159,8 +157,12 @@ export const createWorld = (): Scene => {
 export const fogOptions = (fog: number, flash: number): Fog => {
   const f = Math.max(0, Math.min(1, fog))
   const density = (FOG.min + (FOG.max - FOG.min) * f) * (1 - FOG.flashThin * Math.max(0, Math.min(1, flash)))
+  // на вспышке туман светлеет: залив тонет не в синем, а в белёсом свете
+  const fl = Math.max(0, Math.min(1, flash))
+  const base = [0x7f, 0x9f, 0xd6]
+  const color = fl > 0 ? "#" + base.map((c, i) => Math.round(c + (FOG.flashColor[i] - c) * fl).toString(16).padStart(2, "0")).join("") : NIGHT.fog
   return {
-    color: NIGHT.fog,
+    color,
     density,
     height: 0,
     heightFalloff: FOG.heightFalloff,
