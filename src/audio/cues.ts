@@ -73,6 +73,7 @@ export const installCues = (): void => {
   })
   bus.on("call", () => sound.once("horn-far"))
   bus.on("warn", () => sound.once("horn-warn"))
+  bus.on("gull", () => sound.once("gull"))
   bus.on("lightning", (power) => {
     thunder.push(clock.now + THUNDER.lead + (1 - power) * THUNDER.spread)
   })

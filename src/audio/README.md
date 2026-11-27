@@ -24,6 +24,7 @@
 | `ship` → `docked` | `bell` |
 | `ship` → `wrecked` | `wreck` |
 | `lightning` | `thunder` через 0,5 + (1 − сила) × 1,4 игровых с (по кадрам, не таймером) |
+| `gull` | `gull` — один крик (не чаще `GULLS.cryGap` на чайку, `scene/gulls.ts`) |
 | `crank` | `ratchet` |
 | `lampLow` | `click` |
 | `dawn` | ветер и дождь гаснут за 4 с, море стихает до 0,3 за 6 с, `gulls` |

@@ -23,6 +23,8 @@ export type GameEvents = {
   call: (id: number) => void
   /** Корабль идёт на скалу — тревожный гудок. Шлёт `scene/ships.ts`; ловят audio, device. */
   warn: (id: number) => void
+  /** Чайка попала в луч и вскрикнула (не чаще `GULLS.cryGap` на чайку). Шлёт `scene/gulls.ts`; ловит audio. */
+  gull: (id: number) => void
   /** Рукоять провернули на оборот. Шлёт `ui/crank.ts`; ловят audio (храповик), device (вибрация). */
   crank: (charge: number) => void
   /** Долго нет касаний — лампа тускнеет, подсказка, щелчок. Шлёт `ui/crank.ts`; ловит audio. */

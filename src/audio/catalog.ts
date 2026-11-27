@@ -41,6 +41,8 @@ export const CATALOG = {
   ratchet: { src: asset("../../assets/audio/ratchet.mp3"), volume: 0.6, voices: 3 },
   /** Лампа тускнеет: тихий щелчок. */
   click: { src: asset("../../assets/audio/click.mp3"), volume: 0.6, voices: 1 },
+  /** Чайка в луче: один крик «кии-а». */
+  gull: { src: asset("../../assets/audio/gull.mp3"), volume: 0.5, voices: 2 },
   /** Рассвет: чайки вдали. */
   gulls: { src: asset("../../assets/audio/gulls.mp3"), volume: 0.8 },
 } satisfies Record<string, SoundDef>

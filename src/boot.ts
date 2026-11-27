@@ -1,6 +1,6 @@
 // Единственное место, где собирается приложение: сцена, системы, слушатели.
 // Новая система области — одна строка здесь; остальное — в файле области.
-// Порядок систем в кадре: часы → ночь → ввод → залив → корабли → луч → погода.
+// Порядок систем в кадре: часы → ночь → ввод → залив → корабли → луч → погода → чайки.
 import { installDawnNotes } from "./ai/dawn"
 import { installSound } from "./audio/sound"
 import { Clock } from "./core/clock"
@@ -11,6 +11,7 @@ import { Input } from "./device/input"
 import { installLifecycle } from "./device/lifecycle"
 import { Bay } from "./scene/bay"
 import { Beam } from "./scene/beam"
+import { Gulls } from "./scene/gulls"
 import { Intro } from "./scene/intro"
 import { Ships } from "./scene/ships"
 import { Weather } from "./scene/weather"
@@ -34,6 +35,7 @@ export const boot = (): void => {
     .system(Ships) // корабли идут к пятну → `fleet`
     .system(Beam) // луч и пятно по `spot` и `lamp`
     .system(Weather) // дождь, волна, молнии по `weather` и `flash`
+    .system(Gulls) // чайки над заливом по этапу, отзываются на луч
 
   // слушатели и виджеты — после систем, которые они слушают
   installSound(scene) // разблокировка звука первым касанием, тишина при сворачивании

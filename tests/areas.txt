@@ -26,3 +26,4 @@ src/ui/start.ts         intro intro-skip input beam viewport
 src/ai/*                dawn*
 src/audio/*             smoke sound
 assets/audio/*          smoke sound
+src/scene/gulls.ts      gulls sound

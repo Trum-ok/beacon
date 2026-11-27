@@ -17,6 +17,7 @@
   thunder    3,6 с  гром: мягкий раскат (игра ставит задержку после вспышки)
   ratchet    0,35 с заводная рукоять: храповик, 4 щелчка
   click      0,12 с лампа тускнеет: тихий щелчок
+  gull       0,6 с  чайка в луче: один крик «кии-а» (с лёгким эхом)
   gulls      3,6 с  рассвет: три крика чаек вдали
   wind       8 с    петля: ветер с порывами (громкость — от weather.wind)
   rain       6 с    петля: дождь, шорох и капли (громкость — от weather.rain)
@@ -283,6 +284,13 @@ def gulls(rnd):
     return normalize(out[: int(3.6 * SR)], 0.55)
 
 
+def gull(rnd):
+    out = silence(0.6)
+    mix(out, gull_cry(rnd, 1300, 0.32), 0.02, 1.0)
+    out = echo(lowpass(out, 3800), [(0.16, 0.2)])
+    return normalize(out[: int(0.6 * SR)], 0.6)
+
+
 # ── петли ────────────────────────────────────────────────────────────────────
 
 def wind(rnd):
@@ -330,6 +338,7 @@ def main():
         "horn-near": horn_near(), "horn-far": horn_far(), "horn-warn": horn_warn(), "bell": bell(),
         "wreck": wreck(rnd), "thunder": thunder(rnd), "ratchet": ratchet(rnd), "click": click(rnd),
         "gulls": gulls(rnd), "wind": wind(rnd), "rain": rain(rnd),
+        "gull": gull(rnd),  # последним: rnd общий, остальные звуки не меняются
     }
     for name, x in sounds.items():
         write(os.path.join(out, name + ".wav"), x)
