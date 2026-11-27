@@ -1,0 +1,20 @@
+{
+  "name": "glass",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "keyDown": "Digit6" },
+    { "keyUp": "Digit6", "expect": { "log": "[evt] input script glass" } },
+    { "frames": 30, "expect": { "log": "[evt] stage calm" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x30" } },
+    { "frames": 152, "expect": { "log": "[evt] glass wet" } },
+    { "frames": 62, "expect": { "log": "[evt] stage storm" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x1" } },
+    { "frames": 70, "screenshot": "glass-wet.png" },
+    { "frames": 95, "expect": { "log": "[evt] wipe n=1" }, "screenshot": "glass-wipe.png" },
+    { "frames": 70, "expect": { "log": "[evt] glass clear" }, "screenshot": "glass-clear.png" }
+  ]
+}

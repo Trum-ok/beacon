@@ -26,7 +26,7 @@
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
     { "frames": 172, "expect": { "log": "[evt] lightning" }, "screenshot": "ships-flash.png" },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "frames": 600, "expect": { "log": "[evt] dawn saved=4" } },
+    { "frames": 600, "expect": { "log": "[evt] dawn saved=3" } },
     { "frames": 1, "expect": { "log": "waited x=" }, "screenshot": "ships-dawn.png" }
   ]
 }

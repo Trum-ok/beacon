@@ -75,7 +75,7 @@ if want sfx; then
 # Короткие (отклик) — MP3 mono 22 кГц 64k: лёгкие, щелчок паддинга в начале не слышен.
 # Петли (wind, rain) — WAV: у MP3 паддинг даёт щелчок на стыке цикла.
 python3 -I "$RAW/gen_sfx.py" "$TMP/sfx" >/dev/null
-for s in horn-near horn-far horn-warn bell wreck thunder ratchet click gull gulls flash signal; do
+for s in horn-near horn-far horn-warn bell wreck thunder ratchet click gull gulls flash signal wipe drip; do
   ffmpeg -hide_banner -loglevel error -y -i "$TMP/sfx/$s.wav" -ac 1 -ar 22050 -c:a libmp3lame -b:a 64k "$OUT/$s.mp3"
 done
 cp "$TMP/sfx/wind.wav" "$TMP/sfx/rain.wav" "$OUT/"

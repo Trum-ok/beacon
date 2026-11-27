@@ -49,6 +49,10 @@ export const CATALOG = {
   flash: { src: asset("../../assets/audio/flash.mp3"), volume: 0.7, voices: 2 },
   /** Корабль просит ответа (мигает): два свистка вдали. */
   signal: { src: asset("../../assets/audio/signal.mp3"), volume: 0.55 },
+  /** Мах по стеклу фонарной: шорох тряпки и короткий скрип (#90). */
+  wipe: { src: asset("../../assets/audio/wipe.mp3"), volume: 0.55, voices: 3 },
+  /** Стекло залило дождём: капли стучат по стеклу (#90). */
+  drip: { src: asset("../../assets/audio/drip.mp3"), volume: 0.5, voices: 1 },
 } satisfies Record<string, SoundDef>
 
 /** Звук, который есть в каталоге. */

@@ -83,6 +83,10 @@ export const installCues = (): void => {
   })
   bus.on("crank", () => sound.once("ratchet"))
   bus.on("lampLow", () => sound.once("click"))
+  bus.on("wipe", () => sound.once("wipe"))
+  bus.on("glass", (state) => {
+    if (state === "wet") sound.once("drip")
+  })
 
   bus.on("dawn", () => {
     dawn = true

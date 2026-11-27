@@ -126,8 +126,8 @@ export const FLASH = {
  *  быстрый мах пальцем по экрану протирает (`wipe`). */
 export const GLASS = {
   /** 1/с — как быстро заливает при `weather.rain` = 1 (в шторм — ещё × `stormBoost` по `weather.wind`). */
-  fillRate: 0.06,
-  stormBoost: 1.8,
+  fillRate: 0.04,
+  stormBoost: 1.5,
   /** Сколько снимает один мах. */
   perWipe: 0.35,
   /** Мах: проход пальца по горизонтали не короче этой доли ширины экрана… */
@@ -138,7 +138,7 @@ export const GLASS = {
   wetFrom: 0.5,
   clearBelow: 0.15,
   /** Доля радиуса «в луче», которую съедает полностью залитое стекло. */
-  radiusLoss: 0.4,
+  radiusLoss: 0.3,
 }
 
 /** Радиус пятна при заводе `lamp` (0…1) и стекле `glass` (0…1, `core/state.ts`), м: от

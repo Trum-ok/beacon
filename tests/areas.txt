@@ -21,7 +21,7 @@ src/scene/weather.ts    weather
 src/scene/intro.ts      intro intro-skip night finale
 src/scene/shore.ts      intro intro-skip finale
 src/scene/finale.ts     finale dawn* intro
-src/scene/beam.ts       beam finale
+src/scene/beam.ts       beam finale glass
 src/ui/*                night pause
 src/ui/dawn.ts          dawn* viewport finale
 src/ui/crank.ts         crank
@@ -32,3 +32,4 @@ src/ai/*                dawn*
 src/audio/*             smoke sound
 assets/audio/*          smoke sound
 src/scene/gulls.ts      gulls sound
+src/scene/glass.ts      glass

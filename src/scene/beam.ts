@@ -30,6 +30,14 @@ const LIGHT = {
    *  к `fullDepth` м — во всю ширину: иначе вблизи пятно растягивается на угол кадра. */
   nearDepth: 17,
   fullDepth: 36,
+  /** Залитое стекло (`glass` = 1, #90): конус шире, ореол вокруг луча и пятна, блик на стекле. */
+  wetWide: 0.3,
+  hazeWide: 2.1,
+  hazeAlpha: 0.55,
+  spotHaze: 2.4,
+  spotHazeAlpha: 0.5,
+  glareSize: 1.5,
+  glareAlpha: 0.5,
   /** Предел раствора прожектора, °: вблизи он иначе заливает пол-кадра. */
   maxAngle: 44,
   /** У бокового края ореол сжимается по косинусу угла от оси кадра, но не меньше этой доли. */
@@ -37,7 +45,7 @@ const LIGHT = {
 }
 
 /** Текстура луча: u — поперёк (мягкие края), v — вдоль (0 у фонаря, 1 у пятна; тускнеет к пятну). */
-const beamTexture = (): Texture => {
+const beamTexture = (soft = 1.3): Texture => {
   const W = 32
   const H = 64
   const px = new Uint8Array(W * H * 4)
@@ -48,7 +56,7 @@ const beamTexture = (): Texture => {
     const along = (LIGHT.coneNear + (LIGHT.coneFar - LIGHT.coneNear) * Math.pow(v, 0.7)) * fadeIn * fadeIn * (3 - 2 * fadeIn)
     for (let i = 0; i < W; i++) {
       const u = (i + 0.5) / W
-      const across = Math.pow(Math.max(0, 1 - Math.abs(2 * u - 1)), 1.3)
+      const across = Math.pow(Math.max(0, 1 - Math.abs(2 * u - 1)), soft)
       const k = (j * W + i) * 4
       px[k] = LIGHT.rgb[0]
       px[k + 1] = LIGHT.rgb[1]
@@ -89,6 +97,31 @@ const beamGeometry = (r0: number): Geometry => {
   return new Geometry(new Float32Array(vs), new Float32Array(ns), new Uint16Array(ix), new Float32Array(uv))
 }
 
+/** Мягкое пятно без ядра: ореол рассеянного света (пятно сквозь залитое стекло, блик на стекле). */
+const hazeTexture = (): Texture => {
+  const N = 32
+  const px = new Uint8Array(N * N * 4)
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const r = Math.min(1, Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2)
+      const k = (j * N + i) * 4
+      px[k] = 255
+      px[k + 1] = 232
+      px[k + 2] = 172
+      px[k + 3] = Math.round(255 * Math.pow(1 - r, 2.2))
+    }
+  return Texture.fromPixels(N, N, px)
+}
+
+/** Квад в плоскости XY (нормаль +Z), 1×1 с центром в нуле — блик, повёрнутый к камере. */
+const faceQuad = (): Geometry =>
+  new Geometry(
+    new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]),
+    new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    new Uint16Array([0, 1, 2, 0, 2, 3]),
+    new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  )
+
 /** Радиальный градиент пятна: яркое ядро, мягкий край. */
 const spotTexture = (): Texture => {
   const N = 64
@@ -119,6 +152,10 @@ const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).to
 export class Beam extends System<"beam"> {
   private cone!: Mesh
   private disc!: Mesh
+  /** Рассеяние на залитом стекле (`glass`): ореол вокруг луча, вокруг пятна и блик на стекле. */
+  private haze!: Mesh
+  private spotHaze!: Mesh
+  private glare!: Mesh
   private light!: Light
   private brightKey = -1
   /** Вспышка луча на оборот рукояти, 1 → 0 за `LIGHT.pulseTime` — даже при полном заводе. */
@@ -139,9 +176,27 @@ export class Beam extends System<"beam"> {
       material: Material.unlit({ color: "#ffffff", map: spotTexture(), transparent: true }),
       castShadows: false,
     })
+    const hazeMap = hazeTexture()
+    this.haze = Mesh.from(beamGeometry(0.5), {
+      name: "beam-haze",
+      material: Material.unlit({ color: "#ffffff00", map: beamTexture(3), transparent: true, doubleSided: true }),
+      castShadows: false,
+    })
+    this.spotHaze = Mesh.plane({
+      name: "beam-spot-haze",
+      normal: [0, 1, 0],
+      material: Material.unlit({ color: "#ffffff00", map: hazeMap, transparent: true }),
+      castShadows: false,
+    })
+    this.glare = Mesh.from(faceQuad(), {
+      name: "beam-glare",
+      material: Material.unlit({ color: "#ffffff00", map: hazeMap, transparent: true, doubleSided: true }),
+      castShadows: false,
+      renderPriority: 7,
+    })
     this.light = Light.spot({ color: "#ffe2a0", intensity: LIGHT.lumens, range: 140, angle: 20 })
     this.light.position = [LAMP.x, LAMP.y, LAMP.z]
-    scene.add(this.cone, this.disc, this.light)
+    scene.add(this.cone, this.haze, this.disc, this.spotHaze, this.glare, this.light)
     bus.on("crank", () => { this.pulse = 1 })
 
     this.place()
@@ -154,7 +209,7 @@ export class Beam extends System<"beam"> {
     if (on !== this.lit) {
       this.lit = on
       this.brightKey = -1
-      for (const m of [this.cone, this.disc, this.light]) m.visible = on > 0
+      for (const m of [this.cone, this.haze, this.disc, this.spotHaze, this.glare, this.light]) m.visible = on > 0
     }
     if (on <= 0) return
     this.place()
@@ -176,6 +231,9 @@ export class Beam extends System<"beam"> {
     const s = spot.value
     const p = this.pulse
     const R = beamRadius(lamp.value, glass.value) * (1 + LIGHT.pulseWide * p)
+    // залитое стекло: «в луче» короче (R), но видимый конус шире и мягче — свет рассеян
+    const g = Math.round(glass.value * 50) / 50
+    const Rv = beamRadius(lamp.value, 0) * (1 + LIGHT.pulseWide * p) * (1 + LIGHT.wetWide * g)
     const from = [LAMP.x, LAMP.y, LAMP.z]
     const dx = s.x - from[0]
     const dy = 0 - from[1]
@@ -187,12 +245,34 @@ export class Beam extends System<"beam"> {
     // лежит вдоль луча и повёрнута плоскостью к камере (up-hint — направление на камеру)
     const k0 = Math.min(0.5, WINDOW_DEPTH / Math.max(1, Math.hypot(dx, dz)))
     this.cone.position = [from[0] + dx * k0, from[1] + dy * k0, from[2] + dz * k0]
-    this.cone.scale = [R, 1, len * (1 - k0)]
-    this.cone.lookAt([s.x, 0, s.z], "-z", [
+    this.cone.scale = [Rv, 1, len * (1 - k0)]
+    const up: [number, number, number] = [
       CAMERA.at[0] - (from[0] + dx / 2),
       CAMERA.at[1] - (from[1] + dy / 2),
       CAMERA.at[2] - (from[2] + dz / 2),
-    ])
+    ]
+    this.cone.lookAt([s.x, 0, s.z], "-z", up)
+    const wet = g > 0.02
+    if (this.haze.visible !== wet) {
+      this.haze.visible = wet
+      this.spotHaze.visible = wet
+      this.glare.visible = wet
+    }
+    if (wet) {
+      this.haze.position = this.cone.position
+      this.haze.scale = [Rv * LIGHT.hazeWide, 1, len * (1 - k0)]
+      this.haze.lookAt([s.x, 0, s.z], "-z", up)
+      // блик: там, где камера видит яркое начало луча сквозь стекло (плоскость широкой грани окна)
+      const kb = k0 + 0.3 * (1 - k0)
+      const P = [from[0] + dx * kb, from[1] + dy * kb, from[2] + dz * kb]
+      const C = CAMERA.at
+      const planeZ = LAMP.z - WINDOW_DEPTH + 0.06
+      const t = (C[2] - planeZ) / Math.max(0.1, C[2] - P[2])
+      this.glare.position = [C[0] + (P[0] - C[0]) * t, C[1] + (P[1] - C[1]) * t, planeZ]
+      const gs = LIGHT.glareSize * (0.6 + 0.4 * g)
+      this.glare.scale = [gs, gs * 0.8, 1]
+      this.glare.lookAt(C, "z")
+    }
 
     // над гребнями: волна шторма (`WAVE`) иначе перекрывает пятно
     const amp = WAVE.calmAmp + (WAVE.stormAmp - WAVE.calmAmp) * Math.max(0, Math.min(1, weather.value.wind))
@@ -203,20 +283,31 @@ export class Beam extends System<"beam"> {
     const side = Math.cos(Math.atan2(Math.abs(s.x - CAMERA.at[0]), Math.max(1, depth)))
     const halo = (1 + (LIGHT.halo - 1) * t) * Math.max(LIGHT.minSide, side)
     this.disc.scale = [R * 2 * halo, 1, R * 2 * halo]
+    if (wet) {
+      this.spotHaze.position = [s.x, 0.05 + amp, s.z]
+      const hs = Rv * 2 * halo * LIGHT.spotHaze
+      this.spotHaze.scale = [hs, 1, hs]
+    }
 
     this.light.lookAt([s.x, 0, s.z])
     this.light.angle = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
 
     // яркость от завода (садится сильнее радиуса) и стекла: тусклый, но не гаснет; ниже `CRANK.low` — «чихает»
     const k = beamBright(lamp.value) * (beamRadius(1, glass.value) / BEAM.radius) * this.sputter() // brightFloor…1
-    const bright = Math.round(k * 50) * 100 + Math.round(p * 20)
+    const bright = Math.round(k * 50) * 100 + Math.round(p * 20) + g * 1e5
     if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright
       const kk = (Math.round(k * 50) / 50) * this.lit
       const pp = Math.round(p * 20) / 20
       this.light.intensity = LIGHT.lumens * kk * (1 + LIGHT.pulseBright * pp)
-      this.cone.material.color = "#ffffff" + hex2(255 * Math.min(1, kk + 0.4 * pp))
-      this.disc.material.color = "#ffffff" + hex2(255 * Math.min(1, 0.4 + 0.6 * kk + 0.3 * pp))
+      // сквозь залитое стекло ядро луча и пятна тусклее, свет уходит в ореол
+      const sharp = 1 - 0.45 * g
+      this.cone.material.color = "#ffffff" + hex2(255 * Math.min(1, kk + 0.4 * pp) * sharp)
+      this.disc.material.color = "#ffffff" + hex2(255 * Math.min(1, 0.4 + 0.6 * kk + 0.3 * pp) * sharp)
+      const lk = Math.min(1, kk + 0.3 * pp)
+      this.haze.material.color = "#ffffff" + hex2(255 * LIGHT.hazeAlpha * g * lk)
+      this.spotHaze.material.color = "#ffffff" + hex2(255 * LIGHT.spotHazeAlpha * g * lk)
+      this.glare.material.color = "#ffffff" + hex2(255 * LIGHT.glareAlpha * g * lk)
     }
   }
 }

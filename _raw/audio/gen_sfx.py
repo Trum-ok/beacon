@@ -23,6 +23,8 @@
   rain       6 с    петля: дождь, шорох и капли (громкость — от weather.rain)
   flash      0,9 с  вспышка фонаря в ответ на сигнал (#89): «пшш-тинь» — шипящий всплеск и звонкий тон
   signal     0,8 с  корабль просит ответа: два коротких свистка вдали «фью-фьюить»
+  wipe       0,4 с  мах по стеклу фонарной: шорох тряпки и короткий скрип
+  drip       0,9 с  стекло залило: капли стучат по стеклу
 """
 import math
 import os
@@ -364,6 +366,39 @@ def rain(rnd):
     return normalize(loop_xfade(out, X), 0.55)
 
 
+# ── стекло фонарной (#90) ────────────────────────────────────────────────────
+
+def wipe(rnd):
+    dur = 0.4
+    n = int(dur * SR)
+    nz = bandpass(noise(n, rnd), 900, 3200)
+    out = []
+    for i in range(n):
+        t = i / n
+        env = math.sin(math.pi * min(1.0, t / 0.85)) ** 1.5 if t < 0.85 else 0.0
+        out.append(0.8 * nz[i] * env)
+    # скрип: короткий тон вверх с дрожью — мокрое стекло под ладонью
+    k = int(0.13 * SR)
+    ph, sq = 0.0, []
+    for i in range(k):
+        t = i / k
+        f = 1050 + 450 * t + 35 * math.sin(TAU * 38 * i / SR)
+        ph += TAU * f / SR
+        sq.append((math.sin(ph) + 0.3 * math.sin(2 * ph)) * math.sin(math.pi * t) ** 2)
+    mix(out, sq, 0.22, 0.35)
+    return normalize(lowpass(out[:n], 4000), 0.55)
+
+
+def drip(rnd):
+    out = silence(0.9)
+    for at, f, g in [(0.02, 2400, 1.0), (0.21, 2900, 0.7), (0.47, 2150, 0.85), (0.66, 3100, 0.5)]:
+        k = int(0.05 * SR)
+        d = [math.sin(TAU * f * (1 + 0.5 * i / k) * i / SR) * math.exp(-i / (0.009 * SR)) for i in range(k)]
+        tap = bandpass(noise(k, rnd), 1500, 4000)
+        mix(out, [v + 0.25 * tap[i] * math.exp(-i / (0.002 * SR)) for i, v in enumerate(d)], at, g)
+    return normalize(lowpass(out[: int(0.9 * SR)], 4500), 0.5)
+
+
 def write(path, x):
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
@@ -385,6 +420,9 @@ def main():
     rnd2 = random.Random(89)  # свой сид: прежние файлы не меняются
     sounds["flash"] = flash(rnd2)
     sounds["signal"] = signal(rnd2)
+    glass_rnd = random.Random(90)  # свой rnd: прежние звуки не меняются
+    sounds["wipe"] = wipe(glass_rnd)
+    sounds["drip"] = drip(glass_rnd)
     for name, x in sounds.items():
         write(os.path.join(out, name + ".wav"), x)
         print(f"{name}: {len(x) / SR:.2f} s")

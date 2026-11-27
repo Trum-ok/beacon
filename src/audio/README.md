@@ -31,6 +31,8 @@
 | `gull` | `gull` — один крик (не чаще `GULLS.cryGap` на чайку, `scene/gulls.ts`) |
 | `crank` | `ratchet` |
 | `lampLow` | `click` |
+| `wipe` | `wipe` — шорох тряпки и скрип по стеклу |
+| `glass` → `wet` | `drip` — капли стучат по стеклу |
 | `dawn` | ветер и дождь гаснут за 4 с, море стихает до 0,3 за 6 с, `gulls` |
 
 Вибрация на те же события — `device/haptics.ts`.
