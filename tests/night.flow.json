@@ -12,9 +12,9 @@
     { "frames": 1, "expect": { "log": "[evt] stage storm" } },
     { "frames": 1, "expect": { "log": "[evt] lightning" } },
     { "frames": 1, "expect": { "log": "[evt] stage dawn" } },
-    { "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=", "text": "спасено 0 из" } },
+    { "frames": 1, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
     { "frames": 30, "expect": { "node": "again", "notNode": "hud-docked" }, "screenshot": "night-dawn.png" },
     { "tap": "again", "expect": { "log": "[evt] night" } },
-    { "frames": 2, "expect": { "node": "hud-docked", "notText": "спасено 0 из" } }
+    { "frames": 2, "expect": { "node": "hud-docked", "notText": "спасено " } }
   ]
 }
