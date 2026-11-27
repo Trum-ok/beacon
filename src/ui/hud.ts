@@ -1,14 +1,17 @@
 // HUD ночи: «в гавани N» ненавязчиво в углу, название этапа мягко всплывает при смене;
 // экран «продолжить» на паузе (касание → `continueNight()` → `recenter`).
 import { bus, type Stage } from "../core/events"
-import { continueNight } from "../core/night"
-import { docked, flash, phase } from "../core/state"
+import { continueNight, STAGES } from "../core/night"
+import { docked, flash, nightTime, phase } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
 
 /** Боковой отступ от края: вырез в горизонтали (`comfort-*`), но не меньше 48 px — под большим пальцем. */
 const SIDE_L = "max(comfort-left, 48px)"
+const SIDE_R = "max(comfort-right, 48px)"
+/** Длина дорожки ночи в плашке «до рассвета», px. */
+const TRACK = 116
 
 /** Что всплывает при смене этапа: название и одна строка — какая сила пришла. */
 const STAGE_CARD: Record<Stage, [string, string]> = {
@@ -33,6 +36,41 @@ export const mountHud = (scene: Scene): void => {
       }),
   ).style({
     top: "max(safe-top, 12px)", left: SIDE_L,
+    display: () => (inNight() ? "flex" : "none"),
+  })
+
+  // «до рассвета M:SS» — правый верхний угол, напротив «в гавани N»: дорожка ночи от вечера к утру,
+  // метки этапов, тёплая точка — где мы сейчас. Касания проходят в сцену
+  const dawnAt = STAGES.find((r) => r.stage === "dawn")?.from ?? 160
+  const left = () => Math.max(0, dawnAt - nightTime.value)
+  const k = () => Math.min(1, nightTime.value / dawnAt)
+  const ticks = STAGES.filter((r) => r.from > 0 && r.from < dawnAt).map((r) =>
+    UIBox().style({
+      position: "absolute", top: 0, width: 2, height: 6, borderRadius: 1,
+      left: Math.round((TRACK * r.from) / dawnAt) - 1, bgColor: "rgba(255,244,220,0.55)",
+    }),
+  )
+  const track = UIBox(
+    UIBox().style({ position: "absolute", left: 0, top: 2, width: TRACK, height: 2, borderRadius: 1, bgColor: "rgba(242,245,255,0.28)" }),
+    UIBox().style({ position: "absolute", left: 0, top: 2, height: 2, borderRadius: 1, bgColor: "#ffe3a8", width: () => Math.round(TRACK * k()) }),
+    ...ticks,
+    UIBox().style({
+      position: "absolute", top: -2, width: 10, height: 10, borderRadius: 5, bgColor: "#ffd27a",
+      left: () => Math.round(TRACK * k()) - 5,
+    }),
+  ).style({ width: TRACK, height: 6, mt: 5 })
+  const toDawn = UIWidget(
+    UIColumn(
+      UIText(() => {
+        const t = Math.ceil(left())
+        return t > 0 ? `до рассвета ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "светает"
+      })
+        .named("hud-dawn")
+        .style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8" }),
+      track,
+    ).style({ alignItems: "flex-end", bgColor: "rgba(10,20,44,0.45)", px: 12, pt: 5, pb: 8, borderRadius: 14 }),
+  ).style({
+    top: "max(safe-top, 12px)", right: SIDE_R,
     display: () => (inNight() ? "flex" : "none"),
   })
 
@@ -78,6 +116,7 @@ export const mountHud = (scene: Scene): void => {
   })
 
   scene.widgets.append(harbor)
+  scene.widgets.append(toDawn)
   scene.widgets.append(stageWidget)
   scene.widgets.append(resume)
 }

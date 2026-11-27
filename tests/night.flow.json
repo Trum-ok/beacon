@@ -6,6 +6,7 @@
     { "frames": 10, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "night-start.png" },
     { "tap": "start", "expect": { "log": "[evt] stage calm", "notText": "Держи телефон перед собой — ты светишь" } },
     { "frames": 75, "expect": { "node": "hud-docked", "text": "в гавани 0" }, "screenshot": "night-hud.png" },
+    { "frames": 1, "expect": { "node": "hud-dawn", "text": "до рассвета 2:" } },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 1, "expect": { "log": "[evt] stage fog" } },
     { "frames": 1, "expect": { "log": "[evt] stage rain" } },
