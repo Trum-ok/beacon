@@ -25,6 +25,7 @@ export type Aim = { u: number; v: number }
 /** Источник ввода. `read` зовётся раз в кадр; `null` — источник сейчас ничего не говорит (палец не
  *  касается) — пятно стоит на месте. */
 export interface AimSource {
+  /** Что сейчас ведёт пятно (у живого ввода меняется: палец / наклон). */
   readonly kind: InputKind
   /** Включить; `false` — источник недоступен на этом хосте (нет датчиков). */
   start(): Promise<boolean>
@@ -125,10 +126,26 @@ class TiltSource implements AimSource {
     this.recenter()
     return ok
   }
+  /** с подряд без годного отсчёта (нет данных / «плашмя») — для лога `[evt] tilt idle …`. */
+  private idle = 0
+  private idleLogged = false
   read(dt: number): Aim | null {
     const m = device.motion
     if (!m.enabled) return null
-    const a = aim(m.attitude)
+    const q = m.attitude
+    const a = aim(q)
+    const noData = q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1
+    if (noData || a.flat) {
+      this.idle += dt
+      if (this.idle > 2 && !this.idleLogged) {
+        this.idleLogged = true
+        evt("tilt", "idle", noData ? "no-data" : "flat")
+      }
+    } else {
+      this.idle = 0
+      this.idleLogged = false
+    }
+    if (noData) return null
     if (this.settle > 0) {
       this.settle -= dt
       if (this.settle > 0 || a.flat) return null
@@ -155,8 +172,11 @@ class FingerSource implements AimSource {
   readonly kind = "finger" as const
   private at: Aim | null = null
   private on = false
+  /** Любое касание сцены (даже когда палец не ведёт пятно) — повод ещё раз включить датчик. */
+  onTouch: (() => void) | null = null
   constructor(private readonly scene: Scene) {
     scene.addEventListener("touchstart", (ev) => {
+      this.onTouch?.()
       if (!this.on) return
       this.point(ev.clientX, ev.clientY)
       ev.track({ onMove: (p) => this.point(p.clientX, p.clientY), onEnd: (p) => this.point(p.clientX, p.clientY) })
@@ -181,6 +201,60 @@ class FingerSource implements AimSource {
   stop(): void {
     this.on = false
     this.at = null
+  }
+}
+
+/** Живой ввод: наклон и палец сразу. Палец главнее — пока касается и ещё `FINGER_HOLD` с после, пятно
+ *  ведёт он; потом снова наклон. Так пятно двигается, даже если датчик есть, но молчит (нет данных,
+ *  телефон плашмя), и палец работает на телефоне без отдельного переключателя. */
+const FINGER_HOLD = 1.5
+
+class LiveSource implements AimSource {
+  kind: InputKind = "finger"
+  private tiltOn = false
+  private sinceFinger = Infinity
+  private starting = false
+  constructor(
+    private readonly tilt: TiltSource,
+    private readonly finger: FingerSource,
+  ) {
+    finger.onTouch = () => {
+      // на вебе разрешение датчика дают только по жесту — пробуем ещё раз на касании
+      if (!this.tiltOn && device.motion.available && !device.motion.enabled) void this.startTilt()
+    }
+  }
+  private async startTilt(): Promise<void> {
+    if (this.starting) return
+    this.starting = true
+    const m = device.motion
+    const ok = await this.tilt.start()
+    this.starting = false
+    this.tiltOn = ok
+    evt("tilt", ok ? "on" : "off", "available=" + m.available, "enabled=" + m.enabled)
+  }
+  async start(): Promise<boolean> {
+    await this.finger.start()
+    void this.startTilt()
+    return true
+  }
+  read(dt: number): Aim | null {
+    const f = this.finger.read()
+    if (f) {
+      this.sinceFinger = 0
+      this.kind = "finger"
+      return f
+    }
+    this.sinceFinger += dt
+    if (this.sinceFinger < FINGER_HOLD || !this.tiltOn) return null
+    const t = this.tilt.read(dt)
+    if (t) this.kind = "tilt"
+    return t
+  }
+  recenter(): void {
+    this.tilt.recenter()
+  }
+  stop(): void {
+    this.finger.stop()
   }
 }
 
@@ -259,14 +333,12 @@ export class Input extends System<"input"> {
   onAttach(): void {
     const tilt = new TiltSource()
     const finger = new FingerSource(this.scene)
-    void tilt.start().then((ok) => {
-      this.liveSource = ok ? tilt : finger
-      if (!ok) tilt.stop()
-      if (!this.source) void this.use(this.liveSource)
-    })
+    // живой ввод — сразу, не дожидаясь датчика: палец работает с первого кадра, наклон подключится сам
+    this.liveSource = new LiveSource(tilt, finger)
+    if (!this.source) void this.use(this.liveSource)
     bus.on("recenter", () => this.source?.recenter())
     bus.on("resume", () => {
-      if (this.source === tilt && !device.motion.enabled) void startMotion()
+      if (this.source === this.liveSource && device.motion.available && !device.motion.enabled) void startMotion()
     })
     bus.on("night", () => {
       if (this.source instanceof ScriptSource) this.source.restart()
@@ -299,6 +371,10 @@ export class Input extends System<"input"> {
     if (!this.source) return
     const dt = this.source.kind === "script" ? clock.dt : realDt
     const a = this.source.read(dt)
+    if (inputKind.value !== this.source.kind) {
+      inputKind.value = this.source.kind
+      evt("input", this.source.kind)
+    }
     if (a) this.target = toBay(a)
     this.follow(dt)
     if (a && this.source instanceof ScriptSource && this.source.script.logAim) logAim(a)
