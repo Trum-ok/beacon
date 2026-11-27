@@ -63,9 +63,10 @@ F ×30 до `[evt] rain 0.05`, кадр на ×1), шторм (`weather-storm`, 
 --script tests/weather.flow.json --width 844 --height 390 --frames 1 --out-dir tests/.shots/weather`
 (на desktop шаг вспышки попадает в неё точно по кадрам — при правке шагов проверить `flash on` в логе
 и что после скриншота нет `flash off`);
-`ships` — касание старта, сценарий `hold` (`Digit2`) задаёт сид 7, `Digit0` — назад к пальцу; пальцем
-(drag по `ms`) пятно ведёт корабль 1 от горизонта в обход скал к воротам (`ship 1 lit` → `ship 1 docked`),
+`ships` — касание старта, сценарий `guide` (`Digit3`, сид 7, завод не убывает) — пятно по ключевым
+кадрам ведёт корабль 1 от горизонта в обход скал к воротам (`ship 1 lit` → `ship 1 docked`),
 корабль 2 — на скалу (`ship 2 wrecked`, `lifeboat 2`), корабль 3 без луча — потерян и зовёт (`call 3`);
 ускорение F до шторма, кадр на молнии, F до рассвета — недошедшие `waited`. Кадры `ships-*.png` —
 `lecodes render --desktop --script tests/ships.flow.json --width 844 --height 390 --frames 1`
-(на desktop тайминги иные — проверки там мягче: `dawn saved=`, `waited x=`).
+(на desktop тайминги иные — проверки там мягче: `dawn saved=`, `waited x=`); путь пятна завязан на
+сид 7, `HARBOR` и `ROCKS` — меняя их, перепроверить `guide` (`device/input.ts`).
