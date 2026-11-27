@@ -61,6 +61,9 @@ const FLASH = {
 /** Время волны, с: ночью — `nightTime` (корабли качаются в такт, `ships.ts` берёт то же), вне ночи
  *  вода идёт дальше от него же. Пишет только `Weather`. */
 let idle = 0
+/** Шаг обновления сетки воды, игровые с; накопитель — `waterAcc`. */
+const WATER_STEP = 1 / 30
+let waterAcc = 0
 export const waveTime = (): number => nightTime.value + idle
 
 const copyAtmos = (a: Atmos): Atmos => ({
@@ -218,8 +221,13 @@ export class Weather extends System<"weather"> {
     else idle = 0
     const w = weather.value
 
-    // волна: 30 Гц хватает глазу, вдвое дешевле для CPU и загрузки буфера
-    if (clock.frame % 2 === 0) this.moveWater(waveTime(), w.wind)
+    // волна: 30 Гц игрового времени хватает глазу, вдвое дешевле для CPU и загрузки буфера при 60 FPS;
+    // при 30 FPS — каждый кадр (по чётности кадра падала бы до 15 Гц)
+    waterAcc += clock.dt > 0 ? clock.dt : 1 / 60
+    if (waterAcc >= WATER_STEP - 1e-6) {
+      waterAcc = Math.min(waterAcc - WATER_STEP, WATER_STEP)
+      this.moveWater(waveTime(), w.wind)
+    }
 
     this.rain(w.rain, w.wind)
     this.atmosphere()

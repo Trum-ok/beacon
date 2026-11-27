@@ -311,6 +311,9 @@ const lanternRoom = (scene: Scene): void => {
 export const createWorld = (): Scene => {
   const a = ATMOS.calm
   const scene = new Scene({
+    // 3D в 0,75 разрешения (UI нативный), под нагрузкой движок сам ужимает ниже; headless игнорирует
+    renderScale: 0.75,
+    dynamicResolution: true,
     skybox: "#30508a",
     fog: fogOptions(0.2, 0, a.fog),
     environmentIntensity: a.env,
@@ -323,8 +326,9 @@ export const createWorld = (): Scene => {
     },
   })
 
-  // лунный свет — холодный и мягкий, сзади-сбоку: вода читается, но не пересвечена
-  scene.add(Light.sun({ direction: [0.35, -0.45, -0.8], color: hex(a.moon), intensity: a.moonLux, shadowsQuality: 1, shadowDistance: 60 }))
+  // лунный свет — холодный и мягкий, сзади-сбоку: вода читается, но не пересвечена. Без теней: у всего
+  // в кадре ночи `castShadows: false`, проход теней шёл бы впустую
+  scene.add(Light.sun({ direction: [0.35, -0.45, -0.8], color: hex(a.moon), intensity: a.moonLux, shadowsQuality: 0 }))
 
   // небо — купол с градиентом (туман его не трогает: `cutoff`)
   paintSky(a.zenith, a.horizon)

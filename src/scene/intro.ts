@@ -31,6 +31,7 @@ export class Intro extends System<"intro"> {
   private tl: Animation | null = null
   private shore!: Shore
   private done = false
+  private warmed = false
 
   protected onAttach(): void {
     this.shore = shore(this.scene)
@@ -39,6 +40,13 @@ export class Intro extends System<"intro"> {
   }
 
   update(): void {
+    // первый кадр — все системы уже создали материалы (дождь, молния, вуаль, корабли, скалы, гавань):
+    // прогрев вариантов шейдеров под проездом, чтобы смена этапа не компилировала их посреди ночи;
+    // материалы позже (скалы ночи, модели по загрузке) движок догревает фоном сам
+    if (!this.warmed) {
+      this.warmed = true
+      void this.scene.precompileShaders().then(() => console.log("[scene] shaders precompiled"))
+    }
     if (this.done) return
     if (phase.value !== "intro") return this.finish()
     if (this.tl) return

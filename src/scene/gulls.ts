@@ -68,6 +68,8 @@ type Gull = {
   cryAt: number
 }
 
+/** Шаг обновления чаек, игровые с (накопитель `acc`). */
+const GULL_STEP = 1 / 30
 const deg = (r: number): number => (r * 180) / Math.PI
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 const range = (r: () => number, [a, b]: number[]): number => lerp(a, b, r())
@@ -81,7 +83,6 @@ export class Gulls extends System<"gulls"> {
   private want = GULLS.perStage.calm
   private t = 0
   private acc = 0
-  private frame = 0
 
   protected onAttach(): void {
     this.mats = {
@@ -164,9 +165,10 @@ export class Gulls extends System<"gulls"> {
   }
 
   update(): void {
-    // 30 Гц, как вода: полёт плавный, а трансформов вдвое меньше (дешевле на телефоне и в headless)
+    // 30 Гц игрового времени, как вода: полёт плавный, а трансформов вдвое меньше при 60 FPS
+    // (дешевле на телефоне и в headless); при 30 FPS — каждый кадр
     this.acc += clock.dt
-    if (this.acc <= 0 || ++this.frame % 2) return
+    if (this.acc < GULL_STEP - 1e-6) return
     const dt = this.acc
     this.acc = 0
     this.t += dt
