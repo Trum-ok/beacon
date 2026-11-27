@@ -80,6 +80,8 @@ export class Gulls extends System<"gulls"> {
   private mats!: { body: Material; lit: Material }
   private want = GULLS.perStage.calm
   private t = 0
+  private acc = 0
+  private frame = 0
 
   protected onAttach(): void {
     this.mats = {
@@ -145,6 +147,7 @@ export class Gulls extends System<"gulls"> {
       this.paint(g, false)
     })
     this.t = 0
+    this.acc = 0
     this.want = -1
     this.setWant(GULLS.perStage[first ? "calm" : stage.value])
   }
@@ -161,8 +164,11 @@ export class Gulls extends System<"gulls"> {
   }
 
   update(): void {
-    const dt = clock.dt
-    if (dt <= 0) return
+    // 30 Гц, как вода: полёт плавный, а трансформов вдвое меньше (дешевле на телефоне и в headless)
+    this.acc += clock.dt
+    if (this.acc <= 0 || ++this.frame % 2) return
+    const dt = this.acc
+    this.acc = 0
     this.t += dt
     const sp = spot.value
     const litR = beamRadius(lamp.value) * GULLS.litRadius
