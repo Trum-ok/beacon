@@ -17,6 +17,7 @@ import { startNight } from "../core/night"
 import { inputKind, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
 import { aim, deadzone, startMotion, wrapDeg } from "./tilt"
+import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
 
 /** Нормированная точка прицела: u — вправо, v — к горизонту, обе в −1…1. */
 export type Aim = { u: number; v: number }
@@ -41,11 +42,13 @@ export type InputScript = {
   seed: number
   fps: number
   aim: { f: number; u: number; v: number }[]
+  /** Каждый кадр — `[evt] aim …`: прицел, наклон телефона, которому он равен, и пятно (видео). */
+  logAim?: boolean
 }
 
 /** Сценарии по клавишам `Digit1`… (индекс + 1). Первый — `probe` для `tests/input.flow.json`:
- *  за левый край у горизонта, за правый край у берега (оба зажимаются в углы акватории), центр; второй — `hold` для `tests/beam.flow.json`, третий — `guide` для `tests/ships.flow.json`. Видео-ночь —
- *  дописать сюда (задача «Воспроизводимая ночь»). */
+ *  за левый край у горизонта, за правый край у берега (оба зажимаются в углы акватории), центр; второй — `hold` для `tests/beam.flow.json`, третий — `guide` для `tests/ships.flow.json`,
+ *  четвёртый — `video`, целая ночь для ролика (`tests/video-night.flow.json`, `_raw/video/`). */
 export const SCRIPTS: InputScript[] = [
   {
     name: "probe",
@@ -93,6 +96,16 @@ export const SCRIPTS: InputScript[] = [
       { f: 2990, u: 0.265, v: -0.206 },
       { f: 3140, u: 0.176, v: -0.365 },
     ],
+  },
+  // `tests/video-night.flow.json` и кадры ролика: целая ночь сида 42 — 15 кораблей в гавань в обход
+  // скал, корабль 2 — на скалу (шлюпка), шторм с молниями, рассвет. Ключи запёк автопилот
+  // (`_raw/video/README.md`) — при правке кораблей, скал, гавани или луча перепечь.
+  {
+    name: "video",
+    seed: VIDEO_SEED,
+    fps: 60,
+    aim: VIDEO_AIM.map(([f, u, v]) => ({ f, u, v })),
+    logAim: true,
   },
 ]
 
@@ -210,6 +223,23 @@ const toBay = (a: Aim): { x: number; z: number } => ({
   z: BAY.near + ((clamp1(a.v) + 1) / 2) * (BAY.far - BAY.near),
 })
 
+/** `[evt] aim u=… v=… yaw=… pitch=… x=… z=…`: прицел сценария, наклон телефона от позы старта, который
+ *  дал бы тот же прицел (°, обратное к `TiltSource`, без мёртвой зоны), и пятно после сглаживания (м) —
+ *  для телефона, нарисованного в ролике рядом с кадром. */
+const logAim = (a: Aim): void => {
+  const u = clamp1(a.u)
+  const v = clamp1(a.v)
+  evt(
+    "aim",
+    "u=" + u.toFixed(3),
+    "v=" + v.toFixed(3),
+    "yaw=" + (u * TILT.rangeYaw).toFixed(1),
+    "pitch=" + (v * TILT.rangePitch).toFixed(1),
+    "x=" + spot.value.x.toFixed(1),
+    "z=" + spot.value.z.toFixed(1),
+  )
+}
+
 let requested: InputScript | null | undefined
 
 /** Включить сценарий ввода (`null` — назад к живому вводу: наклон, иначе палец). Применяется в
@@ -271,6 +301,7 @@ export class Input extends System<"input"> {
     const a = this.source.read(dt)
     if (a) this.target = toBay(a)
     this.follow(dt)
+    if (a && this.source instanceof ScriptSource && this.source.script.logAim) logAim(a)
   }
 
   /** Сглаживание: малый сдвиг — `SMOOTH.slow` (тремор), большой — `SMOOTH.fast`. */

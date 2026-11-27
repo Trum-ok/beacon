@@ -1,0 +1,177 @@
+--- a/src/device/input.ts
++++ b/src/device/input.ts
+@@ -187,7 +187,7 @@
+ /** Сценарий: ключевые кадры по `clock.frame` от старта (или от события `night`). */
+ class ScriptSource implements AimSource {
+   readonly kind = "script" as const
+-  private base = 0
++  protected base = 0
+   constructor(readonly script: InputScript) {}
+   async start(): Promise<boolean> {
+     clock.setFixedStep(1 / this.script.fps)
+@@ -217,6 +217,120 @@
+   }
+ }
+ 
++
++// AUTOPILOT-TMP: начало — авторинг видео-ночи, не коммитить
++const AUTO_SEED = 42
++const AUTO_WRECK = 2
++const AUTO_K = 15
++const W = { left: BAY.left, right: BAY.right, near: BAY.near, far: BAY.far }
++const toUV = (x: number, z: number): Aim => ({
++  u: Math.round(((x - W.left) / (W.right - W.left) * 2 - 1) * 1000) / 1000,
++  v: Math.round(((z - W.near) / (W.far - W.near) * 2 - 1) * 1000) / 1000,
++})
++const GX = 6, GZ = -32
++
++const CELL = 1
++const planPath = (sx: number, sz: number, rocksL: { x: number; z: number; r: number }[]): { x: number; z: number }[] => {
++  const nx = Math.ceil((W.right - W.left) / CELL) + 1
++  const nz = Math.ceil((W.near - W.far) / CELL) + 1
++  const idx = (i: number, j: number) => j * nx + i
++  const blocked = new Uint8Array(nx * nz)
++  const infl = rocksL.map((r) => Math.min(r.r + 6.5, Math.max(r.r + 2.6, Math.hypot(sx - r.x, sz - r.z) - 1.5)))
++  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
++    const x = W.left + i * CELL, z = W.far + j * CELL
++    rocksL.forEach((r, q) => { if (Math.hypot(x - r.x, z - r.z) < infl[q]) blocked[idx(i, j)] = 1 })
++  }
++  const ci = (x: number) => Math.max(0, Math.min(nx - 1, Math.round((x - W.left) / CELL)))
++  const cj = (z: number) => Math.max(0, Math.min(nz - 1, Math.round((z - W.far) / CELL)))
++  const s0 = idx(ci(sx), cj(sz)), g = idx(ci(GX), cj(GZ))
++  const dist = new Float64Array(nx * nz).fill(Infinity)
++  const prev = new Int32Array(nx * nz).fill(-1)
++  const open: number[] = [s0]
++  dist[s0] = 0
++  const h = (k: number) => Math.hypot((k % nx) - (g % nx), Math.floor(k / nx) - Math.floor(g / nx))
++  const done = new Uint8Array(nx * nz)
++  while (open.length) {
++    let bi = 0
++    for (let q = 1; q < open.length; q++) if (dist[open[q]] + h(open[q]) < dist[open[bi]] + h(open[bi])) bi = q
++    const k = open[bi]
++    open.splice(bi, 1)
++    if (done[k]) continue
++    done[k] = 1
++    if (k === g) break
++    const i = k % nx, j = Math.floor(k / nx)
++    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
++      if (!di && !dj) continue
++      const ii = i + di, jj = j + dj
++      if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue
++      const n = idx(ii, jj)
++      if (blocked[n] && n !== g) continue
++      const nd = dist[k] + Math.hypot(di, dj)
++      if (nd < dist[n]) { dist[n] = nd; prev[n] = k; open.push(n) }
++    }
++  }
++  const out: { x: number; z: number }[] = []
++  let k = prev[g] >= 0 || g === s0 ? g : -1
++  while (k >= 0 && k !== s0) { out.push({ x: W.left + (k % nx) * CELL, z: W.far + Math.floor(k / nx) * CELL }); k = prev[k] }
++  out.reverse()
++  if (out.length === 0) out.push({ x: GX, z: GZ })
++  return out
++}
++class AutoSource extends ScriptSource {
++  private tgt = -1
++  private wreckRock = -1
++  constructor() { super({ name: "auto", seed: AUTO_SEED, fps: 60, aim: [{ f: 0, u: 0, v: 0.6 }] }) }
++  private decide(): Aim {
++    const boats = ((globalThis as any).__boats ?? []) as any[]
++    const rocksL = ((globalThis as any).__rocks ?? []) as { x: number; z: number; r: number }[]
++    const active = boats.filter((b) => b.info.state === "lost" || b.info.state === "lit")
++    let b = active.find((o) => o.info.id === this.tgt)
++    if (!b) {
++      const lit = active.filter((o) => o.info.state === "lit")
++      const pool = lit.length ? lit : active
++      b = pool.sort((p, q) => p.info.id - q.info.id)[0]
++      this.tgt = b ? b.info.id : -1
++    }
++    const last = this.script.aim[this.script.aim.length - 1]
++    if (!b) return { u: last.u, v: last.v }
++    if (b.info.state === "lost") return toUV(b.x, b.z)
++    let wx = GX, wz = GZ
++    if (b.info.id === AUTO_WRECK) {
++      if (this.wreckRock < 0) {
++        let best = 1e9
++        rocksL.forEach((r, i) => { const d = Math.hypot(r.x - b.x, r.z - b.z); if (r.z > b.z && d < best) { best = d; this.wreckRock = i } })
++      }
++      const r = rocksL[this.wreckRock]
++      if (r) { wx = r.x; wz = r.z }
++    } else {
++      const p = planPath(b.x, b.z, rocksL)
++      // точка пути на ~LOOK м впереди корабля
++      let acc = 0
++      let px = b.x, pz = b.z
++      wx = GX; wz = GZ
++      for (const q of p) {
++        const d = Math.hypot(q.x - px, q.z - pz)
++        if (acc + d >= 5) { const k = (5 - acc) / d; wx = px + (q.x - px) * k; wz = pz + (q.z - pz) * k; break }
++        acc += d; px = q.x; pz = q.z; wx = q.x; wz = q.z
++      }
++    }
++    const ddx = wx - b.x, ddz = wz - b.z, dl = Math.hypot(ddx, ddz) || 1
++    const lead = Math.min(4.5, dl)
++    const x = Math.max(W.left, Math.min(W.right, b.x + (ddx / dl) * lead))
++    const z = Math.max(W.far, Math.min(W.near, b.z + (ddz / dl) * lead))
++    return toUV(x, z)
++  }
++  read(): Aim | null {
++    const f = clock.frame - this.base
++    if (f >= 0 && f % AUTO_K === 0 && this.script.aim[this.script.aim.length - 1].f <= f) {
++      const a = this.decide()
++      this.script.aim.push({ f: f + AUTO_K, u: a.u, v: a.v })
++      console.log("[bake] " + (f + AUTO_K) + " " + a.u + " " + a.v)
++    }
++    return super.read()
++  }
++}
++// AUTOPILOT-TMP: конец
++
+ /** Точка (u, v) → мировая точка в `BAY` (за край не выходит). */
+ const toBay = (a: Aim): { x: number; z: number } => ({
+   x: BAY.left + ((clamp1(a.u) + 1) / 2) * (BAY.right - BAY.left),
+@@ -241,6 +355,7 @@
+ }
+ 
+ let requested: InputScript | null | undefined
++let requestedAuto = false // AUTOPILOT-TMP
+ 
+ /** Включить сценарий ввода (`null` — назад к живому вводу: наклон, иначе палец). Применяется в
+  *  ближайшем кадре системы `Input`. */
+@@ -276,6 +391,7 @@
+       if (!m) return
+       const n = Number(m[1])
+       if (n === 0) playScript(null)
++      else if (n === 9) requestedAuto = true // AUTOPILOT-TMP
+       else if (SCRIPTS[n - 1]) playScript(SCRIPTS[n - 1])
+     })
+   }
+@@ -296,6 +412,7 @@
+       if (r) void this.use(new ScriptSource(r))
+       else if (this.liveSource) void this.use(this.liveSource)
+     }
++    if (requestedAuto) { requestedAuto = false; void this.use(new AutoSource()) } // AUTOPILOT-TMP
+     if (!this.source) return
+     const dt = this.source.kind === "script" ? clock.dt : realDt
+     const a = this.source.read(dt)
+diff --git a/src/scene/ships.ts b/src/scene/ships.ts
+index 57c8f11..4683628 100644
+--- a/src/scene/ships.ts
++++ b/src/scene/ships.ts
+@@ -213,6 +213,8 @@ export class Ships extends System<"ships"> {
+   private reset(s: number): void {
+     for (const b of this.boats) this.removeBoat(b)
+     this.boats = []
++    ;(globalThis as any).__boats = this.boats // AUTOPILOT-TMP
++    ;(globalThis as any).__rocks = rocks // AUTOPILOT-TMP
+     this.r = rng(s * 104729 + 17)
+     // имена — по сиду, перемешаны заранее: в одной ночи не повторяются (сверх списка — «Чайка 2»)
+     const nr = rng(s * 7907 + 29)
+@@ -297,6 +299,7 @@ export class Ships extends System<"ships"> {
+       splash: null,
+     }
+     this.boats.push(b)
++    ;(globalThis as any).__boats = this.boats // AUTOPILOT-TMP
+     evt("ship", id, "lost", "x=" + x.toFixed(1), "z=" + z.toFixed(1), "name=" + name.replace(/ /g, "_"))
+     this.publish()
+     bus.emit("ship", id, "lost", null)

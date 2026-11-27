@@ -1,0 +1,30 @@
+{
+  "name": "video-night",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] intro play" } },
+    { "frames": 150, "screenshot": "video-intro.png" },
+    { "frames": 150, "expect": { "log": "[evt] intro end" } },
+    { "frames": 60, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "video-start.png" },
+    { "keyDown": "Digit4" },
+    { "keyUp": "Digit4" },
+    { "frames": 1, "expect": { "log": "[evt] night 42" } },
+    { "frames": 1, "expect": { "log": "[evt] input script video" } },
+    { "frames": 28, "expect": { "log": "[evt] ship 1 lit x=11.4 z=-78.7" } },
+    { "frames": 90, "expect": { "log": "[evt] aim u=" }, "screenshot": "video-lit.png" },
+    { "frames": 710, "expect": { "log": "[evt] ship 1 docked x=4.7 z=-35.9" }, "screenshot": "video-docked.png" },
+    { "frames": 355, "expect": { "log": "[evt] wreck 2 rock=1 x=19.7 z=-60.8" } },
+    { "frames": 6, "expect": { "log": "[evt] ship 2 wrecked" }, "screenshot": "video-wreck.png" },
+    { "frames": 40, "expect": { "log": "[evt] lifeboat 2" } },
+    { "frames": 1185, "expect": { "log": "[evt] stage fog" }, "screenshot": "video-fog.png" },
+    { "frames": 300, "expect": { "log": "[evt] lifeboat 2 harbor" } },
+    { "frames": 1600, "expect": { "log": "[evt] stage rain" }, "screenshot": "video-rain.png" },
+    { "frames": 2166, "expect": { "log": "[evt] stage storm" } },
+    { "frames": 3, "expect": { "log": "[evt] lightning 0.78" }, "screenshot": "video-flash.png" },
+    { "frames": 3000, "expect": { "log": "[evt] ship 13 docked" } },
+    { "frames": 200, "expect": { "log": "[evt] stage dawn" } },
+    { "frames": 1000, "expect": { "log": "[evt] dawn saved=15 of=16" } },
+    { "frames": 240, "expect": { "log": "[ai] dawn notes=15", "node": "dawn-note-0", "text": "спасено 15 из 16" }, "screenshot": "video-dawn.png" }
+  ]
+}
