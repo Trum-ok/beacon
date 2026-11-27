@@ -98,7 +98,8 @@ PR не делаем: в проекте один человек, ревьюит�
 - **пуш отклонён дважды** — разобраться, что влили в master, и `land.sh` снова.
 
 Зелёный финал печатает, что дальше, — сделать по порядку: `gh dojo ready N… --comment <короткий хеш>` (скрипт
-его не запускает), `ExitWorktree` с `action: "remove"`, в основном checkout `git pull --ff-only` (подробно —
+его не запускает), `ExitWorktree` с `action: "keep"`, в основном checkout `git pull --ff-only`, затем `git worktree remove` и
+`git branch -d` (не `ExitWorktree remove` — он сверяет с неподтянутым локальным master; подробно —
 `CLAUDE.md`, «Параллельные сессии»).
 
 В сообщении коммита — номер задачи: `scene: туман над заливом (#12)`.

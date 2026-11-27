@@ -106,6 +106,7 @@ h=$(git rev-parse --short HEAD)
 echo "✓ в master: $h"
 echo "дальше:"
 echo "  gh dojo ready ${nums[*]} --comment $h"
-echo "  ExitWorktree action \"remove\" (уберёт ворктри и ветку)"
+echo "  ExitWorktree action \"keep\" (не remove: он сверяет с неподтянутым локальным master)"
 echo "  в основном checkout, если он на master: git pull --ff-only"
+echo "  там же: git worktree remove $PWD && git branch -d $cur"
 echo "  оркестратор, до своего ExitWorktree: bash .claude/skills/orchestrator/scripts/wt-status.sh --clean"
