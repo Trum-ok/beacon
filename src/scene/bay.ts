@@ -224,8 +224,10 @@ export class Bay extends System<"bay"> {
     for (let i = 0; i < qn; i++)
       put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44])
     const top = MOLE.y + 1.2
-    for (const dx of [-1.6, 1.6]) put(bollard, "harbor-bollard", [HARBOR.x + dx * 1.4, top, HARBOR.z + len], [1.8, 1.8, 1.8])
-    for (const dx of [-3.5, 0, 3.5]) {
+    // кнехты — между местами лодок у причала (места — `ships.ts`, через 2,3 м от середины), фонари — на
+    // концах причала за молами: камера смотрит сверху, фонарь над водой гавани лёг бы на лодки
+    for (const dx of [-1.15, 1.15]) put(bollard, "harbor-bollard", [HARBOR.x + dx, top, HARBOR.z + len], [1.8, 1.8, 1.8])
+    for (const dx of [-(HARBOR.width / 2 + 2.6), HARBOR.width / 2 + 2.6]) {
       put(post, "harbor-quay-post", [HARBOR.x + dx, top, HARBOR.z + len + 0.9], [1.2, 1.2, 1.2])
       const m = Mesh.sphere({
         name: "harbor-quay-lamp",
