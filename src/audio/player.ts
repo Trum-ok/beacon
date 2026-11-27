@@ -271,6 +271,22 @@ const warmPools = (): void => {
   }
 }
 
+/** Прогрев во время вступления: по одному звуку каждые `WARM.every` мс (без пика на кадре) — клипы
+ *  микшера декодируются, на AudioPlayer-бэкенде создаются плееры пула. Ничего не играет: звук
+ *  по-прежнему молчит до `unlock()` (первого касания), `unlock` только находит всё готовым. */
+const WARM = { delay: 600, every: 120 }
+const warmAll = (): void => {
+  const todo = Object.entries(CATALOG) as Array<[string, SoundDef]>
+  let i = 0
+  const t = setInterval(() => {
+    const next = todo[i++]
+    if (!next) return clearInterval(t)
+    const [id, def] = next
+    if (audio.supported) void loadClip(id, def)
+    else if (!def.group && !def.loop) poolFor(id, def)
+  }, WARM.every)
+}
+
 // ── API ───────────────────────────────────────────────────────────────────────
 
 export const sound = {
@@ -353,6 +369,7 @@ export const sound = {
 /** Жизненный цикл: сворачивание глушит, возврат плавно возвращает. Касание сцены — разблокировка. */
 export const installPlayer = (scene: Scene): void => {
   scene.addEventListener("touchstart", () => sound.unlock())
+  setTimeout(warmAll, WARM.delay)
   app.addEventListener("pause", () => {
     if (paused) return
     paused = true

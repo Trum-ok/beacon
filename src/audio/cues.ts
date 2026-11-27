@@ -18,10 +18,11 @@ const LIT_GAP = 2.5
 
 const q = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 20) / 20
 
-/** Слой фона: тихо — плавно выключить, иначе включить / сменить громкость. */
+/** Слой фона: тихо — плавно до нуля (дорожка остаётся: не пересоздавать плеер на каждый порыв),
+ *  иначе включить / сменить громкость. Останавливает слои только рассвет. */
 const layer = (id: string, v: number): void => {
   const level = q(v)
-  if (level < 0.05) return sound.stop(id, { fade: 2 })
+  if (level < 0.05) return sound.volume(id, 0, { fade: 2 })
   sound.loop(id, { volume: level, fade: 2 }) // уже играет — ничего
   sound.volume(id, level, { fade: 1 }) // та же громкость — ничего
 }
