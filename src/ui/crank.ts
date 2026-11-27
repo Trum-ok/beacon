@@ -6,6 +6,7 @@
 // идёт за пальцем; завод — храповик: считается поворот в одну сторону (ту, куда пошёл палец), обратный
 // ход не заводит. Касание диска забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` скрыта.
+// Подсказка «крути рукоять» — только при заводе ниже `LOW` и ~4 с в начале ночи, пока ни разу не крутили.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
@@ -35,8 +36,17 @@ let lowSent = false
 /** рад — поворот с последнего полного оборота (копится между касаниями: полный оборот можно
  *  докрутить в несколько свайпов). */
 let turned = 0
-/** Подсказка «крути» видна: в начале ночи и после `lampLow` — до первого касания. */
-const hintOn = signal(true)
+/** Завод, ниже которого видна подсказка «крути рукоять» (при полном заводе — ~5,6 с без касаний). */
+const LOW = 0.3
+/** с (игровые) — подсказка в начале ночи, пока игрок ни разу не крутил. */
+const INTRO_HINT = 4
+/** Игрок хоть раз крутил рукоять (за запуск) — вводная подсказка больше не нужна. */
+let everCranked = false
+/** с — сколько ещё держать вводную подсказку. */
+let introLeft = 0
+const introOn = signal(false)
+/** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
+const hintOn = computed(() => phase.value === "night" && (introOn.value || lamp.value < LOW))
 
 const wrapPi = (a: number): number => {
   while (a > Math.PI) a -= TAU
@@ -47,20 +57,30 @@ const wrapPi = (a: number): number => {
 const touched = (): void => {
   idle = 0
   lowSent = false
-  if (hintOn.value) hintOn.value = false
+}
+
+/** Палец повернул рукоять — вводная подсказка больше не показывается. */
+const cranked = (): void => {
+  everCranked = true
+  introLeft = 0
+  if (introOn.value) introOn.value = false
 }
 
 /** Убывание завода и страховка `lampLow`. Тикает после `Clock`. */
 class Crank extends System<"crank"> {
   static after = [Clock]
   update(): void {
-    if (phase.value !== "night" || inputKind.value === "script") return
+    if (phase.value !== "night") return
     const dt = clock.dt
+    if (introLeft > 0) {
+      introLeft = Math.max(0, introLeft - dt)
+      if (introLeft === 0) introOn.value = false
+    }
+    if (inputKind.value === "script") return
     if (lamp.value > 0) lamp.value = Math.max(0, lamp.value - dt / CRANK.charge)
     idle += dt
     if (!lowSent && idle >= CRANK.nudgeAfter) {
       lowSent = true
-      hintOn.value = true
       bus.emit("lampLow")
       evt("lamp-low", "charge=" + lamp.value.toFixed(2))
     }
@@ -110,9 +130,17 @@ export const mountCrank = (scene: Scene): void => {
     })
 
   const hint = UIText("крути рукоять").style({
-    fontFamily: body, fontSize: 14, fontWeight: 700, color: "#ffe3a8", mb: 6,
+    fontFamily: body, fontSize: 14, fontWeight: 700, color: "#ffe3a8",
     bgColor: "rgba(10,20,44,0.5)", px: 10, py: 3, borderRadius: 12,
-    opacity: () => (hintOn.value ? 1 : 0),
+  })
+  // проявляется и тает, а не мигает; прозрачность — на обёртке, чтобы не спорить с дрожью текста
+  const hintBox = UIBox(hint).style({ mb: 6, opacity: 0 })
+  let hintShown = false
+  effect(() => {
+    const on = hintOn.value
+    if (on === hintShown) return
+    hintShown = on
+    hintBox.animateTo({ opacity: on ? 1 : 0, duration: on ? 260 : 400 })
   })
 
   let armDeg = 0
@@ -122,7 +150,7 @@ export const mountCrank = (scene: Scene): void => {
   }
   setArm(0)
 
-  const widget = UIWidget(UIColumn(hint, dial).style({ alignItems: "center" }))
+  const widget = UIWidget(UIColumn(hintBox, dial).style({ alignItems: "center" }))
     .style({
       right: `max(comfort-right, ${RIGHT}px)`, bottom: `max(safe-bottom, ${BOTTOM}px)`,
       display: () => (phase.value === "night" ? "flex" : "none"),
@@ -155,6 +183,7 @@ export const mountCrank = (scene: Scene): void => {
         if (dir === 0 && Math.abs(d) > 0.05) dir = Math.sign(d)
         if (dir === 0 || Math.sign(d) !== dir) return
         touched()
+        cranked()
         lamp.value = Math.min(1, lamp.value + (Math.abs(d) / TAU) * CRANK.perTurn)
         turned += Math.abs(d)
         while (turned >= TAU) {
@@ -177,7 +206,8 @@ export const mountCrank = (scene: Scene): void => {
     idle = 0
     lowSent = false
     turned = 0
-    hintOn.value = true
+    introLeft = everCranked ? 0 : INTRO_HINT
+    introOn.value = !everCranked
     setArm(armDeg)
   })
   bus.on("resume", () => touched())

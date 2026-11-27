@@ -36,15 +36,16 @@ export const mountHud = (scene: Scene): void => {
     display: () => (inNight() ? "flex" : "none"),
   })
 
-  // карточка этапа — по центру у самого верха, в небе: не закрывает пятно и полосу кораблей у горизонта
+  // карточка этапа — по центру у самого верха, в небе: не закрывает пятно и полосу кораблей у горизонта.
+  // Заголовок — тёплый жёлтый, как «в гавани N»: на сером небе и во вспышке не теряется
   const cardTitle = UIText("").named("hud-stage").style({
-    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 20, color: "#f2f5ff",
+    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 20, color: "#ffe3a8",
   })
-  const cardLine = UIText("").style({ fontFamily: body, fontSize: 14, fontWeight: 600, color: "#e3e9fa", mt: 0 })
+  const cardLine = UIText("").style({ fontFamily: body, fontSize: 14, fontWeight: 600, color: "#fff4dc", mt: 0 })
   const card = UIColumn(cardTitle, cardLine).style({
     alignItems: "center", opacity: 0, px: 18, py: 5, borderRadius: 14,
     // молния заливает небо светом — на время `flash` фон плотнеет, текст не тонет
-    bgColor: () => `rgba(10,20,44,${(0.5 + 0.4 * Math.min(1, flash.value * 2)).toFixed(2)})`,
+    bgColor: () => `rgba(10,20,44,${(0.58 + 0.34 * Math.min(1, flash.value * 2)).toFixed(2)})`,
   })
   const stageWidget = UIWidget(card).style({
     top: 8, left: 0, right: 0, alignItems: "center",

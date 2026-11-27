@@ -5,7 +5,8 @@
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
-    { "frames": 240, "expect": { "node": "crank" }, "screenshot": "crank-0.png" },
+    { "frames": 60, "expect": { "node": "crank" }, "screenshot": "crank-intro.png" },
+    { "frames": 180, "screenshot": "crank-0.png" },
     { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 250 },
     { "drag": { "x": 793, "y": 320 }, "to": { "x": 610, "y": 320 }, "ms": 250 },
     { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 250 },
