@@ -8,19 +8,28 @@
 // выбирает источник, сглаживает (`SMOOTH`) и отображает в акваторию (`BAY`) — пишет `spot` и
 // `inputKind`. Все числа — `core/controls.ts`. Рукоять — не здесь (`ui/crank.ts`): она про завод, не про пятно.
 //
+// Кроме прицела источник отдаёт жесты кадра (`Gesture`): тап (вспышка в ответ кораблю, #89) и мах
+// (протирка стекла, #90). Палец распознаёт их сам (пороги — `FLASH`, `GLASS`), сценарий — по кадрам
+// `taps` / `wipes`, наклон жестов не даёт. `Input` шлёт их на шину (`tap`, `wipe`) только в ночи.
+// Зоны жестов — `device/README.md`.
+//
 // Сценарий включает клавиша: `Digit1`…`Digit9` — сценарий из `SCRIPTS` по номеру, `Digit0` — назад к
 // живому вводу (flow: `{ "key": "Digit1", "ms": 20 }`). Код — `playScript(script)`.
 import { clock, Clock } from "../core/clock"
-import { BAY, FINGER, SMOOTH, TILT } from "../core/controls"
+import { BAY, FINGER, FLASH, GLASS, SMOOTH, TILT } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
-import { inputKind, spot, type InputKind } from "../core/state"
+import { inputKind, phase, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
 import { aim, deadzone, startMotion, wrapDeg } from "./tilt"
 import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
 
 /** Нормированная точка прицела: u — вправо, v — к горизонту, обе в −1…1. */
 export type Aim = { u: number; v: number }
+
+/** Жест кадра. `tap` — короткое касание, `u`, `v` — точка экрана (−1…1, u — вправо, v — вверх; без
+ *  `FINGER.reach`); `wipe` — мах по стеклу. */
+export type Gesture = { kind: "tap"; u: number; v: number } | { kind: "wipe" }
 
 /** Источник ввода. `read` зовётся раз в кадр; `null` — источник сейчас ничего не говорит (палец не
  *  касается) — пятно стоит на месте. */
@@ -30,6 +39,8 @@ export interface AimSource {
   /** Включить; `false` — источник недоступен на этом хосте (нет датчиков). */
   start(): Promise<boolean>
   read(dt: number): Aim | null
+  /** Жесты с прошлого вызова (зовётся раз в кадр после `read`); нет у наклона. */
+  gestures?(): Gesture[]
   /** Принять текущую позу за центр (только `tilt`; остальные — no-op). */
   recenter(): void
   stop(): void
@@ -43,6 +54,10 @@ export type InputScript = {
   seed: number
   fps: number
   aim: { f: number; u: number; v: number }[]
+  /** Тапы (вспышка, #89): кадр и точка экрана, как у `Gesture` `tap`. */
+  taps?: { f: number; u: number; v: number }[]
+  /** Махи по стеклу (протирка, #90): кадр каждого маха. */
+  wipes?: { f: number }[]
   /** Каждый кадр — `[evt] aim …`: прицел, наклон телефона, которому он равен, и пятно (видео). */
   logAim?: boolean
 }
@@ -62,6 +77,12 @@ export const SCRIPTS: InputScript[] = [
       { f: 320, u: 2, v: -1 },
       { f: 330, u: 0, v: 0 },
     ],
+    // жесты сценария: тап в воду у берега, тап в небо, два маха
+    taps: [
+      { f: 100, u: 0, v: -0.5 },
+      { f: 110, u: 0, v: 0.95 },
+    ],
+    wipes: [{ f: 120 }, { f: 130 }],
   },
   // `tests/beam.flow.json`: пятно стоит в середине залива, ночь по кадрам — туман и молния в кадре
   { name: "hold", seed: 7, fps: 60, aim: [{ f: 0, u: 0, v: 0 }] },
@@ -172,21 +193,49 @@ class FingerSource implements AimSource {
   readonly kind = "finger" as const
   private at: Aim | null = null
   private on = false
+  /** с реального времени — часы для порогов жестов (касания приходят между кадрами). */
+  private now = 0
+  private found: Gesture[] = []
   /** Любое касание сцены (даже когда палец не ведёт пятно) — повод ещё раз включить датчик. */
   onTouch: (() => void) | null = null
   constructor(private readonly scene: Scene) {
     scene.addEventListener("touchstart", (ev) => {
       this.onTouch?.()
-      if (!this.on) return
-      this.point(ev.clientX, ev.clientY)
-      ev.track({ onMove: (p) => this.point(p.clientX, p.clientY), onEnd: (p) => this.point(p.clientX, p.clientY) })
+      // жесты — и когда палец не ведёт пятно (на телефоне пятно ведёт наклон, палец свободен)
+      const g = new Stroke(ev.clientX, ev.clientY, this.now)
+      if (this.on) this.point(ev.clientX, ev.clientY)
+      ev.track({
+        onMove: (p) => {
+          if (this.on) this.point(p.clientX, p.clientY)
+          if (g.move(p.clientX, this.now, this.size()[0])) this.found.push({ kind: "wipe" })
+        },
+        onEnd: (p) => {
+          if (this.on) this.point(p.clientX, p.clientY)
+          if (g.move(p.clientX, this.now, this.size()[0])) this.found.push({ kind: "wipe" })
+          if (g.isTap(p.clientX, p.clientY, this.now)) {
+            const [w, h] = this.size()
+            this.found.push({ kind: "tap", u: (p.clientX / w) * 2 - 1, v: 1 - (p.clientY / h) * 2 })
+          }
+        },
+      })
     })
   }
-  private point(x: number, y: number): void {
+  private size(): [number, number] {
     const [w0, h0] = this.scene.camera.displaySize
-    const w = w0 > 0 ? w0 : 844
-    const h = h0 > 0 ? h0 : 390
+    return [w0 > 0 ? w0 : 844, h0 > 0 ? h0 : 390]
+  }
+  private point(x: number, y: number): void {
+    const [w, h] = this.size()
     this.at = { u: clamp1(((x / w) * 2 - 1) * FINGER.reach), v: clamp1((1 - (y / h) * 2) * FINGER.reach) }
+  }
+  /** Часы жестов: `LiveSource` зовёт каждый кадр с реальным dt, даже когда пятно ведёт наклон. */
+  tick(dt: number): void {
+    this.now += dt
+  }
+  gestures(): Gesture[] {
+    const g = this.found
+    this.found = []
+    return g
   }
   async start(): Promise<boolean> {
     this.on = true
@@ -201,6 +250,52 @@ class FingerSource implements AimSource {
   stop(): void {
     this.on = false
     this.at = null
+  }
+}
+
+/** Одно касание: тап (короткое и на месте) или махи по горизонтали (протирка). Мах — проход не короче
+ *  `GLASS.wipeFrac` ширины экрана быстрее `GLASS.wipeTime` с; разворот пальца начинает следующий мах —
+ *  туда-обратно = два маха. Медленное ведение (прицел `finger`) махом не считается. */
+class Stroke {
+  private readonly t0: number
+  private moved = false
+  /** Начало текущего прохода: x и время. */
+  private fromX: number
+  private fromT: number
+  private lastX: number
+  private dir = 0
+  private wiped = false
+  constructor(
+    private readonly x0: number,
+    private readonly y0: number,
+    t: number,
+  ) {
+    this.t0 = t
+    this.fromX = x0
+    this.fromT = t
+    this.lastX = x0
+  }
+  /** Палец сдвинулся; `true` — засчитан новый мах. */
+  move(x: number, t: number, w: number): boolean {
+    const d = x - this.lastX
+    const dir = Math.sign(d)
+    if (dir !== 0 && dir !== this.dir) {
+      // разворот (или первый сдвиг) — новый проход отсюда
+      this.dir = dir
+      this.fromX = this.lastX
+      this.fromT = t
+      this.wiped = false
+    }
+    this.lastX = x
+    if (Math.abs(x - this.x0) > FLASH.tapPx) this.moved = true
+    if (this.wiped || t - this.fromT > GLASS.wipeTime) return false
+    if (Math.abs(x - this.fromX) < GLASS.wipeFrac * w) return false
+    this.wiped = true
+    return true
+  }
+  isTap(x: number, y: number, t: number): boolean {
+    if (this.moved || Math.hypot(x - this.x0, y - this.y0) > FLASH.tapPx) return false
+    return t - this.t0 <= FLASH.tapTime
   }
 }
 
@@ -238,6 +333,7 @@ class LiveSource implements AimSource {
     return true
   }
   read(dt: number): Aim | null {
+    this.finger.tick(dt)
     const f = this.finger.read()
     if (f) {
       this.sinceFinger = 0
@@ -249,6 +345,9 @@ class LiveSource implements AimSource {
     const t = this.tilt.read(dt)
     if (t) this.kind = "tilt"
     return t
+  }
+  gestures(): Gesture[] {
+    return this.finger.gestures()
   }
   recenter(): void {
     this.tilt.recenter()
@@ -272,6 +371,18 @@ class ScriptSource implements AimSource {
   /** Ночь (пере)началась — кадр 0 сценария. */
   restart(): void {
     this.base = clock.frame
+    this.sent = -1
+  }
+  /** Кадр сценария, до которого жесты уже отданы. */
+  private sent = -1
+  gestures(): Gesture[] {
+    const f = clock.frame - this.base
+    const from = this.sent
+    this.sent = f
+    const out: Gesture[] = []
+    for (const t of this.script.taps ?? []) if (t.f > from && t.f <= f) out.push({ kind: "tap", u: t.u, v: t.v })
+    for (const w of this.script.wipes ?? []) if (w.f > from && w.f <= f) out.push({ kind: "wipe" })
+    return out
   }
   read(): Aim | null {
     const keys = this.script.aim
@@ -289,6 +400,21 @@ class ScriptSource implements AimSource {
   stop(): void {
     clock.setFixedStep(0)
   }
+}
+
+/** Точка экрана (u, v; −1…1, v — вверх) → где луч камеры через неё встречает воду (y = 0), зажато в
+ *  `BAY`; `hit` = false — луч уходит в небо (тогда — дальний край по направлению). */
+const toWater = (cam: Camera, u: number, v: number): { x: number; z: number; hit: boolean } => {
+  const [w0, h0] = cam.displaySize
+  const w = w0 > 0 ? w0 : 844
+  const h = h0 > 0 ? h0 : 390
+  const ray = cam.getRay(((u + 1) / 2) * w, ((1 - v) / 2) * h)
+  const hit = ray.dir.y < -1e-4
+  const t = hit ? -ray.origin.y / ray.dir.y : 1000
+  const p = ray.getPoint(t)
+  const x = Math.max(BAY.left, Math.min(BAY.right, p.x))
+  const z = Math.max(BAY.far, Math.min(BAY.near, p.z))
+  return { x, z, hit: hit && x === p.x && z === p.z }
 }
 
 /** Точка (u, v) → мировая точка в `BAY` (за край не выходит). */
@@ -328,6 +454,8 @@ export class Input extends System<"input"> {
   private source: AimSource | null = null
   private liveSource: AimSource | null = null
   private target = { ...spot.value }
+  /** Махов за ночь — номер в событии `wipe`. */
+  private wipes = 0
   private logged = { ...spot.value }
 
   onAttach(): void {
@@ -341,6 +469,7 @@ export class Input extends System<"input"> {
       if (this.source === this.liveSource && device.motion.available && !device.motion.enabled) void startMotion()
     })
     bus.on("night", () => {
+      this.wipes = 0
       if (this.source instanceof ScriptSource) this.source.restart()
     })
     onKeyDown((code) => {
@@ -377,7 +506,23 @@ export class Input extends System<"input"> {
     }
     if (a) this.target = toBay(a)
     this.follow(dt)
+    const gs = this.source.gestures?.() ?? []
+    if (phase.value === "night") for (const g of gs) this.gesture(g)
     if (a && this.source instanceof ScriptSource && this.source.script.logAim) logAim(a)
+  }
+
+  /** Жест → шина: `tap` с точкой на воде (луч камеры через точку экрана), `wipe` с номером маха. */
+  private gesture(g: Gesture): void {
+    if (g.kind === "wipe") {
+      this.wipes++
+      evt("wipe", "n=" + this.wipes)
+      bus.emit("wipe", this.wipes)
+      return
+    }
+    const w = toWater(this.scene.camera, g.u, g.v)
+    const at = { u: g.u, v: g.v, x: w.x, z: w.z, hit: w.hit }
+    evt("tap", "u=" + g.u.toFixed(2), "v=" + g.v.toFixed(2), "x=" + w.x.toFixed(1), "z=" + w.z.toFixed(1), w.hit ? "water" : "sky")
+    bus.emit("tap", at)
   }
 
   /** Сглаживание: малый сдвиг — `SMOOTH.slow` (тремор), большой — `SMOOTH.fast`. */

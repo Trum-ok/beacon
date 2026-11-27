@@ -48,6 +48,11 @@ export const inputKind = signal<InputKind>("finger")
  *  `ui/crank.ts`; читают луч (радиус, яркость) и корабли/скалы (радиус «в луче» — `beamRadius` в `core/controls.ts`). */
 export const lamp = signal(1)
 
+/** Стекло фонарной: 0 — чистое, 1 — залито дождём. Пишет только `scene/glass.ts` (заливает по
+ *  `weather.rain`, протирает на `wipe`); читают луч (рассеяние) и всё, что считает «в луче» —
+ *  `beamRadius(lamp, glass)` в `core/controls.ts`. Новая ночь — 0. */
+export const glass = signal(0)
+
 /** Корабли этой ночи, порядок — порядок появления. Пишет только `scene/ships.ts`; читают HUD,
  *  `core/night.ts` (итог), ai. */
 export const fleet = signal<ShipInfo[]>([])

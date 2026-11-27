@@ -1,6 +1,6 @@
 // Единственное место, где собирается приложение: сцена, системы, слушатели.
 // Новая система области — одна строка здесь; остальное — в файле области.
-// Порядок систем в кадре: часы → ночь → ввод → залив → корабли → луч → погода → чайки.
+// Порядок систем в кадре: часы → ночь → ввод → залив → корабли → стекло → луч → погода → чайки → стена записок.
 import { installDawnNotes } from "./ai/dawn"
 import { installSound } from "./audio/sound"
 import { Clock } from "./core/clock"
@@ -12,8 +12,10 @@ import { installLifecycle } from "./device/lifecycle"
 import { Bay } from "./scene/bay"
 import { Beam } from "./scene/beam"
 import { Finale } from "./scene/finale"
+import { Glass } from "./scene/glass"
 import { Gulls } from "./scene/gulls"
 import { Intro } from "./scene/intro"
+import { NotesWall } from "./scene/notes-wall"
 import { Ships } from "./scene/ships"
 import { Weather } from "./scene/weather"
 import { createWorld, Framing } from "./scene/world"
@@ -35,9 +37,11 @@ export const boot = (): void => {
     .system(Input) // наклон / палец / сценарий → `spot`
     .system(Bay) // скалы по сиду и гавань
     .system(Ships) // корабли идут к пятну → `fleet`
-    .system(Beam) // луч и пятно по `spot` и `lamp`
+    .system(Glass) // стекло фонарной: дождь заливает, мах протирает → `glass` (до луча)
+    .system(Beam) // луч и пятно по `spot`, `lamp` и `glass`
     .system(Weather) // дождь, волна, молнии по `weather` и `flash`
     .system(Gulls) // чайки над заливом по этапу, отзываются на луч
+    .system(NotesWall) // стена записок прошлых ночей в фонарной комнате
 
   // слушатели и виджеты — после систем, которые они слушают
   installSound(scene) // разблокировка звука первым касанием, тишина при сворачивании

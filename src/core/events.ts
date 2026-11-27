@@ -21,6 +21,22 @@ export type GameEvents = {
   ship: (id: number, state: ShipState, prev: ShipState | null) => void
   /** Потерянный корабль зовёт (дальний гудок). Шлёт `scene/ships.ts`; ловит audio. */
   call: (id: number) => void
+  /** Корабль начал мигать огнём — просит ответа вспышкой (`FLASH.signalAfter` с потерянным). Шлёт
+   *  `scene/ships.ts`; ловят audio (сигнальный свисток), ui (подсказка «тапни»). */
+  signal: (id: number) => void
+  /** Короткий тап по сцене в ночи (вне рукояти и кнопок): `u`, `v` — точка на экране (−1…1, u — вправо,
+   *  v — вверх), `x`, `z` — где луч этой точки экрана встречает воду (м; `hit` = false — тап в небо или мимо акватории,
+   *  `x`, `z` тогда зажаты в `BAY`). Шлёт `device/input.ts` (палец или сценарий); ловит `scene/ships.ts`. */
+  tap: (at: { u: number; v: number; x: number; z: number; hit: boolean }) => void
+  /** Вспышка в ответ: `id` — корабль, которому ответили (идёт к пятну `FLASH.follow` с), `null` — вспышка
+   *  мимо (видна, но никто не ответил). Шлёт `scene/ships.ts` на `tap`; ловят audio, device (вибрация). */
+  reply: (id: number | null) => void
+  /** Мах пальцем по стеклу (протирка), `n` — номер маха за ночь. Шлёт `device/input.ts` (палец или
+   *  сценарий); ловит `scene/glass.ts`. */
+  wipe: (n: number) => void
+  /** Стекло залило (`wet`, `glass` ≥ `GLASS.wetFrom`) или протёрли (`clear`, < `GLASS.clearBelow`). Шлёт
+   *  `scene/glass.ts`; ловят audio (капли / скрип), ui (подсказка «протри»). */
+  glass: (state: "wet" | "clear") => void
   /** Корабль идёт на скалу — тревожный гудок. Шлёт `scene/ships.ts`; ловят audio, device. */
   warn: (id: number) => void
   /** Чайка попала в луч и вскрикнула (не чаще `GULLS.cryGap` на чайку). Шлёт `scene/gulls.ts`; ловит audio. */

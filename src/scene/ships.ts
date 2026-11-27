@@ -8,7 +8,7 @@ import { bus, evt } from "../core/events"
 import { STAGES } from "../core/night"
 import type { ShipInfo, ShipState } from "../core/report"
 import { clock } from "../core/clock"
-import { fleet, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
+import { fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt } from "../core/wave"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
 
@@ -370,7 +370,7 @@ export class Ships extends System<"ships"> {
       }
     }
     const s = spot.value
-    const R = beamRadius(lamp.value)
+    const R = beamRadius(lamp.value, glass.value)
     const cur = weather.value.current
     let changed = false
     for (const b of this.boats) {

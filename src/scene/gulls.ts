@@ -6,7 +6,7 @@
 import { clock } from "../core/clock"
 import { beamRadius } from "../core/controls"
 import { bus, evt, type Stage } from "../core/events"
-import { lamp, phase, spot, stage } from "../core/state"
+import { glass, lamp, phase, spot, stage } from "../core/state"
 import { rng } from "./bay"
 
 /** Параметры стайки. */
@@ -171,7 +171,7 @@ export class Gulls extends System<"gulls"> {
     this.acc = 0
     this.t += dt
     const sp = spot.value
-    const litR = beamRadius(lamp.value) * GULLS.litRadius
+    const litR = beamRadius(lamp.value, glass.value) * GULLS.litRadius
     this.gulls.forEach((g, i) => {
       // прилёт / улёт
       const target = i < this.want ? 0 : 1

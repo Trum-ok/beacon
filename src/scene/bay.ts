@@ -4,7 +4,7 @@
 // (`assets/models/`, ASSETS.md): скалы, каменные молы и причал, фонари, кнехты, буи у ворот.
 import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { flash, lamp, nightTime, seed, spot, weather } from "../core/state"
+import { flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
 import { waveAt } from "../core/wave"
 
 /** Детерминированный ГПСЧ (mulberry32): тот же сид → те же числа. Берут скалы и корабли. */
@@ -298,7 +298,7 @@ export class Bay extends System<"bay"> {
 
   update(dt: number): void {
     const s = spot.value
-    const R = beamRadius(lamp.value)
+    const R = beamRadius(lamp.value, glass.value)
     const fl = flash.value
     const k = 1 - Math.exp(-REVEAL_RATE * Math.min(dt, 0.1))
     // туман: вне луча скала уходит под воду целиком (в тихий вечер — горбик-подсказка)

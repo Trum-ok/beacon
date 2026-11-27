@@ -7,7 +7,7 @@
 import { clock } from "../core/clock"
 import { BEAM, LAMP, WAVE, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
-import { lamp, phase, spot, weather } from "../core/state"
+import { glass, lamp, phase, spot, weather } from "../core/state"
 import { CAMERA, WINDOW_DEPTH } from "./world"
 
 const LIGHT = {
@@ -164,7 +164,7 @@ export class Beam extends System<"beam"> {
   private place(): void {
     const s = spot.value
     const p = this.pulse
-    const R = beamRadius(lamp.value) * (1 + LIGHT.pulseWide * p)
+    const R = beamRadius(lamp.value, glass.value) * (1 + LIGHT.pulseWide * p)
     const from = [LAMP.x, LAMP.y, LAMP.z]
     const dx = s.x - from[0]
     const dy = 0 - from[1]
@@ -197,7 +197,7 @@ export class Beam extends System<"beam"> {
     this.light.angle = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
 
     // яркость от завода: тусклый, но не гаснет
-    const k = beamRadius(lamp.value) / BEAM.radius // dimFloor…1
+    const k = beamRadius(lamp.value, glass.value) / BEAM.radius // dimFloor…1
     const bright = Math.round(k * 50) * 100 + Math.round(p * 20)
     if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright

@@ -5,7 +5,7 @@
 import { BAY, LAMP, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
-import { flash, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
+import { flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt } from "../core/wave"
 import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, grade, hex, paintMoon, paintSky } from "./world"
 
@@ -402,7 +402,7 @@ export class Weather extends System<"weather"> {
     // столб в луче идёт за пятном; ящик — радиус «в луче», сверху с запасом на снос ветром
     if (k > 0) {
       const s = spot.value
-      const R = beamRadius(lamp.value)
+      const R = beamRadius(lamp.value, glass.value)
       this.beamRain.position = [s.x - RAIN.windX * wk * 0.3, 0, s.z]
       this.beamRain.shape = { type: "box", min: [-R * 0.8, 0.5, -R * 0.8], max: [R * 0.8, 9, R * 0.8] }
     }

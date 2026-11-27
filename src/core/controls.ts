@@ -54,7 +54,7 @@ export const BEAM = {
   dimFloor: 0.35,
 }
 
-/** Корабль (один тип — рыбацкая лодка). Руление «иди к точке» без физики и навмеша. */
+/** Корабль — рыбацкая лодка (`fishing`); шхуна (`cargo`, #92) — свой блок рядом. Руление «иди к точке» без физики и навмеша. */
 export const SHIP = {
   /** м/с — скорость в луче. */
   speed: 5.6,
@@ -94,9 +94,52 @@ export const CRANK = {
   nudgeAfter: 6.5,
 }
 
-/** Радиус пятна при заводе `lamp` (0…1), м: от `BEAM.radius × dimFloor` до `BEAM.radius`. */
-export const beamRadius = (lamp: number): number =>
-  BEAM.radius * (BEAM.dimFloor + (1 - BEAM.dimFloor) * Math.max(0, Math.min(1, lamp)))
+/** Ответ на сигнал (#89): потерянный корабль мигает огнём — просит луч; тап-вспышка в ответ, и он идёт к
+ *  пятну, даже вне луча. Жест — короткий тап по сцене вне рукояти (`device/input.ts`, `device/README.md`). */
+export const FLASH = {
+  /** pt — палец сдвинулся дальше, чем на столько, — уже не тап (`FINGER.dragPx` — тот же порог). */
+  tapPx: 10,
+  /** с — касание дольше — уже не тап, а ведение / удержание. */
+  tapTime: 0.3,
+  /** м на воде — тап ближе этого к мигающему кораблю попадает в него; у берега / у горизонта (по z между
+   *  `BAY.near` и `BAY.far`: дальний корабль на экране мельче, допуск в метрах больше). */
+  pickNear: 6,
+  pickFar: 12,
+  /** с потерянным, после которых корабль начинает мигать (`signal`). */
+  signalAfter: 6,
+  /** с — сколько мигает; не ответили — гаснет и через `signalAfter` просит снова. */
+  signalFor: 8,
+  /** с — ответивший корабль идёт к пятну, даже вне луча. */
+  follow: 6,
+  /** с между вспышками (чаще тап не вспыхивает). */
+  cooldown: 0.6,
+}
+
+/** Стекло фонарной (#90): дождь и брызги заливают его (`glass` 0 → 1), луч рассеивается и короче;
+ *  быстрый мах пальцем по экрану протирает (`wipe`). */
+export const GLASS = {
+  /** 1/с — как быстро заливает при `weather.rain` = 1 (в шторм — ещё × `stormBoost` по `weather.wind`). */
+  fillRate: 0.06,
+  stormBoost: 1.8,
+  /** Сколько снимает один мах. */
+  perWipe: 0.35,
+  /** Мах: проход пальца по горизонтали не короче этой доли ширины экрана… */
+  wipeFrac: 0.3,
+  /** …быстрее стольких с (медленное ведение — прицел `finger`, не протирка). */
+  wipeTime: 0.4,
+  /** Залито сильнее — событие `glass` `wet` (подсказка, звук); протёрли ниже `clearBelow` — `clear`. */
+  wetFrom: 0.5,
+  clearBelow: 0.15,
+  /** Доля радиуса «в луче», которую съедает полностью залитое стекло. */
+  radiusLoss: 0.4,
+}
+
+/** Радиус пятна при заводе `lamp` (0…1) и стекле `glass` (0…1, `core/state.ts`), м: от
+ *  `BEAM.radius × dimFloor` до `BEAM.radius`, залитое стекло съедает ещё до `GLASS.radiusLoss`. */
+export const beamRadius = (lamp: number, glass = 0): number =>
+  BEAM.radius *
+  (BEAM.dimFloor + (1 - BEAM.dimFloor) * Math.max(0, Math.min(1, lamp))) *
+  (1 - GLASS.radiusLoss * Math.max(0, Math.min(1, glass)))
 
 /** Волна (`core/wave.ts`, `waveAt`): от тихой зыби до шторма по `weather.wind`. */
 export const WAVE = {
