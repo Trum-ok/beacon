@@ -1,5 +1,8 @@
 // Рассвет: «спасено N из M» сразу (из `report`), записки капитанов и журнал смотрителя догружаются
 // (`dawnNotes`; пока их нет — заранее написанная строка журнала); «Ещё ночь» → `startNight()` с новым сидом.
+// Фон полупрозрачный: за итогом светлеет залив (`scene/weather.ts` ведёт небо к рассвету); итог проявляется
+// за `FADE_MS`, не одной склейкой.
+import { bus } from "../core/events"
 import { startNight } from "../core/night"
 import { best, dawnNotes, phase, report } from "../core/state"
 
@@ -12,6 +15,9 @@ const SOFT = "#6b5a78"
 /** Сколько записок помещается рядом с итогом на 844×390; остальные — строкой «и ещё N». */
 const NOTES_SHOWN = 3
 const NOTES_CHARS = 240
+
+/** мс — за сколько итог проявляется поверх залива. */
+const FADE_MS = 1400
 
 /** Строка журнала, пока ИИ не ответил (или не ответит). */
 const keeperLine = (saved: number, of: number): string =>
@@ -79,12 +85,17 @@ export const mountDawn = (scene: Scene): void => {
     flex: 1, bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16, ml: 28, maxHeight: 280,
   })
 
-  const widget = UIWidget(
-    UIRow(score, notes).style({
-      flex: 1, alignItems: "center", px: 40, py: 24,
-      bgGradient: "linear-gradient(to top, rgba(255,214,160,0.92), rgba(255,190,170,0.78) 55%, rgba(150,170,220,0.55))",
-    }),
-  ).named("dawn").style({
+  // тёплая вуаль снизу (под текстом — читается), к верху почти прозрачная: виден светлеющий залив
+  const panel = UIRow(score, notes).style({
+    flex: 1, alignItems: "center", px: 40, py: 24,
+    bgGradient: "linear-gradient(to right, rgba(255,226,190,0.82), rgba(255,214,186,0.55) 45%, rgba(255,214,186,0.18))",
+  })
+  bus.on("dawn", () => {
+    panel.style.opacity = 0
+    panel.animateTo({ opacity: 1, duration: FADE_MS })
+  })
+
+  const widget = UIWidget(panel).named("dawn").style({
     top: 0, left: 0, right: 0, bottom: 0,
     display: () => (phase.value === "dawn" ? "flex" : "none"),
   })

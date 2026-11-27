@@ -1,13 +1,19 @@
-// Погода по `weather` и `flash`: волна (вода — сетка, которую двигает `waveAt`), дождь (частицы:
-// плотные у камеры и в луче, редкие над заливом) и вспышка молнии на весь залив (лунный свет и
-// окружение вверх, засветка неба и кадра, зигзаг молнии у горизонта). Туман ведёт `beam.ts`
-// (`fogOptions` из `world.ts` сам светлеет на вспышке). Серые формы и простые частицы — полировка позже.
+// Погода по `stage`, `weather` и `flash`: атмосфера этапа (небо, вода, туман, свет, цветокоррекция —
+// плавно к `ATMOS[этап]`), волна (вода — сетка, которую двигает `waveAt`), дождь (частицы: плотные у
+// камеры и в луче, редкие над заливом) и вспышка молнии на весь залив (лунный свет и окружение вверх,
+// засветка неба и кадра, зигзаг молнии у горизонта, туман редеет и светлеет — `fogOptions`).
 import { BAY, LAMP, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
-import { flash, lamp, nightTime, phase, spot, weather } from "../core/state"
+import { flash, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt } from "../core/wave"
-import { CAMERA, NIGHT_LIGHT, WATER_COLOR } from "./world"
+import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, grade, hex, paintMoon, paintSky } from "./world"
+
+/** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
+ *  перекрашивать небо, воду, туман и свет; ступени цветокоррекции (каждая — перепечка LUT). */
+const ATMOS_EASE = 4
+const ATMOS_EVERY = 4
+const GRADE_STEP = 0.05
 
 /** Вода: сетка-трапеция под кадр (ряды гуще у берега), волна гаснет к горизонту. */
 const WATER = {
@@ -16,7 +22,7 @@ const WATER = {
   cols: 40,
   /** z ближнего и дальнего ряда, м. */
   near: -2,
-  far: -700,
+  far: -950,
   /** Полуширина ряда, м: `side + spread × |z|` — шире кадра (горизонтальный fov ~105°). */
   side: 30,
   spread: 1.5,
@@ -51,6 +57,15 @@ const FLASH = {
  *  вода идёт дальше от него же. Пишет только `Weather`. */
 let idle = 0
 export const waveTime = (): number => nightTime.value + idle
+
+const copyAtmos = (a: Atmos): Atmos => ({
+  ...a,
+  zenith: [...a.zenith],
+  horizon: [...a.horizon],
+  water: [...a.water],
+  fog: [...a.fog],
+  moon: [...a.moon],
+})
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
@@ -88,7 +103,15 @@ export class Weather extends System<"weather"> {
   private strikes = 0
   private boltOn = false
   private strikePower = 0
-  private unsub: (() => void) | null = null
+  private unsubs: (() => void)[] = []
+  /** Текущая атмосфера — идёт к `ATMOS[этап]`; ключи — чтобы не перекрашивать без перемены. */
+  private atm: Atmos = copyAtmos(ATMOS.calm)
+  private skyKey = ""
+  private waterKey = ""
+  private fogKey = ""
+  private gradeKey = ""
+  private moonKey = ""
+  private moonShowKey = -1
 
   protected onAttach(): void {
     const scene = this.scene
@@ -160,16 +183,24 @@ export class Weather extends System<"weather"> {
     this.sky.visible = false
     this.veil.visible = false
 
-    this.unsub = bus.on("lightning", (power) => {
-      this.strikes += 1
-      this.strikePower = power
-      this.bolt.setGeometry(this.boltGeometry(this.strikes))
-    })
+    this.unsubs.push(
+      bus.on("lightning", (power) => {
+        this.strikes += 1
+        this.strikePower = power
+        this.bolt.setGeometry(this.boltGeometry(this.strikes))
+      }),
+      // новая ночь — сразу вечер, без перетекания с рассвета
+      bus.on("night", () => {
+        this.atm = copyAtmos(ATMOS.calm)
+        this.applyAtmos()
+      }),
+    )
+    this.applyAtmos()
     this.update()
   }
 
   protected onDetach(): void {
-    this.unsub?.()
+    for (const u of this.unsubs) u()
   }
 
   update(): void {
@@ -182,7 +213,77 @@ export class Weather extends System<"weather"> {
     if (clock.frame % 2 === 0) this.moveWater(waveTime(), w.wind)
 
     this.rain(w.rain, w.wind)
+    this.atmosphere()
     this.lightning(flash.value)
+    this.fog()
+  }
+
+  // ── атмосфера этапа ───────────────────────────────────────────────────────
+
+  /** Палитра — плавно к этапу (на итоге — к рассвету); применяется раз в `ATMOS_EVERY` кадров. */
+  private atmosphere(): void {
+    const to = phase.value === "dawn" ? ATMOS.dawn : ATMOS[stage.value]
+    const dt = clock.dt > 0 ? clock.dt : 1 / 60
+    const k = 1 - Math.exp(-dt / ATMOS_EASE)
+    const a = this.atm
+    for (const key of ["zenith", "horizon", "water", "fog", "moon"] as const)
+      for (let c = 0; c < 3; c++) a[key][c] += (to[key][c] - a[key][c]) * k
+    a.moonLux += (to.moonLux - a.moonLux) * k
+    a.env += (to.env - a.env) * k
+    a.temperature += (to.temperature - a.temperature) * k
+    a.exposure += (to.exposure - a.exposure) * k
+    a.moonShow += (to.moonShow - a.moonShow) * k
+    if (clock.frame % ATMOS_EVERY === 1) this.applyAtmos()
+  }
+
+  private applyAtmos(): void {
+    const a = this.atm
+    const sky = a.zenith.map(Math.round).join(",") + "|" + a.horizon.map(Math.round).join(",")
+    if (sky !== this.skyKey) {
+      this.skyKey = sky
+      paintSky(a.zenith, a.horizon)
+    }
+    const ms = Math.round(a.moonShow * 50)
+    if (ms !== this.moonShowKey) {
+      this.moonShowKey = ms
+      paintMoon(ms / 50, a.horizon)
+    }
+    const water = hex(a.water)
+    if (water !== this.waterKey) {
+      this.waterKey = water
+      this.water.material.color = water
+    }
+    const g = Math.round(a.temperature / GRADE_STEP) * GRADE_STEP
+    const e = Math.round(a.exposure / GRADE_STEP) * GRADE_STEP
+    const gk = g.toFixed(2) + ":" + e.toFixed(2)
+    if (gk !== this.gradeKey) {
+      this.gradeKey = gk
+      grade(this.scene, g, e)
+    }
+    const mk = hex(a.moon)
+    if (this.moon && mk !== this.moonKey) {
+      this.moonKey = mk
+      this.moon.color = mk
+    }
+    this.lights()
+  }
+
+  /** Туман: плотность — `weather.fog`, оттенок — этап, вспышка прореживает. Только при заметной перемене. */
+  private fog(): void {
+    const fog = Math.round(weather.value.fog * 100)
+    const fl = Math.round(flash.value * 20)
+    const tint = this.atm.fog.map(Math.round)
+    const key = fog + ":" + fl + ":" + tint.join(",")
+    if (key === this.fogKey) return
+    this.fogKey = key
+    this.scene.setFog(fogOptions(fog / 100, fl / 20, tint))
+  }
+
+  /** Лунный свет и окружение: база этапа × вспышка молнии. */
+  private lights(): void {
+    const k = Math.max(0, this.flashKey) / 20
+    if (this.moon) this.moon.intensity = Math.round(this.atm.moonLux * (1 + FLASH.moon * k))
+    this.scene.environmentIntensity = Math.round(this.atm.env * (1 + FLASH.env * k))
   }
 
   // ── вода ──────────────────────────────────────────────────────────────────
@@ -227,7 +328,7 @@ export class Weather extends System<"weather"> {
     this.fillWater(0, 0)
     this.water = Mesh.from(this.geometry(), {
       name: "water",
-      material: Material.lit({ color: WATER_COLOR, roughness: 0.5 }),
+      material: Material.lit({ color: WATER_COLOR, roughness: 0.38 }),
       castShadows: false,
     })
     this.water.culling = false
@@ -346,8 +447,7 @@ export class Weather extends System<"weather"> {
     const was = this.flashKey
     this.flashKey = key
     const k = key / 20
-    if (this.moon) this.moon.intensity = NIGHT_LIGHT.moonLux * (1 + FLASH.moon * k)
-    this.scene.environmentIntensity = NIGHT_LIGHT.env * (1 + FLASH.env * k)
+    this.lights()
     this.sky.visible = k > 0
     this.veil.visible = k > 0
     this.sky.material.color = "#dfe8ff" + hex2(255 * FLASH.sky * k)
