@@ -4,8 +4,7 @@
 // Луч — плоская трапеция вдоль оси «фонарь → пятно», повёрнутая к камере (так у неё мягкие края, а у
 // цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
-import { BAY, BEAM, LAMP, beamRadius } from "../core/controls"
-import { evt } from "../core/events"
+import { BEAM, LAMP, beamRadius } from "../core/controls"
 import { flash, lamp, spot, weather } from "../core/state"
 import { CAMERA, fogOptions } from "./world"
 
@@ -22,21 +21,6 @@ const LIGHT = {
   /** Ореол пятна — во сколько раз шире радиуса «в луче». */
   halo: 1.5,
 }
-
-/** Тестовые точки пятна (F6 — следующая), пока ввод (`device/input.ts`) не пишет `spot` сам. */
-const PROBES = [
-  { x: 0, z: -40 },
-  { x: BAY.left + 6, z: BAY.near - 4 },
-  { x: BAY.right - 6, z: BAY.far + 8 },
-  { x: 14, z: -16 },
-]
-
-/** Тестовые состояния тумана (F7), пока `core/night.ts` не пишет `weather` / `flash`. */
-const FOG_PROBES = [
-  { fog: 0.2, flash: 0 },
-  { fog: 1, flash: 0 },
-  { fog: 1, flash: 1 },
-]
 
 /** Текстура луча: u — поперёк (мягкие края), v — вдоль (0 у фонаря, 1 у пятна; тускнеет к пятну). */
 const beamTexture = (): Texture => {
@@ -111,13 +95,12 @@ const spotTexture = (): Texture => {
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
-/** Рисует луч и пятно по `spot` и `lamp`, ведёт туман по `weather.fog` и `flash`. Подключает `src/boot.ts`. */
+/** Рисует луч и пятно по `spot` и `lamp`, ведёт туман по `weather.fog` и `flash` — только читает их
+ *  (пишут `device/input.ts` и `core/night.ts`). Подключает `src/boot.ts`. */
 export class Beam extends System<"beam"> {
   private cone!: Mesh
   private disc!: Mesh
   private light!: Light
-  private probe = 0
-  private fogStep = 0
   private fogKey = ""
   private brightKey = -1
 
@@ -138,22 +121,6 @@ export class Beam extends System<"beam"> {
     this.light.position = [LAMP.x, LAMP.y, LAMP.z]
     scene.add(this.cone, this.disc, this.light)
 
-    // отладка без ввода: F6 — пятно в следующую тестовую точку (flow `beam`)
-    Input.on("keydown", (e) => {
-      if (e.code !== "F6" || e.repeat) return
-      this.probe = (this.probe + 1) % PROBES.length
-      spot.value = { ...PROBES[this.probe] }
-      evt("beam probe", this.probe, "x=" + spot.value.x, "z=" + spot.value.z)
-    })
-    // F7 — туман: обычный → густой → густой со вспышкой молнии (пока ночь-дуга не пишет погоду сама)
-    Input.on("keydown", (e) => {
-      if (e.code !== "F7" || e.repeat) return
-      this.fogStep = (this.fogStep + 1) % FOG_PROBES.length
-      const p = FOG_PROBES[this.fogStep]
-      weather.value = { ...weather.value, fog: p.fog }
-      flash.value = p.flash
-      evt("beam fog", this.fogStep, "fog=" + p.fog, "flash=" + p.flash)
-    })
     this.place()
   }
 

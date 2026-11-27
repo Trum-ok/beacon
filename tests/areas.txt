@@ -10,7 +10,7 @@ main.ts                 *
 src/boot.ts             *
 src/core/*              *
 
-src/device/*            smoke input night video*
+src/device/*            smoke input night beam video*
 src/scene/*             smoke
 src/scene/world.ts      beam
 src/scene/beam.ts       beam
@@ -19,7 +19,7 @@ src/scene/ships.ts      ships night video*
 src/scene/weather.ts    weather
 src/ui/*                night
 src/ui/crank.ts         crank
-src/ui/start.ts         intro
+src/ui/start.ts         intro input beam
 src/ai/*                dawn*
 src/audio/*             smoke sound
 assets/audio/*          smoke sound

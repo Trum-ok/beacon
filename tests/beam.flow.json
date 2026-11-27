@@ -4,17 +4,20 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
-    { "frames": 10, "screenshot": "beam-0.png" },
-    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 1 x=-28 z=-14" } },
-    { "frames": 10, "screenshot": "beam-1.png" },
-    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 2 x=28 z=-72" } },
-    { "frames": 10, "screenshot": "beam-2.png" },
-    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 3 x=14 z=-16" } },
-    { "frames": 10, "screenshot": "beam-3.png" },
-    { "key": "F6", "ms": 16, "expect": { "log": "[evt] beam probe 0 x=0 z=-40" } },
-    { "key": "F7", "ms": 16, "expect": { "log": "[evt] beam fog 1 fog=1 flash=0" } },
-    { "frames": 10, "screenshot": "beam-fog.png" },
-    { "key": "F7", "ms": 16, "expect": { "log": "[evt] beam fog 2 fog=1 flash=1" } },
-    { "frames": 10, "screenshot": "beam-flash.png" }
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "drag": { "x": 422, "y": 195 }, "to": { "x": 100, "y": 330 }, "ms": 300 },
+    { "frames": 120, "expect": { "log": "[evt] spot x=-28.5 z=-24.5" }, "screenshot": "beam-1.png" },
+    { "drag": { "x": 100, "y": 330 }, "to": { "x": 744, "y": 60 }, "ms": 300 },
+    { "frames": 120, "expect": { "log": "[evt] spot x=28.5 z=-72.5" }, "screenshot": "beam-2.png" },
+    { "drag": { "x": 744, "y": 60 }, "to": { "x": 600, "y": 300 }, "ms": 300 },
+    { "frames": 120, "expect": { "log": "[evt] spot x=15.8 z=-29.8" }, "screenshot": "beam-3.png" },
+    { "drag": { "x": 600, "y": 300 }, "to": { "x": 422, "y": 195 }, "ms": 300 },
+    { "frames": 120, "expect": { "log": "[evt] spot x=0.0 z=-48.5" }, "screenshot": "beam-0.png" },
+    { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] input script hold" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 80, "expect": { "log": "[evt] stage fog" }, "screenshot": "beam-fog.png" },
+    { "frames": 132, "expect": { "log": "[evt] stage storm" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "frames": 120, "expect": { "log": "[evt] lightning" }, "screenshot": "beam-flash.png" }
   ]
 }
