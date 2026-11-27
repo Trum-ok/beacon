@@ -2,10 +2,13 @@
 // экран «продолжить» на паузе (касание → `continueNight()` → `recenter`).
 import { bus, type Stage } from "../core/events"
 import { continueNight } from "../core/night"
-import { docked, phase } from "../core/state"
+import { docked, flash, phase } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
+
+/** Боковой отступ от края: вырез в горизонтали (`comfort-*`), но не меньше 48 px — под большим пальцем. */
+const SIDE_L = "max(comfort-left, 48px)"
 
 /** Что всплывает при смене этапа: название и одна строка — какая сила пришла. */
 const STAGE_CARD: Record<Stage, [string, string]> = {
@@ -29,7 +32,7 @@ export const mountHud = (scene: Scene): void => {
         bgColor: "rgba(10,20,44,0.45)", px: 12, py: 5, borderRadius: 14,
       }),
   ).style({
-    top: 12, left: 16,
+    top: "max(safe-top, 12px)", left: SIDE_L,
     display: () => (inNight() ? "flex" : "none"),
   })
 
@@ -37,9 +40,11 @@ export const mountHud = (scene: Scene): void => {
   const cardTitle = UIText("").named("hud-stage").style({
     fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 20, color: "#f2f5ff",
   })
-  const cardLine = UIText("").style({ fontFamily: body, fontSize: 12, color: "#d6e0f7", mt: 0 })
+  const cardLine = UIText("").style({ fontFamily: body, fontSize: 14, fontWeight: 600, color: "#e3e9fa", mt: 0 })
   const card = UIColumn(cardTitle, cardLine).style({
-    alignItems: "center", opacity: 0, px: 16, py: 4, borderRadius: 14, bgColor: "rgba(10,20,44,0.38)",
+    alignItems: "center", opacity: 0, px: 18, py: 5, borderRadius: 14,
+    // молния заливает небо светом — на время `flash` фон плотнеет, текст не тонет
+    bgColor: () => `rgba(10,20,44,${(0.5 + 0.4 * Math.min(1, flash.value * 2)).toFixed(2)})`,
   })
   const stageWidget = UIWidget(card).style({
     top: 8, left: 0, right: 0, alignItems: "center",

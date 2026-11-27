@@ -16,13 +16,13 @@ export const mountStart = (scene: Scene): void => {
     fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 40, color: GOLD,
   })
   const skip = UIText("коснись, чтобы пропустить").style({
-    fontFamily: body, fontSize: 12, color: "#cfdcf5", opacity: 0.55, mt: 2,
+    fontFamily: body, fontSize: 15, fontWeight: 600, color: "#dce6fa", opacity: 0.8, mt: 4,
   })
   const intro = UIButton(name, skip)
     .named("intro")
     .style({
       flex: 1, flexDirection: "column", alignItems: "flex-start", justifyContent: "flex-end",
-      px: 36, pb: 28, bgColor: "transparent",
+      pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)", pb: "max(comfort-bottom, 28px)", bgColor: "transparent",
     })
     .onClick(() => endIntro("skip"))
   scene.widgets.append(
@@ -34,7 +34,7 @@ export const mountStart = (scene: Scene): void => {
   // название проявляется, пока камера летит над заливом
   Timeline()
     .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
-    .add(skip, { opacity: [0, 0.55], duration: 600 }, { at: 1200 })
+    .add(skip, { opacity: [0, 0.8], duration: 600 }, { at: 1200 })
     .play()
 
   // ── старт: одна фраза поверх плана ночи ──
@@ -43,15 +43,15 @@ export const mountStart = (scene: Scene): void => {
     textAlign: "center",
   })
   const hint = UIText("коснись, чтобы зажечь фонарь").style({
-    fontFamily: body, fontSize: 15, color: GOLD, mt: 16, opacity: 0.85,
+    fontFamily: body, fontSize: 17, fontWeight: 600, color: GOLD, mt: 16, opacity: 0.9,
   })
   const record = UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({
-    fontFamily: body, fontSize: 13, color: "#b9c8ea", mt: 6,
+    fontFamily: body, fontSize: 14, color: "#c6d3ee", mt: 6,
   })
   const tap = UIButton(phrase, hint, record)
     .named("start")
     .style({
-      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", px: 40,
+      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)",
       // лёгкая виньетка: центр — залив под фразой, края темнее
       bgGradient: "radial-gradient(circle at 50% 45%, rgba(10,20,48,0.38), rgba(6,12,32,0.7))",
     })
@@ -70,7 +70,7 @@ export const mountStart = (scene: Scene): void => {
     shown = true
     Timeline()
       .add(phrase, { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"], duration: 700, easing: "outCubic" })
-      .add(hint, { opacity: [0, 0.85], duration: 500 }, { at: 450 })
+      .add(hint, { opacity: [0, 0.9], duration: 500 }, { at: 450 })
       .play()
   })
 }

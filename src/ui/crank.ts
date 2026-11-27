@@ -25,6 +25,10 @@ const TAU = Math.PI * 2
 const GOLD = "#ffd58a"
 const DIM = "rgba(255,213,138,0.18)"
 
+/** px — отступ рукояти от правого и нижнего края без выреза; с вырезом — `comfort-right` / `safe-bottom`. */
+const RIGHT = 48
+const BOTTOM = 14
+
 /** с без касаний рукояти (игровые). */
 let idle = 0
 let lowSent = false
@@ -120,7 +124,7 @@ export const mountCrank = (scene: Scene): void => {
 
   const widget = UIWidget(UIColumn(hint, dial).style({ alignItems: "center" }))
     .style({
-      right: 18, bottom: 14,
+      right: `max(comfort-right, ${RIGHT}px)`, bottom: `max(safe-bottom, ${BOTTOM}px)`,
       display: () => (phase.value === "night" ? "flex" : "none"),
     })
     .onTouchStart((ev) => {
@@ -129,8 +133,8 @@ export const mountCrank = (scene: Scene): void => {
       hint.animateTo({ transform: "translateX(0px)", duration: 120 })
       const box = dial.getBoundingClientRect()
       const [sw, sh] = scene.camera.displaySize
-      const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - 18 - DIAL / 2
-      const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - 14 - DIAL / 2
+      const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - DIAL / 2
+      const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - BOTTOM - DIAL / 2
       let prev: number | null = null
       let dir = 0
       const step = (x: number, y: number): void => {

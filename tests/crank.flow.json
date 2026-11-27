@@ -6,10 +6,10 @@
     { "frames": 1, "expect": { "log": "[evt] boot" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 240, "expect": { "node": "crank" }, "screenshot": "crank-0.png" },
-    { "drag": { "x": 733, "y": 336 }, "to": { "x": 843, "y": 336 }, "ms": 250 },
-    { "drag": { "x": 823, "y": 320 }, "to": { "x": 640, "y": 320 }, "ms": 250 },
-    { "drag": { "x": 733, "y": 336 }, "to": { "x": 843, "y": 336 }, "ms": 250 },
-    { "drag": { "x": 823, "y": 320 }, "to": { "x": 640, "y": 320 }, "ms": 250, "expect": { "log": "[evt] crank charge=0.79" } },
+    { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 250 },
+    { "drag": { "x": 793, "y": 320 }, "to": { "x": 610, "y": 320 }, "ms": 250 },
+    { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 250 },
+    { "drag": { "x": 793, "y": 320 }, "to": { "x": 610, "y": 320 }, "ms": 250, "expect": { "log": "[evt] crank charge=0.79" } },
     { "frames": 10, "screenshot": "crank-1.png" },
     { "frames": 420, "expect": { "log": "[evt] lamp-low charge=0.18" }, "screenshot": "crank-low.png" }
   ]

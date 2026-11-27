@@ -74,20 +74,21 @@ export const mountDawn = (scene: Scene): void => {
       ...shown.map((x, i) =>
         UIColumn(
           UIText(x.text).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK }),
-          UIText(`— капитан «${x.ship}»`).style({ fontFamily: body, fontSize: 12, fontWeight: 700, color: "#c2552e", mt: 1 }),
+          UIText(`— капитан «${x.ship}»`).style({ fontFamily: body, fontSize: 14, fontWeight: 700, color: "#c2552e", mt: 1 }),
         ).named(`dawn-note-${i}`).style({ mt: 8, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
       ),
       ...(more > 0
-        ? [UIText(`и ещё ${more} ${more === 1 ? "записка" : more < 5 ? "записки" : "записок"}`).style({ fontFamily: body, fontSize: 12, color: SOFT, mt: 6 })]
+        ? [UIText(`и ещё ${more} ${more === 1 ? "записка" : more < 5 ? "записки" : "записок"}`).style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 6 })]
         : []),
     ]
   }).style({
-    flex: 1, bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16, ml: 28, maxHeight: 280,
+    flex: 1, bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16, ml: 28, maxHeight: 330,
   })
 
   // тёплая вуаль снизу (под текстом — читается), к верху почти прозрачная: виден светлеющий залив
   const panel = UIRow(score, notes).style({
-    flex: 1, alignItems: "center", px: 40, py: 24,
+    flex: 1, alignItems: "center", py: 24,
+    pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)",
     bgGradient: "linear-gradient(to right, rgba(255,226,190,0.82), rgba(255,214,186,0.55) 45%, rgba(255,214,186,0.18))",
   })
   bus.on("dawn", () => {
