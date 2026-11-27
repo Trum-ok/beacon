@@ -5,7 +5,7 @@
 // цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
 import { clock } from "../core/clock"
-import { BEAM, LAMP, beamRadius } from "../core/controls"
+import { BEAM, LAMP, WAVE, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
 import { flash, lamp, spot, weather } from "../core/state"
 import { CAMERA, fogOptions } from "./world"
@@ -166,7 +166,9 @@ export class Beam extends System<"beam"> {
       CAMERA.at[2] - (from[2] + dz / 2),
     ])
 
-    this.disc.position = [s.x, 0.06, s.z]
+    // над гребнями: волна шторма (`WAVE`) иначе перекрывает пятно
+    const amp = WAVE.calmAmp + (WAVE.stormAmp - WAVE.calmAmp) * Math.max(0, Math.min(1, weather.value.wind))
+    this.disc.position = [s.x, 0.06 + amp, s.z]
     this.disc.scale = [R * 2 * LIGHT.halo, 1, R * 2 * LIGHT.halo]
 
     this.light.lookAt([s.x, 0, s.z])
