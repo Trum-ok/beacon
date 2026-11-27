@@ -13,12 +13,37 @@
   `SMOOTH`, `BEAM`, `SHIP`, `ROCKS`, `CRANK`, `beamRadius(lamp)`. Только данные — числа крутить здесь.
 - `report.ts` — типы `ShipState`, `ShipInfo`, `NightReport`, `Dawn`, `DawnNotes`; без SDK — его
   импортирует и `ai/*.server.ts`.
-- `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `startNight(seed?)`, system `Night`
-  (после `Clock`). **Каркас** — логика в задаче «Ночь-дуга».
+- `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `startNight(seed?)`, `continueNight()`,
+  system `Night` (после `Clock`). Подробно — ниже.
+
+## Ночь-дуга (`night.ts`)
+
+- До вступления (задача «Вступление») `phase` при загрузке сразу `start`. `startNight(seed?)` → сид
+  (случайный, если не дан), `phase` = `night`, `clock.reset()`, `nightTime` = 0, `report` = `null`;
+  события и лог по порядку: `night` (`[evt] night <сид>`), `stage calm` (`[evt] stage calm`), `recenter`.
+- `nightTime` идёт по `clock.dt` только в `phase` = `night`. Этапы — по `STAGES`, строго по порядку
+  (кадр, перескочивший несколько, шлёт каждый): событие `stage` + `[evt] stage <этап>`.
+- `weather` плавно (τ = 5 с) идёт к значениям этапа (таблица `WEATHER` в файле): тихо — лёгкий туман;
+  туман — плотный; дождь — дождь и течение 0,35 м/с; шторм — ветер 1, течение 0,6 м/с; рассвет — всё
+  стихает. Направление течения — по сиду, поперёк залива (±X, чуть по Z).
+- Молнии — только в шторме: моменты, длительность (0,3–0,5 с) и сила (0,6–1) из сида (mulberry32), тот
+  же сид → те же молнии на тех же секундах. `flash` = сила, резко вверх и мягко вниз; событие
+  `lightning(power)` + `[evt] lightning <сила>`.
+- Рассвет — на `NIGHT_LENGTH`, или раньше: на этапе `dawn`, если флот не пуст и все `docked` / `wrecked`
+  (пустой флот раннего рассвета не даёт). `report` из `fleet`: `lost` / `lit` → `outcome: "waited"`;
+  `phase` = `dawn`; `[evt] dawn saved=N of=M`; событие `dawn`. **Недошедших в `waited` переводит
+  `scene/ships.ts` сам по событию `dawn`** (`fleet` пишет только он). Пустой флот — «спасено 0 из 0».
+- Рекорд `best` — `localStorage` `mayak.best` (версия 1), читается при загрузке модуля, пишется на
+  рассвете, если побит.
+- Пауза: событие `pause` в `night` → `phase` = `paused` (`[evt] pause`), ночь стоит. `resume` фазу не
+  трогает — HUD показывает «продолжить», касание → `continueNight()` → `night`, `[evt] continue`, `recenter`.
+- Разработка и тесты: клавиша **F** — ускорение ×30 (`setSpeed`) и обратно; `[evt] speed x30`.
+  Шаг `clock` во flow ночь не двигает: 3D-системы прыжок часов не видят.
 - `clock.ts` — игровые часы `clock.dt` / `clock.now` / `clock.frame` / `reset()` /
   `setFixedStep(step)` (сценарий ввода: кадр N — всегда та же секунда ночи), ускорение `speed` /
   `setSpeed()`; system `Clock` тикает их первой в кадре и двигает номер кадра в `evt`.
 - `save.ts` — `localStorage` с версией формата: `loadSave(key, version, valid)` → значение или `null`
-  (нет / битое / чужая версия), `writeSave(key, version, data)`. Ключ рекорда `best` — задача «Ночь-дуга».
+  (нет / битое / чужая версия), `writeSave(key, version, data)`. Ключи: `mayak.best` (`night.ts`).
 
-Тесты: `smoke` — загрузка, `[evt] boot`, кадр; `night` — дуга целиком на ускорении (задача «Ночь-дуга»).
+Тесты: `smoke` — загрузка, `[evt] boot`, кадр; `night` — старт → все этапы по порядку
+(ускорение клавишей F) → молния → рассвет «спасено 0 из 0» → «Ещё ночь»; кадры старта, HUD, рассвета.

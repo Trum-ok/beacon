@@ -19,6 +19,24 @@
       "spdx": "OFL-1.1",
       "path": "assets/fonts/comfortaa-700.ttf"
     },
+    "lora@700": {
+      "id": "lora",
+      "family": "Lora",
+      "weight": 700,
+      "italic": false,
+      "hash": "ac3145cd8846",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/lora-700.ttf"
+    },
+    "lora@700i": {
+      "id": "lora",
+      "family": "Lora",
+      "weight": 700,
+      "italic": true,
+      "hash": "467b540c3c72",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/lora-700-italic.ttf"
+    },
     "nunito@400": {
       "id": "nunito",
       "family": "Nunito",
@@ -61,6 +79,13 @@
       "spdx": "OFL-1.1",
       "title": "Comfortaa",
       "url": "https://fonts.google.com/specimen/Comfortaa",
+      "attribution": null,
+      "modifiedNotice": false
+    },
+    "lora": {
+      "spdx": "OFL-1.1",
+      "title": "Lora",
+      "url": "https://fonts.google.com/specimen/Lora",
       "attribution": null,
       "modifiedNotice": false
     },
