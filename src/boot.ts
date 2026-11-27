@@ -1,6 +1,7 @@
 // Единственное место, где собирается приложение: сцена, системы, слушатели.
 // Новая система области — одна строка здесь; остальное — в файле области.
 // Порядок систем в кадре: часы → ночь → ввод → залив → корабли → луч → погода.
+import { installDawnNotes } from "./ai/dawn"
 import { installSound } from "./audio/sound"
 import { Clock } from "./core/clock"
 import { evt } from "./core/events"
@@ -32,6 +33,7 @@ export const boot = (): void => {
 
   // слушатели и виджеты — после систем, которые они слушают
   installSound(scene) // разблокировка звука первым касанием, тишина при сворачивании
+  installDawnNotes() // рассвет → записки ИИ или фоллбэк → `dawnNotes`
   installLifecycle() // pause / resume → ночь встаёт / «продолжить»
   mountHud(scene)
   mountCrank(scene)

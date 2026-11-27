@@ -89,3 +89,17 @@ export const CRANK = {
 /** Радиус пятна при заводе `lamp` (0…1), м: от `BEAM.radius × dimFloor` до `BEAM.radius`. */
 export const beamRadius = (lamp: number): number =>
   BEAM.radius * (BEAM.dimFloor + (1 - BEAM.dimFloor) * Math.max(0, Math.min(1, lamp)))
+
+/** Волна (`core/wave.ts`, `waveAt`): от тихой зыби до шторма по `weather.wind`. */
+export const WAVE = {
+  /** м — высота зыби в тихую ночь / в шторм. */
+  calmAmp: 0.08,
+  stormAmp: 0.6,
+  /** рад/с — скорость бега волны тихо / в шторм. */
+  calmSpeed: 0.8,
+  stormSpeed: 2.4,
+  /** 1/м — волновое число (чем больше, тем короче волна). */
+  k: 0.35,
+  /** рад на метр высоты — наклон лодки на склоне волны. */
+  tilt: 0.5,
+}

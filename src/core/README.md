@@ -10,7 +10,9 @@
 - `events.ts` — шина `bus` (`on/off/emit`) по карте `GameEvents` (у каждого события — кто шлёт и кто
   ловит), тип `Stage`; `evt()` — строка `[evt] … f=<кадр>` для flow-тестов и видео.
 - `controls.ts` — все параметры управления и ощущения: `LAMP`, `BAY`, `HARBOR`, `TILT`, `FINGER`,
-  `SMOOTH`, `BEAM`, `SHIP`, `ROCKS`, `CRANK`, `beamRadius(lamp)`. Только данные — числа крутить здесь.
+  `SMOOTH`, `BEAM`, `SHIP`, `ROCKS`, `CRANK`, `WAVE`, `beamRadius(lamp)`. Только данные — числа крутить здесь.
+- `wave.ts` — `waveAt(x, z, t, wind)` → `{ y, pitch, roll }`: одна волна для воды (`scene/weather.ts`)
+  и качания кораблей (`scene/ships.ts`); числа — `WAVE`.
 - `report.ts` — типы `ShipState`, `ShipInfo`, `NightReport`, `Dawn`, `DawnNotes`; без SDK — его
   импортирует и `ai/*.server.ts`.
 - `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `startNight(seed?)`, `continueNight()`,
