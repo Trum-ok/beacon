@@ -2,14 +2,41 @@
 
 Импортирует только `core/`. Подключено в `src/boot.ts`: system `Input`, `installLifecycle()`.
 
-- `input.ts` — три источника за интерфейсом `AimSource` (`tilt` / `finger` / `script`) → нормированная
-  точка `Aim` (u, v) → сглаживание и отображение в `BAY` → signal `spot`, `inputKind`; формат
-  сценария `InputScript`. На `recenter` — новый «ноль» наклона. **Каркас** — задача «Ввод».
-- `lifecycle.ts` — `installLifecycle()`: `app` pause / resume → события `pause` / `resume`.
-  **Каркас** — задача «Ввод».
+- `input.ts` — три источника за интерфейсом `AimSource` → нормированная точка `Aim` (u, v ∈ −1…1,
+  u — вправо, v — к горизонту) → отображение в `BAY` (за край не выходит: u, v зажаты) →
+  сглаживание `SMOOTH` (скорость догона растёт со сдвигом: тремор медленно, поворот быстро; ближе
+  1 см — пятно встаёт на цель) → signal'ы `spot`, `inputKind`. Экспорт: `Input`, `AimSource`, `Aim`,
+  `InputScript`, `SCRIPTS`, `playScript(script | null)`.
+  - `tilt` (основной, где `device.motion` есть): yaw/pitch от «ноля» → u = Δyaw / `TILT.rangeYaw`,
+    v = Δpitch / `TILT.rangePitch`, мёртвая зона `TILT.deadzone`. «Ноль» снимается через `TILT.settle`
+    с после старта и после события `recenter` (тогда же `device.motion.recenter()`); до «ноля» и при
+    телефоне отвесно пятно стоит. На `resume` датчик перезапускается, если ОС его остановила.
+  - `finger` (где датчиков нет: симулятор, веб, desktop, headless): касание или ведение по сцене —
+    экран целиком = акватория, верх — горизонт; полоса 5 % у краёв уже даёт край. Касания, которые
+    забрал UI (рукоять, кнопки), сюда не доходят. Пока работает наклон, палец пятно не двигает.
+  - `script`: ключевые кадры `InputScript` линейно по `clock.frame` от включения (и от события
+    `night`); при включении — `clock.setFixedStep(1/fps)` и `startNight(seed)`, при выключении шаг
+    снова реальный. Сглаживание считает по `clock.dt` — тот же сценарий → те же кадры.
+- `keys.ts` — `onKeyDown(fn)`: клавиши разработки/тестов (в `input.ts` имя `Input` занято системой).
+- `lifecycle.ts` — `installLifecycle()`: `app` pause / resume → лог `[evt] app pause|resume` и
+  события `pause` / `resume` на `bus`. Headless их не шлёт.
 - `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`, лог `[evt] haptic <стиль> <повод>`.
-- `tilt.ts` — чтение наклона: `startMotion(interval)` → `true`, если `device.motion.attitude` можно
-  читать; `aim(q)` — attitude → `{yaw, pitch, flat}` в градусах; `deadzone`, `softLimit`, `wrapDeg`,
-  `deg`. Ориентация заперта в landscape — пересчёта осей не нужно.
+- `tilt.ts` — чистые помощники наклона: `startMotion(interval)`, `aim(q)` → `{yaw, pitch, flat}`,
+  `deadzone`, `softLimit`, `wrapDeg`, `deg`. Ориентация заперта в landscape — пересчёта осей не нужно.
 
-Тесты: `input` — палец и сценарий двигают `spot`, пауза (задача «Ввод»); наклон — только на телефоне.
+## Сценарий во flow
+
+Клавиши: `Digit1`…`Digit9` — сценарий `SCRIPTS[n−1]`, `Digit0` — назад к живому вводу (наклон, иначе
+палец). Шаг: `{ "key": "Digit1", "ms": 20 }`, дальше `frames`. Новый сценарий (видео-ночь) — дописать
+в `SCRIPTS`; первый, `probe`, занят `tests/input.flow.json`.
+
+## Лог
+
+- `[evt] input <tilt|finger|script <имя>>` — смена источника;
+- `[evt] tilt zero` — снят «ноль» наклона;
+- `[evt] spot x=… z=…` (м, 1 знак) — пятно сдвинулось больше 2 м с прошлой строки или встало на цель.
+
+## Тесты
+
+`input` — палец (drag за край экрана → углы акватории), сценарий `probe` (выход за край зажимается,
+центр), возврат к пальцу. Наклон — только на телефоне.

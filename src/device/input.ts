@@ -8,9 +8,15 @@
 // выбирает источник, сглаживает (`SMOOTH`) и отображает в акваторию (`BAY`) — пишет `spot` и
 // `inputKind`. Все числа — `core/controls.ts`. Рукоять — не здесь (`ui/crank.ts`): она про завод, не про пятно.
 //
-// КАРКАС: интерфейс и формат сценария — контракт; источники и система — задача «Ввод» (эпик Must).
-import { Clock } from "../core/clock"
-import type { InputKind } from "../core/state"
+// Сценарий включает клавиша: `Digit1`…`Digit9` — сценарий из `SCRIPTS` по номеру, `Digit0` — назад к
+// живому вводу (flow: `{ "key": "Digit1", "ms": 20 }`). Код — `playScript(script)`.
+import { clock, Clock } from "../core/clock"
+import { BAY, SMOOTH, TILT } from "../core/controls"
+import { bus, evt } from "../core/events"
+import { startNight } from "../core/night"
+import { inputKind, spot, type InputKind } from "../core/state"
+import { onKeyDown } from "./keys"
+import { aim, deadzone, startMotion, wrapDeg } from "./tilt"
 
 /** Нормированная точка прицела: u — вправо, v — к горизонту, обе в −1…1. */
 export type Aim = { u: number; v: number }
@@ -37,8 +43,224 @@ export type InputScript = {
   aim: { f: number; u: number; v: number }[]
 }
 
+/** Сценарии по клавишам `Digit1`… (индекс + 1). Первый — `probe` для `tests/input.flow.json`:
+ *  за левый край у горизонта, за правый край у берега (оба зажимаются в углы акватории), центр. Видео-ночь —
+ *  дописать сюда (задача «Воспроизводимая ночь»). */
+export const SCRIPTS: InputScript[] = [
+  {
+    name: "probe",
+    seed: 7,
+    fps: 60,
+    aim: [
+      { f: 0, u: -1, v: 1.5 },
+      { f: 150, u: -1, v: 1.5 },
+      { f: 160, u: 2, v: -1 },
+      { f: 320, u: 2, v: -1 },
+      { f: 330, u: 0, v: 0 },
+    ],
+  },
+]
+
+/** Края экрана для пальца: палец у самого края уже даёт край акватории (до него трудно дотянуться). */
+const FINGER_REACH = 1.1
+/** м — сдвиг пятна, после которого пишется `[evt] spot`; и ближе этого к цели пятно встаёт на цель. */
+const LOG_STEP = 2
+const SNAP = 0.01
+
+const clamp1 = (x: number): number => Math.max(-1, Math.min(1, x))
+
+/** Наклон: поза в момент «ноля» — центр, `TILT.range*` градусов — край. До «ноля» молчит. */
+class TiltSource implements AimSource {
+  readonly kind = "tilt" as const
+  private zero: { yaw: number; pitch: number } | null = null
+  private settle = TILT.settle
+  async start(): Promise<boolean> {
+    const ok = await startMotion()
+    this.recenter()
+    return ok
+  }
+  read(dt: number): Aim | null {
+    const m = device.motion
+    if (!m.enabled) return null
+    const a = aim(m.attitude)
+    if (this.settle > 0) {
+      this.settle -= dt
+      if (this.settle > 0 || a.flat) return null
+      this.zero = { yaw: a.yaw, pitch: a.pitch }
+      evt("tilt", "zero")
+    }
+    if (!this.zero || a.flat) return null
+    const dy = deadzone(wrapDeg(a.yaw - this.zero.yaw), TILT.deadzone)
+    const dp = deadzone(a.pitch - this.zero.pitch, TILT.deadzone)
+    return { u: clamp1(dy / TILT.rangeYaw), v: clamp1(dp / TILT.rangePitch) }
+  }
+  recenter(): void {
+    if (device.motion.enabled) device.motion.recenter()
+    this.zero = null
+    this.settle = TILT.settle
+  }
+  stop(): void {
+    this.zero = null
+  }
+}
+
+/** Палец: пятно под пальцем, экран целиком = акватория (верх — горизонт). Касание тоже наводит. */
+class FingerSource implements AimSource {
+  readonly kind = "finger" as const
+  private at: Aim | null = null
+  private on = false
+  constructor(private readonly scene: Scene) {
+    scene.addEventListener("touchstart", (ev) => {
+      if (!this.on) return
+      this.point(ev.clientX, ev.clientY)
+      ev.track({ onMove: (p) => this.point(p.clientX, p.clientY), onEnd: (p) => this.point(p.clientX, p.clientY) })
+    })
+  }
+  private point(x: number, y: number): void {
+    const [w0, h0] = this.scene.camera.displaySize
+    const w = w0 > 0 ? w0 : 844
+    const h = h0 > 0 ? h0 : 390
+    this.at = { u: clamp1(((x / w) * 2 - 1) * FINGER_REACH), v: clamp1((1 - (y / h) * 2) * FINGER_REACH) }
+  }
+  async start(): Promise<boolean> {
+    this.on = true
+    return true
+  }
+  read(): Aim | null {
+    const a = this.at
+    this.at = null
+    return a
+  }
+  recenter(): void {}
+  stop(): void {
+    this.on = false
+    this.at = null
+  }
+}
+
+/** Сценарий: ключевые кадры по `clock.frame` от старта (или от события `night`). */
+class ScriptSource implements AimSource {
+  readonly kind = "script" as const
+  private base = 0
+  constructor(readonly script: InputScript) {}
+  async start(): Promise<boolean> {
+    clock.setFixedStep(1 / this.script.fps)
+    this.base = clock.frame
+    startNight(this.script.seed)
+    return true
+  }
+  /** Ночь (пере)началась — кадр 0 сценария. */
+  restart(): void {
+    this.base = clock.frame
+  }
+  read(): Aim | null {
+    const keys = this.script.aim
+    if (keys.length === 0) return null
+    const f = clock.frame - this.base
+    let i = 0
+    while (i + 1 < keys.length && keys[i + 1].f <= f) i++
+    const a = keys[i]
+    const b = keys[i + 1]
+    if (!b || f <= a.f) return { u: a.u, v: a.v }
+    const t = (f - a.f) / (b.f - a.f)
+    return { u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t }
+  }
+  recenter(): void {}
+  stop(): void {
+    clock.setFixedStep(0)
+  }
+}
+
+/** Точка (u, v) → мировая точка в `BAY` (за край не выходит). */
+const toBay = (a: Aim): { x: number; z: number } => ({
+  x: BAY.left + ((clamp1(a.u) + 1) / 2) * (BAY.right - BAY.left),
+  z: BAY.near + ((clamp1(a.v) + 1) / 2) * (BAY.far - BAY.near),
+})
+
+let requested: InputScript | null | undefined
+
+/** Включить сценарий ввода (`null` — назад к живому вводу: наклон, иначе палец). Применяется в
+ *  ближайшем кадре системы `Input`. */
+export const playScript = (script: InputScript | null): void => {
+  requested = script
+}
+
 /** Пишет `spot` из выбранного источника. Подключает `src/boot.ts` после `Clock`, до сцены. */
 export class Input extends System<"input"> {
   static after = [Clock]
-  update(): void {}
+  private source: AimSource | null = null
+  private liveSource: AimSource | null = null
+  private target = { ...spot.value }
+  private logged = { ...spot.value }
+
+  onAttach(): void {
+    const tilt = new TiltSource()
+    const finger = new FingerSource(this.scene)
+    void tilt.start().then((ok) => {
+      this.liveSource = ok ? tilt : finger
+      if (!ok) tilt.stop()
+      if (!this.source) void this.use(this.liveSource)
+    })
+    bus.on("recenter", () => this.source?.recenter())
+    bus.on("resume", () => {
+      if (this.source === tilt && !device.motion.enabled) void startMotion()
+    })
+    bus.on("night", () => {
+      if (this.source instanceof ScriptSource) this.source.restart()
+    })
+    onKeyDown((code) => {
+      const m = /^Digit(\d)$/.exec(code)
+      if (!m) return
+      const n = Number(m[1])
+      if (n === 0) playScript(null)
+      else if (SCRIPTS[n - 1]) playScript(SCRIPTS[n - 1])
+    })
+  }
+
+  private async use(next: AimSource): Promise<void> {
+    if (this.source === next) return
+    this.source?.stop()
+    this.source = next
+    inputKind.value = next.kind
+    evt("input", next.kind + (next instanceof ScriptSource ? " " + next.script.name : ""))
+    await next.start()
+  }
+
+  update(realDt: number): void {
+    if (requested !== undefined) {
+      const r = requested
+      requested = undefined
+      if (r) void this.use(new ScriptSource(r))
+      else if (this.liveSource) void this.use(this.liveSource)
+    }
+    if (!this.source) return
+    const dt = this.source.kind === "script" ? clock.dt : realDt
+    const a = this.source.read(dt)
+    if (a) this.target = toBay(a)
+    this.follow(dt)
+  }
+
+  /** Сглаживание: малый сдвиг — `SMOOTH.slow` (тремор), большой — `SMOOTH.fast`. */
+  private follow(dt: number): void {
+    const cur = spot.value
+    const dx = this.target.x - cur.x
+    const dz = this.target.z - cur.z
+    const d = Math.hypot(dx, dz)
+    if (d === 0) return
+    let next: { x: number; z: number }
+    if (d < SNAP) next = { ...this.target }
+    else {
+      const frac = Math.min(1, d / (BAY.right - BAY.left) / SMOOTH.fastFrom)
+      const rate = SMOOTH.slow + (SMOOTH.fast - SMOOTH.slow) * frac
+      const k = 1 - Math.exp(-rate * dt)
+      next = { x: cur.x + dx * k, z: cur.z + dz * k }
+    }
+    spot.value = next
+    const moved = Math.hypot(next.x - this.logged.x, next.z - this.logged.z)
+    const arrived = next.x === this.target.x && next.z === this.target.z
+    if (moved > LOG_STEP || (arrived && moved > 0)) {
+      this.logged = { ...next }
+      evt("spot", "x=" + next.x.toFixed(1), "z=" + next.z.toFixed(1))
+    }
+  }
 }
