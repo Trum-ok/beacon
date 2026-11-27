@@ -1,21 +1,10 @@
-# device — «взял / положил», жесты привала, вибрация, жизненный цикл
+# device — датчики и вибрация
 
-Импортирует только `core/`. Подключает `src/boot.ts`.
+Импортирует только `core/`. Пока ничего не подключено в `src/boot.ts` — это помощники для ввода.
 
-- `holding.ts` — `installHoldingSource(scene)` выбирает источник «взял / положил» (сейчас — касание;
-  `device.motion` с задержкой и гистерезисом — #24). Все источники пишут только через `setHolding`.
-- `touch.ts` — `installTouchHolding(scene)`: тап по свободной части сцены (кнопки HUD его не получают).
-  На привале (#38) различает свайп (> 14 pt) → осмотр / тап по огню (`fireHit`, ставит `scene/camp.ts`)
-  → `bus "toss"` / тап мимо → «положил». Тап по огню ловится через 0,9 с после «сел» (`SETTLED` в `scene/camp.ts`).
-- `look.ts` — system `Look` (привал, #38): наклон (`attitude`, «ноль» медленно догоняет телефон) + свайп
-  (`swipeLook` / `endSwipeLook`) → signal `look` (пределы `LOOK_LIMIT`), камера облетает точку между героем
-  и огнём — они всегда в кадре.
-- `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`; `wireHaptics()` — импульс
-  на привал / с привала и `haptic heavy branch` по `bus "flare"` (лог `[evt] haptic …`).
-- `awake.ts` — `installKeepAwake(scene)`: keep-awake без API — крошечное беззвучное зацикленное видео
-  (`assets/video/awake.mp4`) в углу HUD играет на «идёт» и «привал», стоит в онбординге и на итоге; после
-  `resume` / касания запускается снова (лог `[evt] awake on|off`). Держит ли экран — проверять на телефоне.
+- `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`, лог `[evt] haptic <стиль> <повод>`.
+- `tilt.ts` — чтение наклона: `startMotion(interval)` → `true`, если `device.motion.attitude` можно
+  читать; `aim(q)` — attitude → `{yaw, pitch, flat}` в градусах; `deadzone`, `softLimit`, `wrapDeg`,
+  `deg`. Ориентация заперта в landscape — пересчёта осей не нужно.
 
-Тесты: `holding` — идёт ⇄ привал по тапу; `camp-play` — привал: подсказка, свайп → `look`, ветка тапом по
-огню → land / flare / haptic, тап мимо → идёт; `awake` — видео включается со стартом и выключается на итоге. «Положил» на привале в тестах — тап `(300, 300)`:
-`(200, 500)` бывает огнём (там — ветка).
+Тесты: пока нет (headless без датчиков).

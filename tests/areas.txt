@@ -9,30 +9,7 @@ main.ts                 *
 src/boot.ts             *
 src/core/*              *
 
-src/device/*            holding camp-play awake
-src/ui/camp.ts          camp-play
-
-src/scene/camp.ts       camp camp-x60 camp-play walk camera finish
-src/scene/hero.ts       camp camp-x60 camp-play walk camera finish
-src/scene/camera.ts     camp camp-x60 walk camera
-src/scene/shots.ts      camp camp-x60 walk camera
-
-src/scene/biome.ts      biomes trail walk
-src/scene/trail.ts      biomes trail walk task chunk-perf
-src/scene/path.ts       biomes trail walk
-src/scene/chunk.ts      biomes trail walk chunk-perf
-src/scene/flora.ts      biomes trail walk
-src/scene/world.ts      biomes trail walk
-# общие помощники сцены — обе группы
-src/scene/geo.ts        biomes trail walk camp camp-x60 camera
-src/scene/materials.ts  biomes trail walk camp camp-x60 camera
-src/scene/noise.ts      biomes trail walk camp camp-x60 camera
-
-src/ai/*                thought* finish* task session
-src/ui/thought.ts       thought*
-
-src/ui/*                session task finish*
-src/ui/format.ts        walk save
-
-src/audio/*             audio
-assets/audio/*          audio
+src/scene/*             smoke
+src/device/*            smoke
+src/audio/*             smoke
+assets/audio/*          smoke
