@@ -18,6 +18,7 @@ import { Gulls } from "./scene/gulls"
 import { Intro } from "./scene/intro"
 import { Marks } from "./scene/marks"
 import { NotesWall } from "./scene/notes-wall"
+import { SeaLife } from "./scene/sea-life"
 import { Ships } from "./scene/ships"
 import { Weather } from "./scene/weather"
 import { createWorld, Framing } from "./scene/world"
@@ -46,7 +47,8 @@ export const boot = (): void => {
     .system(Glass) // стекло фонарной: дождь заливает, мах протирает → `glass` (до луча)
     .system(Beam) // луч и пятно по `spot`, `lamp` и `glass`
     .system(Weather) // дождь, волна, молнии по `weather` и `flash`
-    .system(Gulls) // чайки над заливом по этапу, отзываются на луч
+    .system(Gulls) // чайки над заливом по этапу, отзываются на луч, садятся на поручень
+    .system(SeaLife) // редкие сцены вдали: кит, фонтан, дельфины
     .system(NotesWall) // стена записок прошлых ночей в фонарной комнате
 
   // слушатели и виджеты — после систем, которые они слушают

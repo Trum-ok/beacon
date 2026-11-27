@@ -1,20 +1,23 @@
 // Чайки над заливом: стайка кружит над водой в тихий вечер и на рассвете, с туманом и дождём улетает
 // вверх и к горизонту, в шторм их нет. Чайка в луче высветляется, вспархивает (машет чаще, набирает
 // высоту) и вскрикивает — событие `gull` на шину, звук — `audio/cues.ts`.
-// Форма — простая: тельце-капля и два крыла-пластины на шарнирах (машут по `eulerAngles`), одна
-// геометрия на все, без теней. Полёт — круги по сиду и игровым часам: тот же сид → те же чайки.
+// Иногда одна чайка подлетает к маяку и садится на поручень наружной галереи (нижняя полоса кадра):
+// складывает крылья, сидит, потом улетает обратно к стайке. Чаек мало — это фон, не цель.
+// Форма — простая: тельце-капля, голова с клювом и два крыла-пластины на шарнирах (машут по `eulerAngles`),
+// без теней. Полёт и посадки — по сиду и игровым часам: тот же сид → те же чайки.
 import { clock } from "../core/clock"
 import { beamRadius } from "../core/controls"
 import { bus, evt, type Stage } from "../core/events"
 import { glass, lamp, phase, spot, stage } from "../core/state"
 import { rng } from "./bay"
+import { PERCH } from "./world"
 
 /** Параметры стайки. */
 export const GULLS = {
   /** Сколько чаек всего (больше на заливе не бывает). */
-  max: 6,
+  max: 3,
   /** Сколько над заливом на каждом этапе; лишние улетают, недостающие прилетают. */
-  perStage: { calm: 5, fog: 2, rain: 1, storm: 0, dawn: 6 } as Record<Stage, number>,
+  perStage: { calm: 2, fog: 1, rain: 0, storm: 0, dawn: 3 } as Record<Stage, number>,
   /** Центры кругов: X и Z над серединой залива (под лучом, не у горизонта). */
   x: [-18, 18],
   z: [-24, -46],
@@ -24,7 +27,7 @@ export const GULLS = {
   /** Скорость полёта, м/с. */
   speed: [3.2, 4.6],
   /** Размах крыла, м (стилизация: крупнее настоящей — силуэт читается с маяка). */
-  span: 4.2,
+  span: 3.2,
   /** Улёт / прилёт, доля в секунду (1 / время перелёта). */
   leave: 0.22,
   /** В луче: радиус пятна × это — «чайка в луче» (только ночью: до старта луч не отзывается); вспорхнуть — на столько метров вверх, за столько с. */
@@ -32,7 +35,16 @@ export const GULLS = {
   startleRise: 1.6,
   startleTime: 1.6,
   /** Одна чайка вскрикивает не чаще раза в столько игровых секунд. */
-  cryGap: 4,
+  cryGap: 10,
+  /** Посадка на поручень: первая — через столько с ночи, потом пауза между посадками, сколько сидит, с;
+   *  перелёт туда и обратно, с; масштаб сидящей (настоящий размер — она в паре метров от камеры). */
+  perchFirst: [7, 11],
+  perchGap: [16, 28],
+  perchSit: [9, 15],
+  perchFly: 3.6,
+  perchScale: 0.42,
+  /** На каких этапах садится (в дождь и шторм — нет, сидящая улетает). */
+  perchStages: ["calm", "fog"] as Stage[],
 }
 
 const LOOK = {
@@ -41,6 +53,7 @@ const LOOK = {
   glow: "#2c3a58",
   /** В луче — тёплая белая, как сам свет (bloom её подсвечивает). */
   lit: "#fff1cf",
+  beak: "#e7b04a",
 }
 
 type Gull = {
@@ -66,6 +79,14 @@ type Gull = {
   /** Вспорхнула: 1 → 0 за `startleTime`. */
   startle: number
   cryAt: number
+  /** Посадка: 0 — в стайке, 1 — сидит на поручне; `dir` — +1 подлетает, −1 улетает, 0 — стоит на месте. */
+  perch: number
+  perchDir: number
+  /** Куда села: точка на поручне и куда смотрит (рыскание, °). */
+  px: number
+  py: number
+  pz: number
+  pyaw: number
 }
 
 /** Шаг обновления чаек, игровые с (накопитель `acc`). */
@@ -79,15 +100,20 @@ const smooth = (t: number): number => t * t * (3 - 2 * t)
  *  Подключает `src/boot.ts` после `Weather`. */
 export class Gulls extends System<"gulls"> {
   private gulls: Gull[] = []
-  private mats!: { body: Material; lit: Material }
+  private mats!: { body: Material; lit: Material; beak: Material }
   private want = GULLS.perStage.calm
   private t = 0
   private acc = 0
+  /** Расписание посадок: следующая — в `perchAt` (игровые с ночи), сидящая улетает в `leaveAt`. */
+  private perchAt = 0
+  private leaveAt = 0
+  private perchRng: () => number = rng(7)
 
   protected onAttach(): void {
     this.mats = {
       body: Material.lit({ color: LOOK.body, roughness: 0.9, emissive: LOOK.glow, doubleSided: true }),
       lit: Material.unlit({ color: LOOK.lit, doubleSided: true }),
+      beak: Material.lit({ color: LOOK.beak, roughness: 0.8, emissive: "#3a2508" }),
     }
     for (let i = 0; i < GULLS.max; i++) this.gulls.push(this.build(i))
     this.reset(1, true)
@@ -100,7 +126,9 @@ export class Gulls extends System<"gulls"> {
     node.name = "gull-" + i
     const s = 1.5 // крыло под размах 3 м; весь узел масштабируется до `GULLS.span`
     const body = Mesh.sphere({ name: "gull-body", radius: 0.2, scale: [0.75, 0.6, 1.9], material: this.mats.body, castShadows: false })
-    const parts: Mesh[] = [body]
+    const head = Mesh.sphere({ name: "gull-head", radius: 0.12, position: [0, 0.1, 0.36], material: this.mats.body, castShadows: false })
+    const beak = Mesh.box({ name: "gull-beak", position: [0, 0.08, 0.52], scale: [0.05, 0.05, 0.14], material: this.mats.beak, castShadows: false })
+    const parts: Mesh[] = [body, head]
     const wings: Node[] = []
     for (const side of [-1, 1]) {
       const hinge = new Node()
@@ -115,7 +143,7 @@ export class Gulls extends System<"gulls"> {
     }
     const tail = Mesh.box({ name: "gull-tail", position: [0, 0, -0.42], scale: [0.26, 0.03, 0.3], material: this.mats.body, castShadows: false })
     parts.push(tail)
-    node.add(body, tail, ...wings)
+    node.add(body, head, beak, tail, ...wings)
     const k = GULLS.span / 3
     node.scale = [k, k, k]
     this.scene.add(node)
@@ -123,6 +151,7 @@ export class Gulls extends System<"gulls"> {
       node, wings, parts,
       cx: 0, cz: 0, r: 0, y: 0, w: 0, a0: 0, flapPhase: 0, bob: 0, ex: 0, ez: 0,
       away: 1, lit: false, startle: 0, cryAt: -99,
+      perch: 0, perchDir: 0, px: 0, py: 0, pz: 0, pyaw: 0,
     }
   }
 
@@ -145,8 +174,13 @@ export class Gulls extends System<"gulls"> {
       g.startle = 0
       g.cryAt = -99
       g.away = i < GULLS.perStage.calm ? 0 : 1
+      g.perch = 0
+      g.perchDir = 0
       this.paint(g, false)
     })
+    this.perchRng = rng(seed * 6151 + 11)
+    this.perchAt = range(this.perchRng, GULLS.perchFirst)
+    this.leaveAt = 0
     this.t = 0
     this.acc = 0
     this.want = -1
@@ -164,7 +198,47 @@ export class Gulls extends System<"gulls"> {
     for (const p of g.parts) p.material = m
   }
 
+  /** Посадки: фонарная комната видна только на старте и в ночи (на проездах её нет) — иначе сидящая
+   *  сразу возвращается к стайке. Садится одна из чаек над заливом, на этапах `perchStages`. */
+  private schedulePerch(): void {
+    const ph = phase.value
+    const inRoom = ph === "start" || ph === "night" || ph === "paused"
+    const sitting = this.gulls.find((g) => g.perch > 0)
+    if (!inRoom) {
+      if (sitting) {
+        for (const g of this.gulls) (g.perch = 0), (g.perchDir = 0)
+      }
+      return
+    }
+    const may = GULLS.perchStages.includes(stage.value) && ph !== "paused"
+    if (sitting) {
+      if (sitting.perchDir === 0 && sitting.perch >= 1 && (!may || this.t >= this.leaveAt)) {
+        sitting.perchDir = -1
+        this.perchAt = this.t + GULLS.perchFly + range(this.perchRng, GULLS.perchGap)
+      }
+      return
+    }
+    if (!may || this.t < this.perchAt) return
+    const free = this.gulls.filter((g, i) => i < this.want && g.away < 0.01 && g.startle === 0)
+    if (!free.length) {
+      this.perchAt = this.t + 2
+      return
+    }
+    const r = this.perchRng
+    const g = free[Math.floor(r() * free.length) % free.length]
+    const spotAt = PERCH.spots[Math.floor(r() * PERCH.spots.length) % PERCH.spots.length]
+    g.px = spotAt.x
+    g.py = PERCH.y
+    g.pz = spotAt.z
+    g.pyaw = spotAt.yaw
+    g.perchDir = 1
+    this.leaveAt = this.t + GULLS.perchFly + range(r, GULLS.perchSit)
+    evt("gull", this.gulls.indexOf(g), "perch")
+  }
+
   update(): void {
+    // пауза: ночь встала — стайка замирает (часы `clock` в паузе идут, поэтому смотрим на `phase`)
+    if (phase.value === "paused") return
     // 30 Гц игрового времени, как вода: полёт плавный, а трансформов вдвое меньше при 60 FPS
     // (дешевле на телефоне и в headless); при 30 FPS — каждый кадр
     this.acc += clock.dt
@@ -174,6 +248,7 @@ export class Gulls extends System<"gulls"> {
     this.t += dt
     const sp = spot.value
     const litR = beamRadius(lamp.value, glass.value) * GULLS.litRadius
+    this.schedulePerch()
     this.gulls.forEach((g, i) => {
       // прилёт / улёт
       const target = i < this.want ? 0 : 1
@@ -189,29 +264,79 @@ export class Gulls extends System<"gulls"> {
       const rise = GULLS.startleRise * Math.sin(Math.PI * smooth(1 - g.startle)) * (g.startle > 0 ? 1 : 0)
       const cy = g.y + 0.5 * Math.sin(this.t * 0.7 + g.bob) + rise
       const k = smooth(g.away)
-      const x = lerp(cx, g.ex, k)
-      const z = lerp(cz, g.ez, k)
-      const y = cy + 18 * k
+      let x = lerp(cx, g.ex, k)
+      let z = lerp(cz, g.ez, k)
+      let y = cy + 18 * k
+
+      // посадка: перелёт дугой от круга к поручню, по дороге уменьшается до настоящего размера
+      if (g.perchDir !== 0) {
+        g.perch = Math.min(1, Math.max(0, g.perch + (g.perchDir * dt) / GULLS.perchFly))
+        if (g.perch >= 1 && g.perchDir > 0) {
+          g.perchDir = 0
+          evt("gull", i, "perched")
+        } else if (g.perch <= 0 && g.perchDir < 0) {
+          g.perchDir = 0
+          evt("gull", i, "flew")
+        }
+      }
+      const p = smooth(g.perch)
+      if (p > 0) {
+        x = lerp(x, g.px, p)
+        z = lerp(z, g.pz, p)
+        y = lerp(y, g.py, p) + 2.5 * Math.sin(Math.PI * p) * (g.perch < 1 ? 1 : 0)
+        const s = lerp(GULLS.span / 3, GULLS.perchScale, p)
+        g.node.scale = [s, s, s]
+      } else if (g.node.scale[0] !== GULLS.span / 3) {
+        const s = GULLS.span / 3
+        g.node.scale = [s, s, s]
+      }
       g.node.position = [x, y, z]
+
+      if (g.perch >= 1) {
+        // сидит: смотрит вбок на залив, чуть покачивается, изредка встряхивает крыльями
+        const shake = Math.max(0, Math.sin(this.t * 0.9 + g.bob) - 0.93) * 14
+        g.node.eulerAngles = [2 * Math.sin(this.t * 1.7 + g.bob), g.pyaw + 6 * Math.sin(this.t * 0.4 + g.flapPhase), 0]
+        // сложенные крылья — вдоль спины и вдвое короче (иначе торчат за хвост плитой)
+        const fold = 80 - 40 * shake
+        const len = 0.5 + 0.5 * Math.min(1, shake * 2)
+        g.wings[0].eulerAngles = [0, -fold, -8 - 30 * shake * Math.sin(this.t * 18)]
+        g.wings[1].eulerAngles = [0, fold, 8 + 30 * shake * Math.sin(this.t * 18)]
+        g.wings[0].scale = [len, 1, 1]
+        g.wings[1].scale = [len, 1, 1]
+        if (g.lit) {
+          g.lit = false
+          this.paint(g, false)
+        }
+        return
+      }
 
       // курс — по касательной к кругу (уходя — к точке улёта), крен внутрь круга
       const tx = -Math.sin(ang) * Math.sign(g.w)
       const tz = Math.cos(ang) * Math.sign(g.w)
-      const hx = lerp(tx, g.ex - cx, k * 0.9)
-      const hz = lerp(tz, g.ez - cz, k * 0.9)
-      const bank = -Math.sign(g.w) * 18 * (1 - k)
-      g.node.eulerAngles = [-6 - 14 * k - 10 * g.startle, deg(Math.atan2(hx, hz)), bank]
+      let hx = lerp(tx, g.ex - cx, k * 0.9)
+      let hz = lerp(tz, g.ez - cz, k * 0.9)
+      if (p > 0) {
+        // к поручню — носом к нему, обратно — к стайке
+        const to = g.perchDir < 0 ? [cx - g.px, cz - g.pz] : [g.px - cx, g.pz - cz]
+        const m = Math.hypot(to[0], to[1]) || 1
+        const w = Math.min(1, p * 4)
+        hx = lerp(hx, to[0] / m, w)
+        hz = lerp(hz, to[1] / m, w)
+      }
+      const bank = -Math.sign(g.w) * 18 * (1 - k) * (1 - p)
+      g.node.eulerAngles = [(-6 - 14 * k - 10 * g.startle) * (1 - p), deg(Math.atan2(hx, hz)), bank]
 
-      // крылья: рывками машет, между ними парит; вспорхнула или улетает — машет часто
-      const busy = Math.max(g.startle, k)
-      const flapping = busy > 0.05 || Math.sin(this.t * 0.45 + g.flapPhase) > 0.35
-      const rate = 8 + 6 * busy
+      // крылья: изредка машет, больше парит; вспорхнула, улетает или садится — машет часто
+      const busy = Math.max(g.startle, k, g.perchDir !== 0 ? 1 : 0)
+      const flapping = busy > 0.05 || Math.sin(this.t * 0.35 + g.flapPhase) > 0.6
+      const rate = 6 + 6 * busy
       const flap = flapping ? 32 * Math.sin(this.t * rate + g.flapPhase) : 6 + 3 * Math.sin(this.t * 1.3 + g.bob)
+      if (g.wings[0].scale[0] !== 1) for (const w of g.wings) w.scale = [1, 1, 1]
       g.wings[0].eulerAngles = [0, 0, -flap]
       g.wings[1].eulerAngles = [0, 0, flap]
 
       // в луче: высветлить, вспорхнуть, вскрикнуть
-      const lit = phase.value === "night" && k < 0.5 && Math.hypot(x - sp.x, z - sp.z) < litR
+      const lit = phase.value === "night" && k < 0.5 && p === 0 && Math.hypot(x - sp.x, z - sp.z) < litR
       if (lit !== g.lit) {
         g.lit = lit
         this.paint(g, lit)

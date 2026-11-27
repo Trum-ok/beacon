@@ -14,7 +14,7 @@ src/core/*              *
 src/device/*            smoke input night beam ships sound weather gulls video*
 src/device/haptics.ts   sound
 src/scene/*             smoke
-src/scene/world.ts      beam weather viewport
+src/scene/world.ts      beam weather viewport gulls
 src/scene/bay.ts        ships night video*
 src/scene/ships.ts      ships night video* coach flash
 src/scene/weather.ts    weather
@@ -33,3 +33,4 @@ src/audio/*             smoke sound
 assets/audio/*          smoke sound
 src/scene/gulls.ts      gulls sound
 src/scene/glass.ts      glass
+src/scene/sea-life.ts   sea-life

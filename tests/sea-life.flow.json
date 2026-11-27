@@ -1,0 +1,15 @@
+{
+  "name": "sea-life",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "frames": 960, "expect": { "log": "[evt] sea breach" } },
+    { "frames": 240, "expect": { "log": "[evt] sea splash" } },
+    { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] input script hold" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 150, "expect": { "log": "[evt] stage rain" } },
+    { "frames": 60, "expect": { "log": "[evt] sea spout" } },
+    { "frames": 60, "expect": { "log": "[evt] sea dolphins" } }
+  ]
+}

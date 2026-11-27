@@ -175,6 +175,17 @@ const ROOM = {
 
 type P2 = [number, number]
 
+/** Где чайка садится на поручень наружной галереи (широкое окно, грань между углами ±45°, слева — справа рукоять): точки
+ *  поверх поручня и куда она смотрит (рыскание, °: 0 — к камере, 180 — на залив). Читает `gulls.ts`.
+ *  `y` — центр тельца сидящей (верх поручня + полвысоты тельца при `GULLS.perchScale`). */
+export const PERCH = {
+  y: LAMP.y + ROOM.galleryTop + 0.04 + 0.06,
+  spots: [
+    { x: LAMP.x - 2.75, z: LAMP.z - ROOM.galleryR * Math.SQRT1_2, yaw: 115 },
+    { x: LAMP.x - 1.9, z: LAMP.z - ROOM.galleryR * Math.SQRT1_2, yaw: -125 },
+  ],
+}
+
 /** Глубина стекла окна от фонаря по горизонтали (широкое окно, углы ±45°): от него начинается луч (`beam.ts`). */
 export const WINDOW_DEPTH = ROOM.glassR * Math.cos(Math.PI / 4)
 
