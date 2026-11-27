@@ -1,0 +1,16 @@
+{
+  "name": "dawn-ai",
+  "width": 844,
+  "height": 390,
+  "fixtures": "dawn-ai.fixtures.json",
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=0", "text": "спасено 0 из 0" } },
+    { "expect": { "log": "[ai] dawn source=ai" } },
+    { "frames": 30, "expect": { "log": "[ai] dawn notes=4 source=ai", "node": "dawn-note-2", "notNode": "dawn-note-3", "text": "В тумане думал, заночуем в море." } },
+    { "expect": { "text": "и ещё 1 записка" }, "screenshot": "dawn-ai.png" },
+    { "tap": "again", "expect": { "log": "[evt] night" } },
+    { "frames": 2, "expect": { "notNode": "dawn-note-0", "node": "hud-docked" } }
+  ]
+}

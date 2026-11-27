@@ -9,6 +9,10 @@ const body = font("nunito")
 const INK = "#3a2c4a"
 const SOFT = "#6b5a78"
 
+/** Сколько записок помещается рядом с итогом на 844×390; остальные — строкой «и ещё N». */
+const NOTES_SHOWN = 3
+const NOTES_CHARS = 240
+
 /** Строка журнала, пока ИИ не ответил (или не ответит). */
 const keeperLine = (saved: number, of: number): string =>
   of === 0
@@ -44,14 +48,32 @@ export const mountDawn = (scene: Scene): void => {
       return [
         head,
         UIText(keeperLine(saved(), of())).named("dawn-log").style({ fontFamily: body, fontSize: 15, color: SOFT, mt: 4 }),
+        ...(saved() > 0
+          ? [UIText("Капитаны пишут записки…").named("dawn-wait").style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: SOFT, mt: 10, opacity: 0.8 })]
+          : []),
       ]
     }
+    // не больше трёх и не больше NOTES_CHARS символов вместе (длинные — по 3 строки), но хотя бы одна
+    const shown: typeof n.notes = []
+    let chars = 0
+    for (const x of n.notes) {
+      if (shown.length >= NOTES_SHOWN || (shown.length > 0 && chars + x.text.length > NOTES_CHARS)) break
+      shown.push(x)
+      chars += x.text.length
+    }
+    const more = n.notes.length - shown.length
     return [
       head,
-      UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 15, color: SOFT, mt: 4 }),
-      ...n.notes.slice(0, 3).map((x) =>
-        UIText(`«${x.text}» — ${x.ship}`).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK, mt: 8 }),
+      UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 4 }),
+      ...shown.map((x, i) =>
+        UIColumn(
+          UIText(x.text).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK }),
+          UIText(`— капитан «${x.ship}»`).style({ fontFamily: body, fontSize: 12, fontWeight: 700, color: "#c2552e", mt: 1 }),
+        ).named(`dawn-note-${i}`).style({ mt: 8, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
       ),
+      ...(more > 0
+        ? [UIText(`и ещё ${more} ${more === 1 ? "записка" : more < 5 ? "записки" : "записок"}`).style({ fontFamily: body, fontSize: 12, color: SOFT, mt: 6 })]
+        : []),
     ]
   }).style({
     flex: 1, bgColor: "rgba(255,248,236,0.72)", borderRadius: 16, p: 16, ml: 28, maxHeight: 280,

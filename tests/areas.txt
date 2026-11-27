@@ -18,6 +18,7 @@ src/scene/bay.ts        ships night video*
 src/scene/ships.ts      ships night video*
 src/scene/weather.ts    weather
 src/ui/*                night
+src/ui/dawn.ts          dawn*
 src/ui/crank.ts         crank
 src/ui/start.ts         intro input beam
 src/ai/*                dawn*
