@@ -94,6 +94,15 @@ class Crank extends System<"crank"> {
 export const mountCrank = (scene: Scene): void => {
   scene.system(Crank)
 
+  // `lamp` убывает каждый кадр — привязки читают квантованные срезы: сколько делений горит и завод
+  // ступенями по 0,02 (обод и свечение)
+  const litTicks = computed(() => {
+    let n = 0
+    for (let i = 0; i < TICKS; i++) if (lamp.value > i / TICKS + 0.001) n++
+    return n
+  })
+  const lampQ = computed(() => Math.round(lamp.value * 50) / 50)
+
   // деления завода по ободу: горят по `lamp`
   const ticks = Array.from({ length: TICKS }, (_, i) => {
     const a = (i / TICKS) * TAU - Math.PI / 2
@@ -101,7 +110,7 @@ export const mountCrank = (scene: Scene): void => {
     return UIBox().style({
       position: "absolute", width: 6, height: 6, borderRadius: 3,
       left: DIAL / 2 + Math.cos(a) * r - 3 - 3, top: DIAL / 2 + Math.sin(a) * r - 3 - 3,
-      bgColor: () => (lamp.value > i / TICKS + 0.001 ? GOLD : DIM),
+      bgColor: () => (litTicks.value > i ? GOLD : DIM),
     })
   })
 
@@ -151,9 +160,9 @@ export const mountCrank = (scene: Scene): void => {
     .named("crank")
     .style({
       width: DIAL, height: DIAL, borderRadius: DIAL / 2, borderWidth: 3,
-      borderColor: () => `rgba(255,213,138,${(0.35 + 0.6 * lamp.value).toFixed(2)})`,
+      borderColor: () => `rgba(255,213,138,${(0.35 + 0.6 * lampQ.value).toFixed(2)})`,
       bgGradient: "radial-gradient(circle at 50% 40%, #2a3f73, #121f42 70%, #0b1430)",
-      boxShadow: () => `0 0 ${Math.round(6 + 22 * lamp.value)}px rgba(255,205,120,${(0.2 + 0.55 * lamp.value).toFixed(2)})`,
+      boxShadow: () => `0 0 ${Math.round(6 + 22 * lampQ.value)}px rgba(255,205,120,${(0.2 + 0.55 * lampQ.value).toFixed(2)})`,
     })
 
   // севшая лампа: диск дышит, пока не заведут

@@ -71,8 +71,12 @@ export const mountHud = (scene: Scene): void => {
   // «до рассвета M:SS» — правый верхний угол, напротив «в гавани N»: дорожка ночи от вечера к утру,
   // метки этапов, тёплая точка — где мы сейчас. Касания проходят в сцену
   const dawnAt = STAGES.find((r) => r.stage === "dawn")?.from ?? 160
-  const left = () => Math.max(0, dawnAt - nightTime.value)
-  const k = () => Math.min(1, nightTime.value / dawnAt)
+  // `nightTime` пишется каждый кадр — привязки читают квантованные срезы: секунды до рассвета и пиксель
+  // точки на дорожке, они меняются редко
+  const secLeft = computed(() => Math.ceil(Math.max(0, dawnAt - nightTime.value)))
+  const dotX = computed(() => Math.round(TRACK * Math.min(1, nightTime.value / dawnAt)))
+  // во вспышку молнии фон плашек плотнеет — ступенями по 0,05
+  const flashK = computed(() => Math.round(Math.min(1, flash.value * 2) * 20) / 20)
   const ticks = STAGES.filter((r) => r.from > 0 && r.from < dawnAt).map((r) =>
     UIBox().style({
       position: "absolute", top: 0, width: 2, height: 6, borderRadius: 1,
@@ -93,11 +97,11 @@ export const mountHud = (scene: Scene): void => {
       position: "absolute", top: 1, height: 4, borderRadius: 2, opacity: 0.55,
       left: () => seg().x, width: () => seg().w, bgColor: color,
     }),
-    UIBox().style({ position: "absolute", left: 0, top: 2, height: 2, borderRadius: 1, bgColor: "#ffe3a8", width: () => Math.round(TRACK * k()) }),
+    UIBox().style({ position: "absolute", left: 0, top: 2, height: 2, borderRadius: 1, bgColor: "#ffe3a8", width: () => dotX.value }),
     ...ticks,
     UIBox().style({
       position: "absolute", top: -2, width: 10, height: 10, borderRadius: 5, bgColor: "#ffd27a",
-      left: () => Math.round(TRACK * k()) - 5,
+      left: () => dotX.value - 5,
     }),
   ).style({ width: TRACK, height: 6, mt: 5 })
   const weatherName = UIText(() => WEATHER_BADGE[stage.value][0])
@@ -108,7 +112,7 @@ export const mountHud = (scene: Scene): void => {
       weatherName,
       UIText("·").style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "rgba(255,244,220,0.55)", mx: 6 }),
       UIText(() => {
-        const t = Math.ceil(left())
+        const t = secLeft.value
         return t > 0 ? `до рассвета ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "светает"
       })
         .named("hud-dawn")
@@ -118,7 +122,7 @@ export const mountHud = (scene: Scene): void => {
   ).style({
     alignItems: "flex-end", px: 12, pt: 5, pb: 8, borderRadius: 14,
     // во вспышку молнии фон плотнеет, как у карточки этапа
-    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * Math.min(1, flash.value * 2)).toFixed(2)})`,
+    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * flashK.value).toFixed(2)})`,
   })
   const toDawn = UIWidget(plaque).style({
     top: "max(safe-top, 12px)", right: SIDE_R,
@@ -134,7 +138,7 @@ export const mountHud = (scene: Scene): void => {
   const card = UIColumn(cardTitle, cardLine).style({
     alignItems: "center", opacity: 0, px: 18, py: 5, borderRadius: 14,
     // молния заливает небо светом — на время `flash` фон плотнеет, текст не тонет
-    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * Math.min(1, flash.value * 2)).toFixed(2)})`,
+    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * flashK.value).toFixed(2)})`,
   })
   const stageWidget = UIWidget(card).style({
     // по центру свободного неба между «в гавани N» и плашкой ночи — не наползает на них
