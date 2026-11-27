@@ -4,7 +4,9 @@
 // Луч — плоская трапеция вдоль оси «фонарь → пятно», повёрнутая к камере (так у неё мягкие края, а у
 // цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
+import { clock } from "../core/clock"
 import { BEAM, LAMP, beamRadius } from "../core/controls"
+import { bus } from "../core/events"
 import { flash, lamp, spot, weather } from "../core/state"
 import { CAMERA, fogOptions } from "./world"
 
@@ -20,6 +22,10 @@ const LIGHT = {
   lumens: 6.0e7,
   /** Ореол пятна — во сколько раз шире радиуса «в луче». */
   halo: 1.5,
+  /** Вспышка на оборот рукояти (`crank`): прибавка яркости и ширины пятна, с — время затухания. */
+  pulseBright: 0.7,
+  pulseWide: 0.18,
+  pulseTime: 0.35,
 }
 
 /** Текстура луча: u — поперёк (мягкие края), v — вдоль (0 у фонаря, 1 у пятна; тускнеет к пятну). */
@@ -103,6 +109,8 @@ export class Beam extends System<"beam"> {
   private light!: Light
   private fogKey = ""
   private brightKey = -1
+  /** Вспышка луча на оборот рукояти, 1 → 0 за `LIGHT.pulseTime` — даже при полном заводе. */
+  private pulse = 0
 
   protected onAttach(): void {
     const scene = this.scene
@@ -120,11 +128,13 @@ export class Beam extends System<"beam"> {
     this.light = Light.spot({ color: "#ffe2a0", intensity: LIGHT.lumens, range: 140, angle: 20 })
     this.light.position = [LAMP.x, LAMP.y, LAMP.z]
     scene.add(this.cone, this.disc, this.light)
+    bus.on("crank", () => { this.pulse = 1 })
 
     this.place()
   }
 
   update(): void {
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - clock.dt / LIGHT.pulseTime)
     this.place()
     // туман — только при заметной перемене (setFog каждый кадр не нужен)
     const fog = Math.round(weather.value.fog * 100)
@@ -139,7 +149,8 @@ export class Beam extends System<"beam"> {
   /** Конус, прожектор и пятно — к текущему `spot`, радиус и яркость — от `lamp`. */
   private place(): void {
     const s = spot.value
-    const R = beamRadius(lamp.value)
+    const p = this.pulse
+    const R = beamRadius(lamp.value) * (1 + LIGHT.pulseWide * p)
     const from = [LAMP.x, LAMP.y, LAMP.z]
     const dx = s.x - from[0]
     const dy = 0 - from[1]
@@ -162,14 +173,15 @@ export class Beam extends System<"beam"> {
     this.light.angle = Math.min(120, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
 
     // яркость от завода: тусклый, но не гаснет
-    const k = R / BEAM.radius // dimFloor…1
-    const bright = Math.round(k * 50)
+    const k = beamRadius(lamp.value) / BEAM.radius // dimFloor…1
+    const bright = Math.round(k * 50) * 100 + Math.round(p * 20)
     if (bright !== this.brightKey) {
       this.brightKey = bright
-      const kk = bright / 50
-      this.light.intensity = LIGHT.lumens * kk
-      this.cone.material.color = "#ffffff" + hex2(255 * kk)
-      this.disc.material.color = "#ffffff" + hex2(255 * (0.4 + 0.6 * kk))
+      const kk = Math.round(k * 50) / 50
+      const pp = Math.round(p * 20) / 20
+      this.light.intensity = LIGHT.lumens * kk * (1 + LIGHT.pulseBright * pp)
+      this.cone.material.color = "#ffffff" + hex2(255 * Math.min(1, kk + 0.4 * pp))
+      this.disc.material.color = "#ffffff" + hex2(255 * Math.min(1, 0.4 + 0.6 * kk + 0.3 * pp))
     }
   }
 }
