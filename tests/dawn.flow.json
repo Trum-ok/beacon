@@ -1,0 +1,52 @@
+{
+  "name": "dawn",
+  "width": 844,
+  "height": 390,
+  "clients": { "keeper": {} },
+  "steps": [
+    { "client": "keeper", "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "client": "keeper", "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=0", "text": "спасено 0 из 0" } },
+    { "client": "keeper", "expect": { "log": "[ai] dawn source=fallback reason=unavailable" } },
+    { "client": "keeper", "expect": { "log": "[ai] dawn notes=0 source=fallback", "node": "dawn-log", "text": "Ни одного паруса — и то хорошо." }, "screenshot": "dawn-fallback.png" },
+
+    { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper",
+      "args": [{ "seed": 0, "ships": [
+        { "name": "Чайка", "kind": "fishing", "outcome": "docked", "lostTimes": 2, "nearMiss": "Чёрные зубья" },
+        { "name": "Окунь", "kind": "fishing", "outcome": "docked", "lostTimes": 0 },
+        { "name": "Пеликан", "kind": "fishing", "outcome": "wrecked", "lostTimes": 3 },
+        { "name": "Ласточка", "kind": "fishing", "outcome": "waited", "lostTimes": 1 }
+      ] }],
+      "expect": { "result": { "source": "fallback", "reason": "unavailable",
+        "notes": [
+          { "ship": "Чайка", "text": "Дважды теряли ваш свет, у камней «Чёрные зубья» чуть не царапнули борт — а всё ж дома. Спасибо, что вернулись за нами." },
+          { "ship": "Окунь", "text": "Свет ваш видно было с самого мыса. Спасибо, что не дали заплутать." }
+        ],
+        "log": "В гавани «Чайка» и «Окунь». Одна команда ушла с камней на шлюпке. Один корабль пережидает в бухте. Утро всех соберёт." } } },
+    { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper",
+      "args": [{ "seed": 1, "ships": [
+        { "name": "Сельдь", "kind": "fishing", "outcome": "docked", "lostTimes": 0, "nearMiss": "Три сестры" },
+        { "name": "Баржа №3", "kind": "cargo", "outcome": "docked", "lostTimes": 4 }
+      ] }],
+      "expect": { "result": { "source": "fallback",
+        "notes": [
+          { "ship": "Сельдь", "text": "Камни «Три сестры» были в двух вёслах от борта. Без вашего света не разглядели бы." },
+          { "ship": "Баржа №3", "text": "4 раза теряли ориентир, но курс восстановили по вашему лучу. Признателен." }
+        ],
+        "log": "Ночь была долгая, но к утру в гавани все: «Сельдь» и «Баржа №3». Хорошая вахта." } } },
+    { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper",
+      "args": [{ "seed": 5, "ships": [
+        { "name": "Чайка", "kind": "fishing", "outcome": "wrecked", "lostTimes": 1 },
+        { "name": "Окунь", "kind": "fishing", "outcome": "wrecked", "lostTimes": 0 }
+      ] }],
+      "expect": { "result": { "source": "fallback", "notes": [],
+        "log": "Этой ночью шторм был сильнее фонаря. Команды с камней ушли на шлюпках. Все целы — а это главное." } } },
+    { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper", "args": [{ "seed": 3 }], "expect": { "error": { "status": 400 } } },
+
+    { "client": "keeper", "tap": "again", "expect": { "log": "[evt] night" } },
+    { "client": "keeper", "frames": 2, "expect": { "notText": "Ни одного паруса — и то хорошо." } },
+    { "client": "keeper", "offline": true },
+    { "client": "keeper", "expect": { "log": "[ai] dawn client-fallback: 0" }, "timeout": 15000 },
+    { "client": "keeper", "expect": { "text": "Ни одного паруса — и то хорошо." } }
+  ]
+}
