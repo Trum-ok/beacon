@@ -137,7 +137,7 @@ npx -y -p typescript tsc --noEmit > "$tmp/tsc.log" 2>&1 &
 tsc_pid=$!
 if [ $png = 1 ]; then
   mkdir -p tests/.shots
-  lecodes render $host --width "${size%x*}" --height "${size#*x}" --png tests/.shots/verify.png > "$tmp/render.log" 2>&1 &
+  lecodes render $host --timeout 45000 --width "${size%x*}" --height "${size#*x}" --png tests/.shots/verify.png > "$tmp/render.log" 2>&1 &
   render_pid=$!
 fi
 
