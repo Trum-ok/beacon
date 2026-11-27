@@ -10,8 +10,21 @@
 
 ## Модели и анимации
 
+Все модели — из одного пака: **Low-Poly Harbour & Fishing Dock Kit v1.0** (29 моделей, 7 439
+треугольников, одна текстура-палитра 64×64 на всё). Архив `harbour_kit_v1.zip` (11 МБ) — кнопка
+Download на странице пака; в проект взяты GLB из папки `GLB/` как есть, файл лицензии —
+`_raw/harbour-kit/LICENSE.txt`. Масштаб — реальные метры, Y вверх, опора у плавучего — на ватерлинии.
+Перекраска (если понадобится) — в коде, через палитру `CBP_Palette` (каждая грань в центре своей клетки).
+
 | Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
 |---|---|---|---|---|
+| `assets/models/lighthouse.glb` (Lighthouse, фонарная комната с рамой и стеклом) | https://leftitrunning.itch.io/low-poly-harbour-fishing-dock-kit | Code-Built Props (Left It Running) | CC0 1.0 | переименован, без изменений |
+| `assets/models/rock_cluster.glb` (Rock_Cluster) | то же | то же | CC0 1.0 | то же |
+| `assets/models/fishing_boat.glb` (Fishing_Boat) | то же | то же | CC0 1.0 | то же |
+| `assets/models/rowboat.glb`, `assets/models/oar.glb` (Rowboat, Oar — шлюпка) | то же | то же | CC0 1.0 | то же |
+| `assets/models/dock_straight.glb`, `dock_end.glb`, `dock_piling.glb` (молы / причал) | то же | то же | CC0 1.0 | то же |
+| `assets/models/quay_wall_straight.glb` (Quay_Wall_Straight — каменный мол) | то же | то же | CC0 1.0 | то же |
+| `assets/models/buoy_channel.glb`, `buoy_mooring.glb`, `lamp_post.glb`, `bollard.glb` (огни и буи гавани) | то же | то же | CC0 1.0 | то же |
 
 ## Небо и текстуры
 
