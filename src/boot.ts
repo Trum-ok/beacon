@@ -1,9 +1,21 @@
 // Единственное место, где собирается приложение: сцена, системы, слушатели.
 // Новая система области — одна строка здесь; остальное — в файле области.
+// Порядок систем в кадре: часы → ночь → ввод → залив → корабли → луч → погода.
 import { installSound } from "./audio/sound"
 import { Clock } from "./core/clock"
 import { evt } from "./core/events"
+import { Night } from "./core/night"
+import { Input } from "./device/input"
+import { installLifecycle } from "./device/lifecycle"
+import { Bay } from "./scene/bay"
+import { Beam } from "./scene/beam"
+import { Ships } from "./scene/ships"
+import { Weather } from "./scene/weather"
 import { createWorld } from "./scene/world"
+import { mountCrank } from "./ui/crank"
+import { mountDawn } from "./ui/dawn"
+import { mountHud } from "./ui/hud"
+import { mountStart } from "./ui/start"
 
 export const boot = (): void => {
   // Приложение горизонтальное: телефон держат боком. Desktop и headless вызов игнорируют —
@@ -11,8 +23,20 @@ export const boot = (): void => {
   app.setOrientation("landscape")
   const scene = createWorld()
     .system(Clock) // игровые часы — первыми в кадре
+    .system(Night) // дуга ночи: этап, погода, молнии, рассвет → `core/state.ts`
+    .system(Input) // наклон / палец / сценарий → `spot`
+    .system(Bay) // скалы по сиду и гавань
+    .system(Ships) // корабли идут к пятну → `fleet`
+    .system(Beam) // луч и пятно по `spot` и `lamp`
+    .system(Weather) // дождь, волна, молнии по `weather` и `flash`
 
+  // слушатели и виджеты — после систем, которые они слушают
   installSound(scene) // разблокировка звука первым касанием, тишина при сворачивании
+  installLifecycle() // pause / resume → ночь встаёт / «продолжить»
+  mountHud(scene)
+  mountCrank(scene)
+  mountDawn(scene)
+  mountStart(scene) // последним — поверх остальных
   scene.open()
   evt("boot")
 }

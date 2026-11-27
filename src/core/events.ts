@@ -1,9 +1,40 @@
 // Общая шина событий: области не знают друг о друге, только об этих событиях.
 // SDK не даёт общего Emitter (только у scene/node/aspect свои), поэтому — свой маленький.
 
+import type { ShipState } from "./report"
+
+/** Этап ночи (таблица — `core/night.ts`, `STAGES`). `dawn` — ночь кончилась, на экране итог. */
+export type Stage = "calm" | "fog" | "rain" | "storm" | "dawn"
+
 /** События игры: имя → сигнатура обработчика. Новое событие — одна строка здесь (с тем, кто шлёт
- *  и кто ловит). Пока событий нет. */
-export type GameEvents = {}
+ *  и кто ловит). Состояние (этап, пятно, завод, флот) — signal'ы `core/state.ts`; здесь — моменты. */
+export type GameEvents = {
+  /** Ночь началась (первая или повтор). Шлёт `core/night.ts`; ловят все: сброс кораблей, звука, HUD. */
+  night: (seed: number) => void
+  /** Новый этап ночи. Шлёт `core/night.ts`; ловят погода (scene), эмбиент (audio), подсказки (ui). */
+  stage: (stage: Stage) => void
+  /** Молния: вспышка на 0,3–0,5 с, туман редеет. Моменты задаёт `core/night.ts` по сиду (воспроизводимо);
+   *  ловят scene (вспышка), audio (гром с задержкой), device (вибрация `thud`). */
+  lightning: (power: number) => void
+  /** Корабль сменил состояние. Шлёт `scene/ships.ts`; ловят audio (гудок, колокол, треск), device
+   *  (вибрация), ui (HUD), `core/night.ts` (все дошли — рассвет раньше). */
+  ship: (id: number, state: ShipState, prev: ShipState | null) => void
+  /** Потерянный корабль зовёт (дальний гудок). Шлёт `scene/ships.ts`; ловит audio. */
+  call: (id: number) => void
+  /** Корабль идёт на скалу — тревожный гудок. Шлёт `scene/ships.ts`; ловят audio, device. */
+  warn: (id: number) => void
+  /** Рукоять провернули на оборот. Шлёт `ui/crank.ts`; ловят audio (храповик), device (вибрация). */
+  crank: (charge: number) => void
+  /** Долго нет касаний — лампа тускнеет, подсказка, щелчок. Шлёт `ui/crank.ts`; ловит audio. */
+  lampLow: () => void
+  /** Рассвет: итог готов (`report` уже в `core/state.ts`). Шлёт `core/night.ts`; ловят ui, ai. */
+  dawn: () => void
+  /** Приложение свернули / вернули. Шлёт `device/lifecycle.ts`; ночь встаёт / продолжается. */
+  pause: () => void
+  resume: () => void
+  /** Снять «ноль» наклона с текущей позы. Шлют старт ночи и «продолжить»; ловит `device/input.ts`. */
+  recenter: () => void
+}
 
 type Handler = (...args: never[]) => void
 const handlers = new Map<keyof GameEvents, Handler[]>()
@@ -25,5 +56,12 @@ export const bus = {
   },
 }
 
-/** Строка для flow-тестов: `[evt] boot`, `[evt] haptic light …`. */
-export const evt = (...parts: Array<string | number>): void => console.log("[evt] " + parts.join(" "))
+let frameNo = 0
+
+/** Номер кадра для логов. Двигает только system `Clock` (`core/clock.ts`). */
+export const setFrame = (f: number): void => { frameNo = f }
+
+/** Строка для flow-тестов и видео: `[evt] boot f=0`, `[evt] ship 2 docked f=812`. Номер кадра — в
+ *  конце, чтобы `expect.log` искал по началу строки; по нему Remotion подкладывает звук. */
+export const evt = (...parts: Array<string | number>): void =>
+  console.log("[evt] " + parts.join(" ") + " f=" + frameNo)

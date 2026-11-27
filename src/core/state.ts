@@ -1,0 +1,67 @@
+// Общее состояние ночи — signal'ы, которые читают все области. У каждого указано, кто пишет;
+// остальные только читают. Моменты (корабль дошёл, молния, оборот рукояти) — события `core/events.ts`.
+import type { Stage } from "./events"
+import type { DawnNotes, NightReport, ShipInfo } from "./report"
+
+/** Что на экране: `intro` — проезд камеры к фонарной комнате, `start` — экран старта в одну фразу,
+ *  `night` — идёт ночь, `paused` — приложение свёрнуто / экран «продолжить», `dawn` — итог.
+ *  Пишет только `core/night.ts`. */
+export type Phase = "intro" | "start" | "night" | "paused" | "dawn"
+export const phase = signal<Phase>("intro")
+
+/** Этап ночи. Пишет только `core/night.ts` (по таблице `STAGES`). */
+export const stage = signal<Stage>("calm")
+
+/** Секунды с начала ночи (игровые, `clock`; на паузе стоят). Пишет только `core/night.ts`. */
+export const nightTime = signal(0)
+
+/** Сид ночи: задаёт скалы, корабли, имена и моменты молний. Пишет только `core/night.ts` при старте
+ *  (случайный или из сценария ввода). */
+export const seed = signal(1)
+
+/** Погода сейчас — плавные значения 0…1 от этапа и времени. Пишет только `core/night.ts`;
+ *  читают scene (туман, дождь, волны), ships (течение сносит потерянных), audio (громкость фона). */
+export const weather = signal({
+  /** Плотность тумана, 0…1. */
+  fog: 0.2,
+  /** Сила дождя, 0…1. */
+  rain: 0,
+  /** Ветер и волна, 0…1 (шторм — 1). */
+  wind: 0,
+  /** Течение, м/с по X и Z: сносит потерянные корабли. */
+  current: { x: 0, z: 0 },
+})
+
+/** Яркость вспышки молнии сейчас, 0…1 (0 — нет вспышки). Пишет только `core/night.ts`; scene
+ *  освещает весь залив и прореживает туман, пока > 0. */
+export const flash = signal(0)
+
+/** Пятно луча на воде, мировые метры (y = 0), всегда внутри `BAY` (`core/controls.ts`). Пишет только
+ *  `device/input.ts` (сглаженное, из любого источника); читают луч, корабли, скалы. */
+export const spot = signal({ x: 0, z: -40 })
+
+/** Откуда идёт ввод. Пишет только `device/input.ts`. */
+export type InputKind = "tilt" | "finger" | "script"
+export const inputKind = signal<InputKind>("finger")
+
+/** Завод лампы 0…1: 1 — луч полный, 0 — тусклый и короткий (`BEAM.dimFloor`). Пишет только
+ *  `ui/crank.ts`; читают луч (радиус, яркость) и корабли/скалы (радиус «в луче» — `beamRadius` в `core/controls.ts`). */
+export const lamp = signal(1)
+
+/** Корабли этой ночи, порядок — порядок появления. Пишет только `scene/ships.ts`; читают HUD,
+ *  `core/night.ts` (итог), ai. */
+export const fleet = signal<ShipInfo[]>([])
+
+/** Сколько в гавани / сколько всего было за ночь — HUD и рассвет. */
+export const docked = computed(() => fleet.value.filter((s) => s.state === "docked").length)
+export const total = computed(() => fleet.value.length)
+
+/** Итог ночи для ИИ. Пишет только `core/night.ts` на рассвете (перед событием `dawn`). */
+export const report = signal<NightReport | null>(null)
+
+/** Записки капитанов и журнал смотрителя. Пишет только `ai/` (ответ ИИ или фоллбэк); `null` —
+ *  ещё не пришли (итог «спасено N из M» показывается сразу, записки догружаются). */
+export const dawnNotes = signal<DawnNotes | null>(null)
+
+/** Лучший результат «спасено» за все ночи. Пишет только `core/night.ts` (и сохраняет). */
+export const best = signal(0)
