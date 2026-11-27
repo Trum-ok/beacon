@@ -2,17 +2,14 @@
 # WebRTC
 
 Real-time audio, video and data between peers: the browser's WebRTC API — `RTCPeerConnection`,
-`MediaStream`, `MediaStreamTrack`, `RTCDataChannel`, `mediaDevices.getUserMedia()` — plus the
-picture of a track: `UIRTCVideoNode`, a box of a screen's layout (a call's tiles), and
-`RTCVideoView`, a track full screen with your controls over it. Code written against the browser
-reads the same here. **Host-optional** — guard with `RTCPeerConnection.supported` /
-`mediaDevices.supported` before offering calls, and `UIRTCVideoNode.supported` before drawing a
-track in a screen (iOS, Android and Web Lite).
+`MediaStream`, `MediaStreamTrack`, `RTCDataChannel`, `mediaDevices.getUserMedia()` — plus
+`RTCVideoView`, the tree node that draws a track. Code written against the browser reads the same
+here. **Host-optional** — guard with `RTCPeerConnection.isSupported` / `mediaDevices.isSupported`
+before offering calls.
 
 A plugin of the app: list it in `app.json` — `"plugins": { "webrtc": "*" }`. On iOS and Android
-it runs over libwebrtc (Google's library, in the shell: ~8 MB), on the web (Web Lite and the web
-player) over the browser's own stack, in a secure context (https or localhost). Not on the desktop
-or headless (`lecodes render`) — `supported` is `false` there.
+it runs over libwebrtc (Google's library, in the shell: ~8 MB), on the web over the browser's own
+stack. Not on the desktop, headless (`lecodes render`) or Web Lite — `isSupported` is `false` there.
 
 **Signaling is the app's.** The plugin carries no room, no call and no server: the app sends the
 descriptions and the candidates to the other side over its own channel (a `WebSocket` to its
@@ -31,9 +28,8 @@ const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:
 const local = await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user" } })
 for (const track of local.getTracks()) await pc.addTrack(track, local)
 
-const mine = UIRTCVideoNode({ track: local.getVideoTracks()[0], mirror: true })   // your camera, a tile
-  .style({ position: "absolute", right: 16, bottom: 16, width: 120, height: 160, borderRadius: 12 })
-const theirs = UIRTCVideoNode().style({ flex: 1 })                                 // the other side, the rest
+const mine = RTCVideoView({ track: local.getVideoTracks()[0], mirror: true }).style({ width: 120, height: 160 })
+const theirs = RTCVideoView().style({ flex: 1 })
 pc.ontrack = (e) => { if (e.track.kind === "video") theirs.track = e.track }
 
 pc.onnegotiationneeded = async () => {
@@ -69,7 +65,7 @@ What the browser has, with the differences a host-side object brings (below).
 
 ```ts
 // the devices — navigator.mediaDevices of the browser
-mediaDevices.supported: boolean
+mediaDevices.isSupported: boolean
 mediaDevices.getUserMedia(constraints?: MediaStreamConstraints): Promise<MediaStream>
   // { audio?: boolean | AudioConstraints, video?: boolean | VideoConstraints }
   // VideoConstraints: { deviceId?, facingMode?: "user" | "environment", width?, height?, frameRate? }
@@ -91,7 +87,7 @@ new MediaStream(tracks?)
 stream.id, stream.active, getTracks(), getAudioTracks(), getVideoTracks(), getTrackById(), addTrack(), removeTrack()
 
 // the connection
-RTCPeerConnection.supported: boolean
+RTCPeerConnection.isSupported: boolean
 new RTCPeerConnection(configuration?)        // { iceServers, iceTransportPolicy, bundlePolicy, iceCandidatePoolSize }
 pc.createOffer(options?) / createAnswer(): Promise<RTCSessionDescription>
 pc.setLocalDescription(description?)         // none = the implicit form: an answer to a pending offer, an offer otherwise
@@ -119,55 +115,13 @@ channel.bufferedAmountLowThreshold
 channel.close()
 channel.onopen / onmessage (e.data: string | ArrayBuffer) / onclose / onerror / onbufferedamountlow
 
-// the picture in a screen — a node of the layout, sized by its styles (iOS, Android, Web Lite)
-UIRTCVideoNode.supported: boolean
-UIRTCVideoNode({ track?, objectFit?: "cover" | "contain", mirror? }): UIRTCVideoNode
-node.track = track | null                     // live: switches the picture; null = black
-node.objectFit = "contain"; node.mirror = true   // live
-node.onResize(({ width, height }) => …)       // the first frame, and every change of the picture's size
-
-// the picture full screen — a destination (NativeView): Router.push(view) / view.open(), widgets over it
-RTCVideoView.supported: boolean
-RTCVideoView({ track?, objectFit?: "cover" | "contain", mirror? }): RTCVideoView
+// the picture
+RTCVideoView.isSupported: boolean
+RTCVideoView({ track?, objectFit?: "cover" | "contain", mirror? }): RTCVideoView   // a NativeView: embed it or open() it
 view.track = track | null                     // changes at any time
 view.objectFit, view.mirror
-view.on("resize", ({ width, height }) => …)
+view.on("resize", ({ width, height }) => …)   // the first frame, and every change of the picture's size
 ```
-
-## The picture: `UIRTCVideoNode`, `RTCVideoView`
-
-A track drawn as a part of a screen — the other side filling it, your own camera in a corner tile —
-is a `UIRTCVideoNode`: a node of the screen's layout, a box among its children like a `UIImage`,
-with the picture in it. A track that fills the screen with controls over it — a full-screen view of
-one participant — is an `RTCVideoView` pushed as a destination; the node has no `open`, `onBack` or
-`widgets`.
-
-```ts
-// app.json: "plugins": { "webrtc": "*" }
-const local = await mediaDevices.getUserMedia({ video: { facingMode: "user" } })
-const size = UIText("")
-const me = UIRTCVideoNode({ track: local.getVideoTracks()[0], mirror: true })   // the front camera, mirrored
-  .style({ width: 200, height: 200, borderRadius: 16 })
-  .onResize(({ width, height }) => { size.text = `${width} × ${height}` })     // the picture's size, as shown
-
-UIScreen(UIRTCVideoNode.supported ? me : UIText("No video here"), size)
-  .style({ pt: "safe-top", p: 16, gap: 12 }).open()
-```
-
-- It is placed like any element: give it a size, or `flex: 1` in a column; it is black where there
-  is no picture, and `borderRadius` rounds it (the node clips: `overflow: "hidden"` is its
-  default). It measures nothing itself: for a box of the picture's shape, set `aspectRatio` from
-  `onResize`.
-- `track`, `objectFit` and `mirror` are live; a getter answers what was written last.
-
-::: note Note
-on the web (Web Lite) the node is a `<video>` of the track in its box, the same picture
-as the fullscreen `RTCVideoView`'s: `objectFit` is CSS `object-fit`, `mirror` a CSS flip,
-`onResize` the video's own size events. In the web player, on desktop and in headless tests the
-node is an empty box of its size and `UIRTCVideoNode.supported` is `false` (building one there
-warns once). An `RTCVideoView` is never a part of a screen: handed to one as a child it is
-reported and skipped — a picture in a screen is a `UIRTCVideoNode`.
-:::
 
 ## What differs from the browser
 
@@ -192,4 +146,4 @@ SFU asks for, `getStats` what it measures with.
 ## See also
 
 - [Service](https://le.codes/docs/api/plugins/service.md) — the raw channel the typed wrappers stand on.
-- [NativeView](https://le.codes/docs/api/ui/native-view.md) — what `RTCVideoView` is: a destination.
+- [NativeView](https://le.codes/docs/api/ui/native-view.md) — what `RTCVideoView` is as a tree node.

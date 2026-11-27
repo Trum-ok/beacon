@@ -57,7 +57,8 @@ init/sync/build` (Xcode / Android Studio); web — `dev --web`, web player, бр
   `statsOverlay` — состояние хоста: во viewer переживают смену проекта → вернуть `setFrameRate(0)`.
 
 **Детектор «взял/положил», панорама (камера = `attitude`, фоллбэк — свайп), шов для тестов
-(`src/sensors.ts` — единственный читатель датчика + `Input.key('KeyH')`)** — проверенный код и почему
+(в прошлом проекте `src/sensors.ts` + `Input.key('KeyH')`; в «Маяке» датчик читают `src/device/tilt.ts` +
+`input.ts`)** — проверенный код и почему
 так — `reference/recipes.md`; пороги на телефоне НЕ проверены (подбирать, выводя tilt/turn текстом). Время и «ОС убила приложение» в тестах
 (`clock`, `close` → `restart`) — skill `lecodes-flow-tests`, «Одни часы».
 
@@ -77,7 +78,7 @@ init/sync/build` (Xcode / Android Studio); web — `dev --web`, web player, бр
   безопасен — ставить в `resume` рядом с `recenter()`. Наклон для ОС не активность (таймер считает
   касания), но с `setKeepAwake` это неважно. Веб: браузер может отказать (энергосбережение, iframe без
   `screen-wake-lock`). Доки: `api/runtime/app.md` → «Keep the screen on».
-- Ключи с префиксом проекта (`trail.lastSeen`): во viewer `localStorage`/`secureStorage` общие на все проекты.
+- Ключи с префиксом проекта (в «Маяке» — `mayak.*`): во viewer `localStorage`/`secureStorage` общие на все проекты.
 
 ## 4. Чего нет — и обходы
 

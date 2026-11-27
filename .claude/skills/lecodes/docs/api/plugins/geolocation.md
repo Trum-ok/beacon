@@ -253,7 +253,7 @@ from that position; a step `{ "location": … }` then moves the device.
   "steps": [
     { "tap": "Where am I?", "expect": { "text": "58.01050, 56.24150 (±15 m)" } },
     { "location": { "latitude": 58.0200, "longitude": 56.2500 }, "expect": { "text": "58.02000" } },
-    { "location": "denied" }
+    { "permissions": { "location": "denied" } }
   ]
 }
 ```
@@ -261,12 +261,17 @@ from that position; a step `{ "location": … }` then moves the device.
 | `location` | the app sees |
 | --- | --- |
 | `{ "latitude", "longitude" }` | a fix there: `getCurrent` answers it, a live `watch` gets it each time a step sets another. `accuracy` (meters, default 10), `heading`, `speed`, `altitude` are optional — the last three `null` when left out |
-| `"none"` | location allowed, no fix yet: a `watch` starts and stays quiet, `getCurrent` waits for the next position (or rejects with `"timeout"` after its `timeout` of the flow's clock) |
-| `"denied"` | the person refused: `getCurrent` and `watch` reject with `"denied"`, `permissions.query("location")` answers `"denied"` |
+| `"none"` | no fix yet: a `watch` starts and stays quiet, `getCurrent` waits for the next position (or rejects with `"timeout"` after its `timeout` of the flow's clock) |
 
-Without the key there is no service at all — `Geolocation.supported` is `false`, the branch for a
-device without location. A watch that is already live is not told of a later `"denied"`, as on a
-phone. In a flow of several `clients`, each may have a `location` of its own in its envelope entry,
+Whether the person allowed the location is the flow's `permissions`
+([permissions](https://le.codes/docs/api/runtime/permissions.md#test-a-refusal-the-flows-permissions)):
+`"permissions": { "location": "denied" }` in the envelope, or as a step, is a refusal — `getCurrent`
+and `watch` reject with `"denied"` (a `getCurrent` that waits for a fix too), and
+`permissions.query("location")` answers `"denied"`.
+
+Without the `location` key there is no service at all — `Geolocation.supported` is `false`, the
+branch for a device without location. A watch that is already live is not told of a later refusal,
+as on a phone. In a flow of several `clients`, each may have a `location` of its own in its envelope entry,
 and a `location` step names its client like any other step. A screen that also shows a map names
 the view too: `"nativeViews": { "map": "Map" }` ([NativeView](https://le.codes/docs/api/ui/native-view.md)). In code:
 `createSession(js, { location })`, then `session.location(next)`.

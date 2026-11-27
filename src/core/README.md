@@ -17,12 +17,16 @@
   и качания кораблей (`scene/ships.ts`); числа — `WAVE`.
 - `report.ts` — типы `ShipState`, `ShipInfo`, `NightReport`, `Dawn`, `DawnNotes`; без SDK — его
   импортирует и `ai/*.server.ts`.
-- `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `startNight(seed?)`, `pauseNight(why)`, `continueNight()`,
-  system `Night` (после `Clock`). Подробно — ниже.
+- `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `endIntro(how)`, `startNight(seed?)`, `pauseNight(why)`,
+  `continueNight()`, system `Night` (после `Clock`). Подробно — ниже.
+- `clock.ts` — игровые часы `clock` и system `Clock` (первой в кадре). Подробно — ниже.
+- `save.ts` — `localStorage` с версией формата: `loadSave`, `writeSave`. Подробно — ниже.
 
 ## Ночь-дуга (`night.ts`)
 
-- До вступления (задача «Вступление») `phase` при загрузке сразу `start`. `startNight(seed?)` → сид
+- При загрузке `phase` = `intro` (проезд камеры, `scene/intro.ts`); `endIntro("end" | "skip")` — доехал
+  или пропущен касанием (`ui/start.ts`) → `phase` = `start`, `[evt] intro end|skip` (только из `intro`).
+  `startNight(seed?)` → сид
   (случайный, если не дан), `phase` = `night`, `clock.reset()`, `nightTime` = 0, `report` = `null`;
   события и лог по порядку: `night` (`[evt] night <сид>`), `stage calm` (`[evt] stage calm`), `recenter`.
 - `nightTime` идёт по `clock.dt` только в `phase` = `night`. Этапы — по `STAGES`, строго по порядку

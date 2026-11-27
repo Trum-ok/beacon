@@ -70,8 +70,8 @@ for an app that uses 3D but no 2D) has no game audio: set `"ios": { "variant": "
 
 ::: note Note
 the iOS host sets no audio-session category, so Apple's default applies until a plugin
-that records (audio-recorder, speech, webrtc) sets its own: the Ring/Silent switch mutes game
-audio, and the sound stops while the app is in the background.
+that records (audio-recorder, speech; rtc while a call's audio runs) sets its own: the
+Ring/Silent switch mutes game audio, and the sound stops while the app is in the background.
 :::
 
 ## Load sounds before they play: `Sound.load`

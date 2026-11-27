@@ -10,7 +10,7 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 «один бэкенд на проект»; `reference/new-project.md` — старт нового проекта (`lecodes init`).
 Все пути — от корня проекта (папка с `main.ts` и `.lecodes/`).
 
-## Окружение (macOS, проверено 2026-11-24, lecodes-cli 2.14.3)
+## Окружение (macOS, проверено 2026-11-28, lecodes-cli 2.14.8, доки — 2.14.8)
 
 - Обновить всё (CLI, desktop-хост, matc, типы, пиры): `LECODES_YES=1 lecodes update`; версия — `lecodes --version`.
 - `tsconfig.json` и `.lecodes/types/` пишет CLI — руками не править. После свежего `git clone` или в
@@ -64,14 +64,20 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только 
 
 Потом открыть `tests/.shots/verify.png`. `lecodes test` не проверяет типы, а `tsc` не ловит
 недопустимый T в `ai.send<T>` — поэтому нужны оба (verify). Каждой фиче — свой
-`tests/<фича>.flow.json`; упавший шаг оставляет `failure.{json,png}` — читать их, а не гадать. После
-каждого зелёного verify — коммит.
+`tests/<фича>.flow.json`; упавший шаг оставляет `failure.{json,png}` — читать их, а не гадать. Коммит — после
+зелёного `--changed`.
 
 ## Документация
 
 - `docs/INDEX.md` (строка на страницу) → `grep -rn --exclude=llms.txt` по `.claude/skills/lecodes/docs/`; целое (игра, враги, плагин) — сначала `docs/api/cookbook/`; «умеет ли X?» — `docs/api/index.md` → `## Not available`. API не выдумывать.
-- Сигнатуры — `.lecodes/types/` (`global.d.ts` + `types/<область>/`). Копия от `docs/VERSION`; обновить — `python3 -I .claude/skills/lecodes/scripts/update-docs.py`.
-- **Сложнее одного grep — агенту `lecodes-docs`** (один вопрос на вызов, независимые — параллельно).
+- Сигнатуры — `.lecodes/types/` (`global.d.ts` + `types/<область>/`). В свежем ворктри их нет до первого
+  `verify.sh`; не брать `../../../.lecodes/types` (основной checkout, может быть другая версия) — запустить
+  verify или читать `~/.cache/larp-lecodes/<версия CLI>/types/`. Копия доков от `docs/VERSION`; отстала от
+  `lecodes --version` — `python3 -I .claude/skills/lecodes/scripts/update-docs.py`.
+- Готовые ответы на частые поиски: 3D (перф рендера, экран↔мир, меши, материалы) — `lecodes-3d`
+  `reference/api-map.md`; тайминг шагов flow — `lecodes-flow-tests`; UI-анимация — `reference/ui-animation.md`.
+- **Третий grep по одному вопросу — стоп, вопрос агенту `lecodes-docs`** (один вопрос на вызов, независимые —
+  параллельно): сессии без него тратили по 17–29 поисков на одну тему.
 
 ## Правила, без которых ломается сборка или тесты
 
@@ -103,12 +109,10 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только 
 - `lecodes update` → `peers ✗ … ERESOLVE … @napi-rs/canvas`: в `~/.lecodes/peers` закреплён старый
   canvas → `npm install --prefix ~/.lecodes/peers "@napi-rs/canvas@^1.2.0" <url headless из ошибки>`,
   потом `lecodes update` ещё раз.
-- Первый `render` после свежей установки может упасть по таймауту 15 с — запустить ещё раз.
-- Ворктри `compile`/`test`/`render` молча берут `main.ts` основного checkout → CLI ищет корень вверх по
-  `.lecodes/manifest.json`, а ворктри лежат внутри основного checkout → manifest держать вне его
-  (`larp-publish`); `verify.sh` кладёт в ворктри локальную заглушку.
+- Первый `render` после свежей установки может упасть по таймауту — запустить ещё раз (verify.sh ждёт 45 с).
 - `lecodes status` в git-ворктри показывает `added /.git` → там `.git` — файл, а не папка → `.git` в
   `.lecodesignore`.
-- В ворктри `lecodes test` / `render` гоняют main.ts и tests/ ОСНОВНОГО checkout («No such test …
-  looked in /…/larp/tests» или чужой экран): CLI ищет корень вверх по `.lecodes/manifest.json` →
-  в ворктри нужна локальная заглушка манифеста без uuid (verify.sh кладёт сам).
+- В ворктри `compile` / `test` / `render` гоняют main.ts и tests/ ОСНОВНОГО checkout («No such test …
+  looked in /…/larp/tests» или чужой экран): CLI ищет корень вверх по `.lecodes/manifest.json`, а ворктри
+  лежат внутри основного checkout → привязанный manifest — только в `larp-publish`; в ворктри первым
+  запустить verify.sh — он кладёт заглушку без uuid.

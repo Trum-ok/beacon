@@ -6,9 +6,10 @@ of your own shell — shown full screen: a destination of its own, `Router.push(
 in `view.widgets(...)`. It is never a child of a screen: a live view that is a part of a screen (a
 map preview in a card) is the plugin's node — [`UIMapNode`](https://le.codes/docs/api/plugins/map-view.md),
 [`UICameraNode`](https://le.codes/docs/api/plugins/camera-view.md), [`UIWebViewNode`](https://le.codes/docs/api/plugins/browser.md),
-[`UIRTCVideoNode`](https://le.codes/docs/api/plugins/webrtc.md). For a map, a camera, a QR scanner or a web page full
-screen use its typed wrapper — [MapView](https://le.codes/docs/api/plugins/map-view.md), [CameraView](https://le.codes/docs/api/plugins/camera-view.md),
-[QRScanner](https://le.codes/docs/api/plugins/qrscanner.md), [WebView](https://le.codes/docs/api/plugins/browser.md) — built on this channel.
+[`UIRTCVideoNode`](https://le.codes/docs/api/plugins/rtc.md). For a map, a camera, a QR scanner, a web page or a call's
+video full screen use its typed wrapper — [MapView](https://le.codes/docs/api/plugins/map-view.md), [CameraView](https://le.codes/docs/api/plugins/camera-view.md),
+[QRScanner](https://le.codes/docs/api/plugins/qrscanner.md), [WebView](https://le.codes/docs/api/plugins/browser.md), [RTCVideoView](https://le.codes/docs/api/plugins/rtc.md) —
+built on this channel.
 
 - show a map, a camera or a web page full screen with buttons over it
 - put a small live view inside a card on a screen (the plugin's node)
@@ -109,8 +110,9 @@ const terms = UIWebViewNode({ url: "https://example.com/terms" }).style({ flex: 
 ```
 
 [`UIMapNode`](https://le.codes/docs/api/plugins/map-view.md), [`UICameraNode`](https://le.codes/docs/api/plugins/camera-view.md),
-[`UIWebViewNode`](https://le.codes/docs/api/plugins/browser.md), [`UIRTCVideoNode`](https://le.codes/docs/api/plugins/webrtc.md) are the
-first-party ones (iOS and Android; an empty box elsewhere — check their `supported`). A view of
+[`UIWebViewNode`](https://le.codes/docs/api/plugins/browser.md), [`UIRTCVideoNode`](https://le.codes/docs/api/plugins/rtc.md) are the
+first-party ones (iOS, Android and the web; an empty box in the web player, on desktop and in
+headless tests — check their `supported`). A view of
 your own shell that must sit in a layout is a host node of your own plugin
 ([cookbook § Native plugins](https://le.codes/docs/api/cookbook/native-plugins.md), step 7).
 
@@ -146,7 +148,8 @@ NativeView.version(name: string): number        // its contract version: 0 = non
 
 - iOS and Android: the views the app's shell registers (`engine.registerView(name, …)`) and those
   of the plugins the app lists in `app.json`; the le.codes viewer app has the first-party ones
-  only — map (not in the iOS App Clip), camera, QR scanner, web page; no WebRTC video.
+  only — map, camera, QR scanner, web page, a call's video (`RTCVideoView`); the iOS App Clip has
+  neither the map nor the call's video.
 - the web and the web player: the web halves of the first-party plugins the app lists (a plugin of
   the project's own has none there).
 - the desktop: none in the released host; a Windows / Linux host built with a view plugin shows
@@ -198,7 +201,7 @@ writes the app-side class over `call` / `on` together with the native halves; a 
 layer may sit on top (`QRScanner.onScan` hands over the decoded string). The first-party ones ship
 with the SDK: [MapView](https://le.codes/docs/api/plugins/map-view.md), [CameraView](https://le.codes/docs/api/plugins/camera-view.md),
 [QRScanner](https://le.codes/docs/api/plugins/qrscanner.md), [WebView](https://le.codes/docs/api/plugins/browser.md),
-[RTCVideoView](https://le.codes/docs/api/plugins/webrtc.md) — each one a `NativeView`, so this page holds for them.
+[RTCVideoView](https://le.codes/docs/api/plugins/rtc.md) — each one a `NativeView`, so this page holds for them.
 Writing one of your own: [cookbook § Native plugins](https://le.codes/docs/api/cookbook/native-plugins.md).
 
 For capabilities with **no visual surface** (GPS, notifications, …) use the service channel

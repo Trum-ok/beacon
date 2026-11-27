@@ -2,6 +2,22 @@
 
 Импортирует только `core/`. Виджеты поверх 3D — `scene.widgets(UIWidget(...))`, не `UIScreen`.
 Монтирует `src/boot.ts`: `mountHud`, `mountCoach`, `mountCrank`, `mountDawn`, `mountStart` (последним — сверху).
+**Исключение из «системы — только в `boot.ts`»:** system `Crank` регистрирует сам `mountCrank`
+(`scene.system(Crank)` в `crank.ts`) — виджет и убывание завода живут вместе.
+
+## Карта
+
+| Файл | Что | Экспорты / узлы / события |
+|---|---|---|
+| `start.ts` | вступление (`intro`: «Маяк», пропуск касанием) и старт (`start`: фраза, рекорд) | `mountStart`; узлы `intro`, `start`, `start-turn`; зовёт `endIntro("skip")`, `startNight()` |
+| `hud.ts` | HUD ночи: пауза, «в гавани N», плашка погоды и дорожка ночи, карточка этапа, меню паузы | `mountHud`; узлы `pause`, `hud-docked`, `hud-weather`, `hud-dawn`, `hud-stage`, `continue`, `restart`; зовёт `pauseNight("menu")`, `continueNight()`, `startNight()` |
+| `coach.ts` | немые подсказки первой ночи: телефон-наклон, стрелка над лодкой и над гаванью | `mountCoach`; единственный писатель `coach`; цели — `marks` (`scene/marks.ts`) |
+| `crank.ts` | заводная рукоять — диск-храповик, точка-подсказка по ободу; севшая лампа пульсирует | `mountCrank` (+ system `Crank`); узел `crank`; единственный писатель `lamp`; шлёт `crank`, `lampLow` |
+| `dawn.ts` | итог рассвета поверх пролёта: счёт, журнал, записки, «Ещё ночь» | `mountDawn`; узлы `dawn-saved`, `dawn-wait`, `dawn-log`, `dawn-note-<i>`, `again`; ловит `dawn`, `landscape` |
+
+Подробно — ниже, тесты — в конце.
+
+## Файлы
 
 - `start.ts` — вступление и старт. В `phase` = `intro` (проезд камеры, `scene/intro.ts`) — прозрачная
   кнопка на весь экран `intro`: внизу слева проявляется «Маяк» и «коснись, чтобы пропустить»; касание →
@@ -49,13 +65,15 @@
   `phase` = `night`. Круговой свайп — храповик: ручка идёт за пальцем, поворот в сторону, куда пошёл
   палец, добавляет завод (`CRANK.perTurn` за оборот, копится между свайпами), обратный ход не заводит;
   каждый полный оборот — пульс диска, `bus` `crank`, `[evt] crank charge=…`. Деления по ободу и свечение
-  — по `lamp`. Единственный писатель `lamp`: system `Crank` (после `Clock`) убавляет его за
+  — по `lamp`. Единственный писатель `lamp`: system `Crank` (после `Clock`; регистрирует сам `mountCrank`, не `boot.ts`) убавляет его за
   `CRANK.charge` с игрового времени (14 с; оборот — полный завод, `CRANK.perTurn` = 1). Ниже `CRANK.low` (0.3)
   диск пульсирует, луч тускнеет и «чихает» (`scene/beam.ts`). Пока палец на диске — `cranking` = true:
   `device/input.ts` не ведёт пятно наклоном (свайп качает телефон). Подсказка — светлая точка бежит по кругу вокруг диска (`crank-hint`), без слов; проявляется только при `lamp` < `CRANK.low`
   и ~4 с в начале ночи, пока игрок ни разу не крутил (за запуск); `CRANK.nudgeAfter` с без касаний —
   рукоять подрагивает, `lampLow`, `[evt] lamp-low charge=…`. Пока `inputKind` = `script` — не убывает. Событие
   `night` → `lamp` = 1. Касание диска забирает палец у сцены (`onTouchStart`) — пятно не двигается.
+
+## Тесты
 
 Тесты: `coach` — старт → `coach tilt=1 ship=1` → сценарий `guide` → `harbor=1` → лодка в гавани → все 0 (кадры `coach-start/harbor.png`); `intro` — вступление, пропуск и старт (README `scene`); `night` (старт → «Тихо», «до рассвета 2:…» → этапы, кадры погоды `night-rain/storm.png` → рассвет → «Ещё ночь», кадры `night-start/hud/dawn.png`), `dawn` и
 `dawn-ai` — записки и журнал на рассвете (README `ai`), `pause` (кнопка паузы → меню, ночь стоит и на ×30, «Продолжить», Escape, «Новая ночь»; кадры `pause-hud/menu.png`), `crank` (четыре свайпа-полуоборота поднимают `lamp` с ~0.71 до 1.00 → `crank`; 11 с без касаний → `lamp-low` charge=0.21, кадры `crank-intro.png` — вводная подсказка, `crank-0/1.png` — без подсказки, `crank-low.png` — подсказка при низком заводе).

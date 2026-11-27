@@ -395,8 +395,10 @@ UIScreen(
 channel<Message>()                         // server: export it from a *.server.ts
   .authorize(() => void)                   // who may listen
   .groupBy((...args) => string | number)   // which group a subscriber is in
+  .groupByUser()                           // instead of groupBy: each signed-in user their own
 ch.publish(message)                        // server: to every subscriber
 ch.publish(group, message)                 // server: a channel with groupBy — to that group
+ch.publish(user, message)                  // server: a channel with groupByUser — to that user
 ch.members([group]): Promise<number[]>     // server: who is subscribed now — see Who is here
 ch.subscribe([...args,] handler, { reconnect?, error? }): ChannelSubscription   // app: { close() }
 ```
@@ -465,12 +467,11 @@ const db = defineDb({ User }).withAuth({ model: "User" })
 
 export type Notice = { text: string }
 
-export const noticesChannel = channel<Notice>()     // each user hears only their own
-  .groupBy(async () => (await db.auth.requireUser().select({ id: true })).id)   // a guest is refused (401)
+export const noticesChannel = channel<Notice>().groupByUser()   // each signed-in user hears only their own
 
 export async function remindMe(text: string) {      // to every device the caller is signed in on
   const me = await db.auth.requireUser().select({ id: true })
-  noticesChannel.publish(me.id, { text })
+  noticesChannel.publish(me, { text })               // a user: an id, or a row with one
 }
 ```
 
@@ -478,10 +479,18 @@ export async function remindMe(text: string) {      // to every device the calle
 // main.ts
 import { noticesChannel } from "./notices.server"
 
-const notices = noticesChannel.subscribe((n) => toast(n.text), {
-  error: (e) => { if (e.status === 401) console.log("signed out: no notices until the next sign-in") },
-})
+const notices = noticesChannel.subscribe((n) => toast(n.text))   // anywhere, once: before the sign-in too
 ```
+
+- **`groupByUser()`** is the group of a project with [sign-in](https://le.codes/docs/api/runtime/sign-in.md): the subscriber's group is
+  its signed-in user, read off the session — no hook to write, no query. `publish(user, message)`
+  takes a user id or a row that has one.
+  - A guest is not refused: the subscription waits, with no error and nothing in the console, and
+    starts by itself at the sign-in. So `subscribe` is written once, wherever the app likes.
+  - A sign-out ends what it hears; the next sign-in, as anyone, makes it that user's.
+  - The same word on a [push channel](#reach-the-user-while-the-app-is-closed-push-channels) is the
+    same audience while the app is closed: a chat publishes the message to the channel and sends the
+    notification to the push channel, both to `chat.peer`.
 
 - **`groupBy(fn)`** runs on the server for each subscription, with `request` and `db.auth` as in
   an endpoint. What the app passes to `subscribe` before the handler is what `fn` receives.
@@ -905,17 +914,27 @@ What it is not:
 ## Reach the user while the app is closed: push channels
 
 A channel delivers to an app that is open. A **push channel** reaches the user's phone when it is not:
-the same shape — one export of a `*.server.ts` file, `send(user, message)` on the server, `onTap` /
-`onMessage` in the app — over the push notifications of iOS and Android ([Push](https://le.codes/docs/api/plugins/push.md)).
+the same shape — one export of a `*.server.ts` file, addressed the same three ways — over the push
+notifications of iOS and Android ([Push](https://le.codes/docs/api/plugins/push.md)).
+
+| to whom | `channel` (the app is open) | `pushChannel` (the app is closed) |
+|---|---|---|
+| everyone subscribed | `channel()` | `pushChannel()` |
+| a group of your own | `.groupBy(fn)` | `.groupBy(fn)` |
+| a signed-in user | `.groupByUser()` | `.groupByUser()` |
 
 ```ts
-export const orderShippedPushChannel = pushChannel<{ orderId: number }>()        // pushes.server.ts
-await orderShippedPushChannel.send(order.owner, { title: "Order shipped", data: { orderId } })   // server
-orderShippedPushChannel.onTap(({ data }) => Router.push(OrderScreen(data.orderId)))             // app
+export const messagePushChannel = pushChannel<{ chatId: number }>().groupByUser()    // pushes.server.ts
+await messagePushChannel.send(chat.peer, { title: author.name, data: { chatId } })   // server
+messagePushChannel.onTap(({ data }) => Router.push(ChatScreen(data.chatId)))         // app
 ```
 
-A user's devices are the ones they are [signed in](https://le.codes/docs/api/runtime/sign-in.md) on; the permission is asked after the
-sign-in, by itself. `send` in the app is a compile error, like `publish` on a channel.
+The server says `send` where a channel says `publish`, and the app hears with `onTap` / `onMessage`.
+What differs is the subscription, because a notification needs the OS's permission and must arrive
+with the app closed: `subscribe(...args)` takes no handler — it registers the device (the permission
+dialog is there), answers whether notifications are on, and is kept until `unsubscribe(...args)`,
+across launches. With `groupByUser()` it is called after the [sign-in](https://le.codes/docs/api/runtime/sign-in.md), and a sign-out
+ends it by itself. `send` in the app is a compile error, like `publish` on a channel.
 
 ## Server-only exports
 

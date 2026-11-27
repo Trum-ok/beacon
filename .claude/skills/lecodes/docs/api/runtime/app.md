@@ -191,6 +191,36 @@ best-effort `screen.orientation` lock, which browsers honor only in fullscreen; 
 `lecodes dev --web` the drawn device turns.
 :::
 
+## Keep the screen on: `app.setKeepAwake`
+
+Stop the phone from dimming and locking the screen while nobody touches it — a video, a recipe, a
+workout timer, a game steered by tilting:
+
+```ts
+app.setKeepAwake(enabled: boolean): void
+```
+
+`true` keeps the screen on for as long as the app is in the foreground; `false` returns it to the
+system's own timeout. An app that needs it throughout calls `app.setKeepAwake(true)` once, at top
+level. One screen keeps the screen on while it is shown:
+
+```ts
+const player = UIScreen(UIText('Now playing')).named('player')
+  .onOpen(() => app.setKeepAwake(true))
+  .onClose(() => app.setKeepAwake(false))
+```
+
+It asks for no permission and holds only while the app is in front: the person can still lock the
+phone with the power button, and the system's timeout applies again once the app is in the
+background. Like the orientation lock it is per app run — it resets when the app quits or restarts.
+A lit screen is the largest drain on a battery, so turn it off where the app does not need it.
+
+::: note Note
+iOS and Android keep the screen on; desktop and headless tests ignore the call. On the
+web it is the browser's Screen Wake Lock — best-effort: a browser may refuse it (battery saver),
+and a page that embeds the app in an iframe must allow `screen-wake-lock`.
+:::
+
 ## Back press: `app.onBack`
 
 Catch the Android back button when no screen, pager or dialog takes it — the place for app-wide

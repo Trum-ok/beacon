@@ -98,9 +98,11 @@ PR не делаем: в проекте один человек, ревьюит�
 - **пуш отклонён дважды** — разобраться, что влили в master, и `land.sh` снова.
 
 Зелёный финал печатает, что дальше, — сделать по порядку: `gh dojo ready N… --comment <короткий хеш>` (скрипт
-его не запускает), `ExitWorktree` с `action: "keep"`, в основном checkout `git pull --ff-only`, затем `git worktree remove` и
-`git branch -d` (не `ExitWorktree remove` — он сверяет с неподтянутым локальным master; подробно —
-`CLAUDE.md`, «Параллельные сессии»).
+его не запускает), `ExitWorktree` с `action: "keep"` (не `remove`), в основном checkout `git pull --ff-only`,
+`git worktree remove` + `git branch -d` (подробно — `CLAUDE.md`, «Параллельные сессии»).
+
+Этот раздел — `.github/dojo-notes.md`; `gh-dojo/SKILL.md` генерируется из него (`gh dojo agent install`), сам
+SKILL.md не править.
 
 В сообщении коммита — номер задачи: `scene: туман над заливом (#12)`.
 

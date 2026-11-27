@@ -2,6 +2,21 @@
 
 Импортирует только `core/`. Подключено в `src/boot.ts`: system `Input`, `installLifecycle()`, `installHaptics()`.
 
+## Карта
+
+| Файл | Что | Экспорты / события |
+|---|---|---|
+| `input.ts` | три источника прицела (наклон / палец / сценарий) → сглаженное пятно | system `Input` (после `Clock`), `AimSource`, `Aim`, `InputScript`, `SCRIPTS`, `playScript`; пишет `spot`, `inputKind` |
+| `tilt.ts` | чистые помощники наклона | `startMotion`, `aim`, `deadzone`, `softLimit`, `wrapDeg`, `deg` |
+| `video-night.ts` | ключи прицела сценария `video` (генерируется, руками не править) | `VIDEO_AIM`, `VIDEO_SEED` |
+| `keys.ts` | клавиши разработки и тестов | `onKeyDown(fn)` |
+| `lifecycle.ts` | `app` pause / resume, keep-awake экрана | `installLifecycle`; шлёт `pause`, `resume` |
+| `haptics.ts` | единственный вызов `device.vibrate`, вибрация на события шины | `haptic(style, why)`, `installHaptics` |
+
+Подробно — ниже; дальше сценарии во flow, лог, тесты.
+
+## Файлы
+
 - `input.ts` — три источника за интерфейсом `AimSource` → нормированная точка `Aim` (u, v ∈ −1…1,
   u — вправо, v — к горизонту) → отображение в `BAY` (за край не выходит: u, v зажаты) →
   сглаживание `SMOOTH` (скорость догона растёт со сдвигом: тремор медленно, поворот быстро; ближе

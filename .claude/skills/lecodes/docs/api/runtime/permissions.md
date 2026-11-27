@@ -206,13 +206,43 @@ dialog back after every answer.
 | `request` after a refusal | `"denied"` at once, no dialog | the OS decides: the dialog again, or `"denied"` | the browser decides |
 | `openSettings` | the app's page in Settings | the app's info screen | nothing |
 
-- The desktop and headless tests (`lecodes render` / `lecodes test`) have no dialog: `query` and
-  `request` answer `"granted"` for every kind, and `openSettings` does nothing. Whether the feature
-  exists there is the feature's own answer (`CameraView.supported`, `Geolocation.supported`,
-  a rejection of the call).
+- The desktop has no dialog: `query` and `request` answer `"granted"` for every kind, and
+  `openSettings` does nothing. Whether the feature exists there is the feature's own answer
+  (`CameraView.supported`, `Geolocation.supported`, a rejection of the call).
+- A headless run (`lecodes render` / `lecodes test`) has no dialog either: it answers what the flow
+  says the person answered — `"granted"` unless the flow names the kind (the next section).
 - On Android, location granted as "approximate" counts as `"granted"`.
 - On the web a page served neither over https nor from localhost has no camera and no microphone:
   `request` answers `"denied"`. `speech` is the microphone's permission there.
+
+## Test a refusal: the flow's `permissions`
+
+A headless run (`lecodes test`, `lecodes render --script`) has no dialog: the flow says what the
+person answered. `"permissions"` in the flow's envelope sets the answers the app starts with, a
+step `{ "permissions": … }` changes them from then on; a kind the flow does not name is granted.
+
+```json
+{
+  "permissions": { "camera": "denied", "notifications": "prompt" },
+  "steps": [
+    { "tap": "Scan", "expect": { "text": "Allow the camera in Settings" } },
+    { "permissions": { "camera": "granted" } },
+    { "tap": "Scan", "expect": { "screen": "scanner" } }
+  ]
+}
+```
+
+| state | the app sees |
+| --- | --- |
+| `"granted"` | `query` and `request` answer `"granted"` |
+| `"denied"` | the person refused: both answer `"denied"`, and the feature behind the permission refuses the way it does on a phone (`Geolocation.getCurrent` rejects `"denied"`, a push channel's `subscribe()` answers `false`) |
+| `"prompt"` | never asked: `query` answers `"prompt"`; the app's `request` (or the feature's first call) is the dialog, the person says yes, and the kind is granted from then on |
+
+For a refusal at the dialog, start the kind at `"denied"`, or set it in a step before the tap that
+asks. The answers are the device's, as on a phone: they outlive the app (a `restart` step does not
+ask again). In a flow of several `clients`, each may have `permissions` of its own in its envelope
+entry — they add to the flow's — and a `permissions` step names its client like any other step. In
+code: `createSession(js, { permissions })`, then `session.permissions(next)`.
 
 ## Declare the permissions of a published app: Info.plist and the Android manifest
 
@@ -223,8 +253,8 @@ permission, and it is declared:
 
 | kind | declared by the plugins |
 | --- | --- |
-| `camera` | `camera` (`CameraView`), `qr-scanner`, `ar`, `webrtc` |
-| `microphone` | `audio-recorder`, `speech`, `webrtc` |
+| `camera` | `camera` (`CameraView`), `qr-scanner`, `ar`, `rtc` |
+| `microphone` | `audio-recorder`, `speech`, `rtc` |
 | `location` | `geolocation` |
 | `speech` | `speech` |
 

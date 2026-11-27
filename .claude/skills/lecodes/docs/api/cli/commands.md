@@ -278,6 +278,8 @@ What a CI on another forge runs: builds the checked-out commit exactly as hub's 
 
 The token is LECODES_HUB_TOKEN (a deploy token of the project, `lcd_…`, made in its settings), else the one `lecodes hub login` stored. The project is `--project ns/name`, else the checkout's `hub` remote. The environment is `--env` (a-z, 0-9 and `-`), `main` when absent, made by hub when the name is new. The commit is HEAD; its message and author go with it, the ref and the repository URL are the CI's (CI_COMMIT_REF_NAME / GITHUB_REF_NAME, CI_PROJECT_URL / GITHUB_SERVER_URL + GITHUB_REPOSITORY) or the checked-out branch and `origin`. A commit that is deployed on that environment already is not built again.
 
+When the environment feeds the project's releases, hub names the release environment and the commit is built and uploaded once more for it, after the first deployment: a release is made of that build on the project's page. When that second build fails, the first deployment stays live and the command exits 1: run it again.
+
 | Option | Meaning |
 |---|---|
 | `--project ns/name` | the project (default: the `hub` remote's) |
@@ -303,6 +305,56 @@ Reads the `hub` git remote (added by `lecodes hub create`) to find the project, 
 lecodes hub status
 lecodes hub status --follow
 ```
+
+#### `lecodes hub keystore`
+
+The key hub signs the project's Android packages with: info, import, export
+
+hub makes a signing key at a project's first Android build and keeps it, encrypted. `info` shows its certificate fingerprints, `import` puts in the key of an app that is in a store already, `export` saves it with its passwords.
+
+```
+lecodes hub keystore info
+lecodes hub keystore import android/release.keystore --alias upload
+lecodes hub keystore export -o release.keystore
+```
+
+##### `lecodes hub keystore info`
+
+Show the project's Android signing key on hub: alias and certificate fingerprints
+
+| Option | Meaning |
+|---|---|
+| `--project ns/name` | the project (default: the `hub` remote's) |
+
+##### `lecodes hub keystore import <file>`
+
+Give hub the keystore an existing app is signed with
+
+For an app that is in a store already: its updates must be signed by the same key (for Google Play with Play App Signing, the same upload key). The file and its passwords are stored encrypted on hub. A project that has a key already refuses another one unless --replace is given: packages signed by the old key can never be updated by packages signed by the new one.
+
+| Option | Meaning |
+|---|---|
+| `--project ns/name` | the project (default: the `hub` remote's) |
+| `--alias <a>` | the key's alias in the keystore |
+| `--password <pw>` | the keystore password (else asked on the terminal) |
+| `--key-password <pw>` | the key's own password, when it differs |
+| `--replace` | replace the key the project has on hub |
+
+```
+lecodes hub keystore import android/release.keystore --alias upload
+```
+
+##### `lecodes hub keystore export`
+
+Save the project's Android signing key from hub, with its passwords
+
+Writes the keystore file and prints the lines of a project .env that `lecodes app build android` signs with. Keep both private: with them anyone can publish an update of the app.
+
+| Option | Meaning |
+|---|---|
+| `--project ns/name` | the project (default: the `hub` remote's) |
+| `-o, --out <file>` | the keystore file to write (default release.keystore) |
+| `--force` | overwrite an existing file |
 
 ## Run & test
 
@@ -698,6 +750,32 @@ Compiles the project like `desktop run` and starts it in the windowless host wit
 lecodes serve
 lecodes serve --port 7777 --max-clients 32
 lecodes serve --connect 192.168.1.10:40000
+```
+
+### `lecodes analytics`
+
+App analytics: snapshot
+
+The developer's side of app analytics. Recording is turned on in app.json ("analytics": { "key": "lak_…" }) and needs no command; `snapshot` renders the screens the service shows presses on.
+
+#### `lecodes analytics snapshot [flow…]`
+
+Render the app's screens for the analytics service to paint presses over
+
+Runs the project's flows headless (tests/*.flow.json, or the given files) and captures every named screen they reach, once: a PNG of the whole screen (a scrolling one unrolled into one tall picture) and the boxes of its named elements, those analytics names by their variable included. The pictures are uploaded to the analytics service of app.json's "analytics" (its "url", default https://analytics.le.codes) for the app's "version"; the dashboard then shows where a screen was pressed over the screen itself. A screen no flow reaches gets no picture — the dashboard draws its pressed elements as boxes.
+
+Nothing visual is ever taken on a user's device: the pictures are these renders. Uploading needs the app's read token (shown once when the app is created in the service): --token, or LECODES_ANALYTICS_TOKEN in the environment or the project's .env. The flows run as `lecodes render --script` runs them — with the project's fixtures, without the network, recording nothing — and a project with a backend gets it on an empty database of the run's own (.lecodes/test-db), so a flow that signs up can, and the data of `lecodes dev` is not touched.
+
+| Option | Meaning |
+|---|---|
+| `--token <token>` | the app's read token at the analytics service (default: LECODES_ANALYTICS_TOKEN) |
+| `--out-dir <dir>` | also write the pictures here (<screen>.png + <screen>.json) |
+| `--dry` | capture only, upload nothing (with --out-dir: look at what would be sent) |
+
+```
+lecodes analytics snapshot
+lecodes analytics snapshot tests/checkout.flow.json
+lecodes analytics snapshot --dry --out-dir shots
 ```
 
 ## Editors

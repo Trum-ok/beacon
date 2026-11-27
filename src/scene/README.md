@@ -1,8 +1,29 @@
 # scene — 3D-сцена залива
 
 Импортирует только `core/` и `scene/`. Сцену создаёт и открывает `src/boot.ts`; порядок систем —
-`Bay` → `Ships` → `Marks` → `Beam` → `Weather` → `Gulls` (после `Clock`, `Night`, `Input`). Координаты и размеры
-акватории, фонаря и гавани — `core/controls.ts`.
+`Clock` → `Framing` → `Intro` → `Finale` → `Night` → `Input` → `Bay` → `Ships` → `Marks` → `Glass` → `Beam` →
+`Weather` → `Gulls` → `NotesWall` (как цепочка в `src/boot.ts`). Координаты и размеры акватории, фонаря и гавани — `core/controls.ts`.
+
+## Карта
+
+| Файл | Что | Экспорты / события |
+|---|---|---|
+| `world.ts` | небо, луна, фонарная комната, постобработка, палитры этапов, камера, fov под экран | `createWorld`, system `Framing`, `ATMOS`, `CAMERA`, `WATER_COLOR`, `WINDOW_DEPTH`, `paintSky`, `paintMoon`, `grade`, `fogOptions`, `showLantern`, `fitFov`, `setFov`, `hex`; пишет `viewport` |
+| `shore.ts` | берег снаружи маяка (башня, мыс, вода) и полёт камеры по ключам | `shore(scene)` → `Shore`, `fly(cam, path, k)`, `Key`, `V3` |
+| `intro.ts` | проезд камеры к фонарной комнате на `phase` = `intro` | system `Intro`; зовёт `endIntro("end")` |
+| `finale.ts` | пролёт рассвета к пейзажу с маяком, солнце | system `Finale`; шлёт `landscape` |
+| `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam` |
+| `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
+| `ships.ts` | лодки: появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn` |
+| `weather.ts` | атмосфера этапа, вода-волна, дождь, молния, туман | system `Weather`, `waveTime` |
+| `marks.ts` | где на экране цели немых подсказок (лодка, ворота) | system `Marks` (после `Ships`); единственный писатель `marks` |
+| `glass.ts` | стекло фонарной: дождь заливает, мах протирает (#90) | system `Glass` (перед `Beam`); писатель `glass`; шлёт `glass` |
+| `notes-wall.ts` | стена записок прошлых ночей (#91) | system `NotesWall` |
+| `gulls.ts` | стайка чаек по этапу, отзываются на луч | system `Gulls`, `GULLS`; шлёт `gull` |
+
+Подробно — ниже, тесты — в конце.
+
+## Файлы
 
 - `world.ts` — `createWorld()`: ночной залив из фонарной комнаты — небо-купол `sky` (тёмный зенит,
   светлый горизонт; радиус дальше `FOG.cutoff` — туман его не трогает), луна `moon` с ореолом `moon-glow`,
@@ -132,8 +153,17 @@
     от номера удара) в первые доли вспышки. Удар — первые `FLASH.peakFrames` = 3 кадра засветка неба и кадра
     сильнее, свет ×2: вспышку видно и на записи. `[evt] flash on` / `flash off`. Корабли и скалы на вспышке
     показывают сами (`bay.ts`, `ships.ts` читают `flash`).
+- `gulls.ts` — system `Gulls` (перед `NotesWall`): стайка из `GULLS.max` чаек `gull-<i>` — тельце `gull-body`, крылья
+  `gull-wing` на шарнирах, хвост `gull-tail` (процедурные, белёсые с лёгким свечением, без теней; размах
+  `GULLS.span`). Кружат над серединой залива по сиду и игровым часам; рывками машут, между ними парят.
+  Сколько над заливом — `GULLS.perStage` (тихо 5, туман 2, дождь 1, шторм 0, рассвет 6): лишние улетают вверх
+  к горизонту, недостающие прилетают (`[evt] gulls n=`). Ночью чайка в пятне луча (`beamRadius × litRadius`)
+  становится тёплой белой, вспархивает и шлёт `gull` (крик — `audio`, не чаще `cryGap` на чайку;
+  `[evt] gull <i> lit`).
 
-Тесты: `finale` — ночь ×30 до рассвета: `finale fly` и счёт сразу, через ~8 с `finale land`, журнал и
+## Тесты
+
+`finale` — ночь ×30 до рассвета: `finale fly` и счёт сразу, через ~8 с `finale land`, журнал и
 «Ещё ночь» (кадры `finale-fly`, `finale-landscape` — пейзаж смотреть `lecodes render --desktop --script
 tests/finale.flow.json --width 844 --height 390 --frames 1`), «Ещё ночь» → `finale off` и новая ночь;
 `intro` — проезд (`intro play`, середина без фразы) → `intro end` → старт → касание → `night`;
@@ -162,13 +192,6 @@ F ×30 до `[evt] rain 0.05`, кадр на ×1), шторм (`weather-storm`, 
 недошедшие `waited`. Кадры `ships-*.png` —
 `lecodes render --desktop --script tests/ships.flow.json --width 844 --height 390 --frames 1`
 (на desktop тайминги иные — проверки там мягче: `dawn saved=`, `waited x=`); путь пятна завязан на
-сид 7, `HARBOR` и `ROCKS` — меняя их, перепроверить `guide` (`device/input.ts`).
-
-- `gulls.ts` — system `Gulls` (последней): стайка из `GULLS.max` чаек `gull-<i>` — тельце `gull-body`, крылья
-  `gull-wing` на шарнирах, хвост `gull-tail` (процедурные, белёсые с лёгким свечением, без теней; размах
-  `GULLS.span`). Кружат над серединой залива по сиду и игровым часам; рывками машут, между ними парят.
-  Сколько над заливом — `GULLS.perStage` (тихо 5, туман 2, дождь 1, шторм 0, рассвет 6): лишние улетают вверх
-  к горизонту, недостающие прилетают (`[evt] gulls n=`). Ночью чайка в пятне луча (`beamRadius × litRadius`)
-  становится тёплой белой, вспархивает и шлёт `gull` (крик — `audio`, не чаще `cryGap` на чайку;
-  `[evt] gull <i> lit`). Flow `gulls`: стайка на старте, чайка в луче и крик, ускорение — улёт в тумане
-  (`n=2`), шторм без чаек (`n=0`), рассвет (`n=6`).
+сид 7, `HARBOR` и `ROCKS` — меняя их, перепроверить `guide` (`device/input.ts`);
+`gulls` — стайка на старте, чайка в луче и крик, ускорение — улёт в тумане (`n=2`), шторм без чаек
+(`n=0`), рассвет (`n=6`).

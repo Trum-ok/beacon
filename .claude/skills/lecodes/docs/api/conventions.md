@@ -290,8 +290,8 @@ line names them with these words:
   le.codes and Focus and in `lecodes dev --web`.
 - **the le.codes viewer app** — the iOS / Android app that runs a project from le.codes by its link
   or QR code (and `lecodes dev`): where an app built in Focus runs on a phone. It has the full
-  engine and every first-party plugin but WebRTC, whether `app.json` lists them or not; its iOS App
-  Clip also leaves out the map.
+  engine and every first-party plugin but Sign in with Apple and Health, whether `app.json` lists
+  them or not; its iOS App Clip also leaves out the map, Face ID (`Biometrics`) and calls (`rtc`).
 - **headless tests** — `lecodes render` and `lecodes test`: the runtime in Bun, without a GPU or
   plugins (`--sim` runs a flow on the windowless desktop host instead).
 
@@ -350,7 +350,7 @@ The engine's checks:
 | `Input.gamepad(i).rumble()` returning `false` | gamepad rumble | everywhere but a USB pad on macOS |
 
 A plugin's check is true where the host has the plugin and `app.json` `"plugins"` lists it (the
-le.codes viewer app has them all but WebRTC):
+le.codes viewer app has them all but Sign in with Apple and Health):
 
 | Check | Feature | False on |
 |---|---|---|
@@ -365,12 +365,12 @@ le.codes viewer app has them all but WebRTC):
 | `Push.supported` | push notifications | desktop, the web, the web player, headless tests |
 | `QRScanner.supported` | scanning QR codes | desktop, headless tests, Safari and Firefox |
 | `SpeechRecognizer.supported` | dictation | desktop, headless tests, Firefox |
-| `RTCPeerConnection.supported`, `mediaDevices.supported`, `RTCVideoView.supported` | WebRTC calls | desktop, headless tests, the le.codes viewer app |
+| `RtcConnection.supported`, `RtcMedia.supported`, `RTCVideoView.supported`, `UIRTCVideoNode.supported` | calls: audio, video, data channels | desktop, headless tests, the iOS App Clip, a web page that is not https or localhost; `UIRTCVideoNode` in the web player too |
 | `Service.supported(name)`, `NativeView.supported(name)` (`NativeView.version(name)`: 0) | a service or a view of the app's own native code | every host that registered none of that name |
 
 Without the check a plugin fails loudly: its promise methods reject, a view's `open()` throws
 (`MapView`, `WebView`, `NativeView`) or rejects (`CameraView`, `QRScanner`, `ARScene`), and
-`new RTCPeerConnection()` throws; a listener (`Push.addEventListener`) is kept and never called.
+`new RtcConnection()` throws; a listener (`Push.addEventListener`) is kept and never called.
 `device.vibrate()`, `device.setPreciseTouch()` and `device.statsOverlay` (reads `false`) need no
 check: they do nothing where the host has none. `Lightmap.baking` / `NavMesh.baking` are not host
 checks: they are true while `lecodes lightmap bake` / `lecodes navmesh bake` runs the app.

@@ -80,6 +80,7 @@
 - api/plugins/map-view.md — MapView
 - api/plugins/push.md — Push notifications
 - api/plugins/qrscanner.md — QRScanner
+- api/plugins/rtc.md — RTC calls
 - api/plugins/service.md — Service
 - api/plugins/speech.md — SpeechRecognizer
 - api/plugins/torch.md — Torch

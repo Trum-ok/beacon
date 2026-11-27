@@ -3,14 +3,15 @@
 # по именам (thought*) или * — все>. Подходят все строки, flow объединяются.
 # Без строки в карте: tests/X.flow.json и tests/X.fixtures.json → X сами; файл из src/, которого нет
 # в карте, → все flow; остальное (доки, .claude/, assets кроме звука) — только tsc.
-# Новый flow — дописать его сюда к областям, которые он проверяет. Flow, которого ещё нет, пропускается:
-# имена ниже — из задач эпика Must (README областей).
+# Новый flow — дописать его сюда к областям, которые он проверяет (и строкой в README области).
+# Flow, которого нет, пропускается.
 
 main.ts                 *
 src/boot.ts             *
 src/core/*              *
 
-src/device/*            smoke input night beam video*
+# сценарии guide/hold из device/input.ts ведут ships, sound, weather, gulls
+src/device/*            smoke input night beam ships sound weather gulls video*
 src/device/haptics.ts   sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport

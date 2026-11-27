@@ -9,7 +9,7 @@ description: Файлы ассетов LeCodes: FBX/Mixamo → GLB (`lecodes ass
 README пакета (`~/.lecodes/peers/node_modules/lecodes-assets/README.md`) и
 `docs/api/cookbook/ai-generated-assets.md`. **Всё проверено на этой машине** (в песочнице, на
 сгенерированных локально GLB/FBX — настоящих Mixamo/Kenney-файлов не было), **кроме помеченного (док.)**.
-Чего нет на машине (KTX-Software, cmgen, ffmpeg без libvorbis) — «Окружение» в skill `lecodes`.
+Чего нет на машине (KTX-Software, ffmpeg без libvorbis) — «Окружение» в skill `lecodes`.
 Рядом: `reference/commands.md` — все подкоманды и флаги; `reference/ASSETS.md` — шаблон реестра
 лицензий; `reference/build-assets.sh` — шаблон скрипта конвейера (все команды ниже, рецепты ffmpeg).
 Код сцены (Model/Animator, свет, террейн и foliage в коде, проверка 3D-кадра) → skill `lecodes-3d`;
@@ -24,6 +24,9 @@ assets/<имя>/<имя>.glb   готовое, прошло doctor — толь�
 assets/env/ assets/terrain/ assets/sfx/
 ASSETS.md                реестр прав: строка на каждый сторонний файл
 ```
+
+В «Маяке»: модели — `assets/models/*.glb`, звук — `assets/audio/` (сборка — `_raw/audio/build-audio.sh`,
+синтез — `_raw/audio/gen_sfx.py`), шрифты — `assets/fonts/`, исходники пака — `_raw/harbour-kit/`.
 
 Игра грузит только файлы с `✅ VALID` от doctor; исходники не кладутся в `assets/`; путь в
 `asset('./…')` — литерал, нет файла = ошибка сборки (`asset not found: ./x.glb (main.ts:3)`) →

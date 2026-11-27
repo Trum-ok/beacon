@@ -878,7 +878,7 @@ err.ai?: AiErrorCode                                         // app: on RpcError
 | `credits` | the project's owner has no AI credits left | 402 |
 | `budget` | the project's daily AI limit is spent ([Data → AI](#model)) | 402 |
 | `busy` | too many requests at once — from this caller or the project (8 at once); the same request can go a little later | 429 |
-| `unavailable` | the AI service is temporarily unavailable — try again later. A local backend (`lecodes dev`, `lecodes test`) gets it for every request: AI runs on le.codes | 503 |
+| `unavailable` | the AI service is temporarily unavailable — try again later. On your machine (`lecodes dev`, `lecodes call`) AI answers once you ran `lecodes login` and the folder is linked to a le.codes project (`lecodes link` / `lecodes clone`) — the project's owner pays, as for the deployed backend; without either, and in every `lecodes test` run, each request gets this code, and the message says which it is | 503 |
 | `incomplete` | no whole answer: a typed answer that is not a whole `T`; a chat's answer that was not written; the model still calling tools after 8 rounds or 24 calls | 502 |
 | `limit` | `chat.send` only: the person sent the most messages a day allows (100) | 429 |
 | `invalid` | the request is wrong — your code's mistake, the message says what | 500 `Internal error`, no `ai` |

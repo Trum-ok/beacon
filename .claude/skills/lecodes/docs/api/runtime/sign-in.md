@@ -206,8 +206,9 @@ export async function signInWithCode(email: string, code: string): Promise<Me> {
 - The first sign-in of an address makes its account: the user's row is inserted with its defaults
   (`name: ""` above). Ask for the rest afterwards.
 - The code is typed on the device that asked for it. It lives 10 minutes and takes 5 wrong tries.
-- `sendCode` always resolves for a well-formed address — it doesn't tell whether an account
-  exists.
+- `sendCode` resolves for any well-formed address once the code is mailed — it doesn't tell
+  whether an account exists. When the letter could not be sent it rejects with 503 (the reason is
+  in the server console), and the person may ask again at once.
 - Under `lecodes dev` and the other [local runs](https://le.codes/docs/api/runtime/server-functions.md#where-it-runs) nothing is
   mailed: the code is printed in the terminal, and `000000` signs any address in.
 
@@ -215,6 +216,7 @@ export async function signInWithCode(email: string, code: string): Promise<Me> {
 |---|---|---|
 | 429 | `Try again in 30 s` | a second code for the address within 30 seconds |
 | 429 | `Too many codes requested — try again later` | more than 3 in 10 minutes |
+| 503 | `Could not send the sign-in code — try again later` | the letter did not go out |
 | 400 | `Code expired — request a new one` | no code was sent from this device, or it is older than 10 minutes |
 | 400 | `Invalid code` | |
 | 429 | `Too many attempts — request a new code` | 5 wrong tries |
@@ -343,9 +345,9 @@ export async function deleteAccount() {
   [channel](https://le.codes/docs/api/runtime/server-functions.md#channels) by itself, and is kept on the device between launches.
 - After a sign-in or a sign-out, the app's channel subscriptions are asked again for the new
   user by themselves.
-- A project with [push channels](https://le.codes/docs/api/plugins/push.md) asks the device's permission for notifications
-  after a sign-in, by itself: a user's devices are the sessions they are signed in on, and a sign-out
-  stops their notifications.
+- A [push channel by user](https://le.codes/docs/api/plugins/push.md#to-a-signed-in-user-groupbyuser) (`groupByUser()`) is subscribed to after the sign-in — `subscribe()`, where the device's permission for notifications is asked: a user's devices are the
+  sessions they are signed in on and subscribed from, and a sign-out stops their notifications by
+  itself.
 - The server's `ApiError`s arrive as `RpcError`: show `e.message` for a 4xx, treat 401 on any call
   as "signed out" (the session was revoked from another device).
 

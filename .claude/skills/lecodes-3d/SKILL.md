@@ -6,6 +6,7 @@ description: 3D на LeCodes: Scene (небо, туман, IBL, свет, тен
 # LeCodes 3D
 
 Сначала ядро — skill `lecodes` (машина, verify.sh, правила SDK). Здесь только 3D.
+**Сигнатуры 3D (перф, экран↔мир, меши, материалы) — сначала `reference/api-map.md`, потом grep.**
 Пути доков — от `.claude/skills/lecodes/docs/`; точные сигнатуры 3D — `.lecodes/types/types/gl/`
 (`Scene.d.ts`, `Light.d.ts`, `Particles.d.ts`, `terrain/`, `physics/`, `animation/`…). **Типы новее
 доков**: при расхождении верить типам (пример — `sun.direction`, §5). Каждая страница доков кончается

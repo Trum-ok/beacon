@@ -95,7 +95,8 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
   `platform = web`, датчиков нет.
 - Симулятор не держать запущенным надолго (`--time N --png` — разовый прогон). LeCodes app в
   симулятор здесь не ставился — `dev --ios` не проверен. adb на этом Маке нет → Android только по QR.
-- Публикация (проверено 2026-11-26, #10): `lecodes link --name "…"` (создаёт проект, файлы репо не
+- Публикация «Маяка» — только из `larp-publish` (`CLAUDE.md`, «Параллельные сессии»), `link` не делать.
+  Как заводили проект (2026-11-26, #10): `lecodes link --name "…"` (создаёт проект, файлы репо не
   трогает) → `lecodes push --publish -m "…"` — ~4 с, `✓ Published 1.0.0 · https://<handle>.le.codes`
   + `QR https://le.codes/qr/<handle>`; каждый publish обновляет ту же ссылку у всех.
   - Компьютер: страница с QR, кнопками сторов и телефоном в рамке (iframe

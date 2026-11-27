@@ -250,9 +250,10 @@ There is no support flag: where a host has no media players, every call does not
 throws.
 
 - **iOS** — the Ring/Silent switch mutes `AudioPlayer`, `VideoPlayer` and game audio: the app
-  keeps iOS's default audio session. Once the app has recorded (`AudioRecorder`), listened
-  (`SpeechRecognizer`) or made a call (`webrtc`), the session is a recording one and the switch no
-  longer mutes it.
+  keeps iOS's default audio session. Once the app has recorded (`AudioRecorder`) or listened
+  (`SpeechRecognizer`), the session is a recording one and the switch no longer mutes it; a call
+  (`RtcConnection`, the `rtc` plugin) holds a recording session only while its audio runs, and gives
+  the app's back when it stops.
 - **Desktop** (Windows, macOS, Linux) plays both kinds but reports no position and no end: `time`
   and `duration` read 0, setting `time` does nothing (so `stop()` only pauses, and a tap during a
   sound does not restart it), `completed` / `loopReached` never fire — a finished player still
