@@ -1,0 +1,9 @@
+{
+  "name": "smoke",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "frames": 30, "screenshot": "smoke.png" }
+  ]
+}
