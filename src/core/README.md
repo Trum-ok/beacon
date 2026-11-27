@@ -15,7 +15,7 @@
   и качания кораблей (`scene/ships.ts`); числа — `WAVE`.
 - `report.ts` — типы `ShipState`, `ShipInfo`, `NightReport`, `Dawn`, `DawnNotes`; без SDK — его
   импортирует и `ai/*.server.ts`.
-- `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `startNight(seed?)`, `continueNight()`,
+- `night.ts` — ночь-дуга: таблица `STAGES`, `NIGHT_LENGTH`, `startNight(seed?)`, `pauseNight(why)`, `continueNight()`,
   system `Night` (после `Clock`). Подробно — ниже.
 
 ## Ночь-дуга (`night.ts`)
@@ -37,8 +37,9 @@
   `scene/ships.ts` сам по событию `dawn`** (`fleet` пишет только он). Пустой флот — «спасено 0 из 0».
 - Рекорд `best` — `localStorage` `mayak.best` (версия 1), читается при загрузке модуля, пишется на
   рассвете, если побит.
-- Пауза: событие `pause` в `night` → `phase` = `paused` (`[evt] pause`), ночь стоит. `resume` фазу не
-  трогает — HUD показывает «продолжить», касание → `continueNight()` → `night`, `[evt] continue`, `recenter`.
+- Пауза: `pauseNight("menu")` (кнопка паузы в HUD, Escape / P) или событие `pause` (`app` свёрнуто) → `phase` = `paused`
+  (`[evt] pause menu|app`), ночь стоит. `resume` фазу не трогает — меню паузы в HUD: «Продолжить» →
+  `continueNight()` → `night`, `[evt] continue`, `recenter`; «Новая ночь» → `startNight()`.
 - Разработка и тесты: клавиша **F** — ускорение ×30 (`setSpeed`) и обратно; `[evt] speed x30`.
   Шаг `clock` во flow ночь не двигает: 3D-системы прыжок часов не видят.
 - `clock.ts` — игровые часы `clock.dt` / `clock.now` / `clock.frame` / `reset()` /

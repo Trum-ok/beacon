@@ -130,12 +130,16 @@ Input.on("keydown", (e) => {
   if (e.code === "KeyF") setSpeed(speed.value === 1 ? FAST : 1)
 })
 
-// приложение свернули — ночь встаёт; вернули — ждёт «продолжить» (HUD)
-bus.on("pause", () => {
+/** Пауза: ночь встаёт, на экране меню паузы (`ui/hud.ts`). `menu` — кнопка паузы в HUD или Escape,
+ *  `app` — приложение свернули. Только из `phase` = `night`. */
+export const pauseNight = (why: "menu" | "app"): void => {
   if (phase.value !== "night") return
   phase.value = "paused"
-  evt("pause")
-})
+  evt("pause", why)
+}
+
+// приложение свернули — ночь встаёт; вернули — ждёт «продолжить» (HUD)
+bus.on("pause", () => pauseNight("app"))
 
 /** Рассвет: итог из `fleet`, событие `dawn`, рекорд. Кто не дошёл (`lost` / `lit`), в итоге —
  *  `waited`; `scene/ships.ts` по событию `dawn` сам переводит их в `waited`. */

@@ -1,0 +1,20 @@
+{
+  "name": "pause",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "frames": 75, "expect": { "node": "pause", "text": "в гавани 0" }, "screenshot": "pause-hud.png" },
+    { "tap": "pause", "expect": { "log": "[evt] pause menu", "node": "continue", "text": "Ночь ждёт", "notNode": "pause" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 120, "expect": { "text": "в гавани 0 · тихо", "node": "restart" }, "screenshot": "pause-menu.png" },
+    { "tap": "continue", "expect": { "log": "[evt] continue", "notText": "Ночь ждёт" } },
+    { "frames": 1, "expect": { "node": "hud-docked" }, "screenshot": "pause-back.png" },
+    { "frames": 1, "expect": { "node": "pause" } },
+    { "frames": 60, "expect": { "log": "[evt] stage fog" } },
+    { "key": "Escape", "ms": 16, "expect": { "log": "[evt] pause menu", "text": "Ночь ждёт" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "tap": "restart", "expect": { "log": "[evt] night", "notText": "Ночь ждёт" } },
+    { "frames": 2, "expect": { "node": "hud-weather", "text": "Тихо" } }
+  ]
+}

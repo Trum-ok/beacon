@@ -1,7 +1,7 @@
-// HUD ночи: «в гавани N» ненавязчиво в углу, название этапа мягко всплывает при смене;
-// экран «продолжить» на паузе (касание → `continueNight()` → `recenter`).
+// HUD ночи: кнопка паузы и «в гавани N» ненавязчиво в углу, название этапа мягко всплывает при смене;
+// меню паузы: «Продолжить» → `continueNight()` → `recenter`, «Новая ночь» → `startNight()`.
 import { bus, type Stage } from "../core/events"
-import { continueNight, STAGES } from "../core/night"
+import { continueNight, pauseNight, startNight, STAGES } from "../core/night"
 import { docked, flash, nightTime, phase, stage } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
@@ -35,17 +35,37 @@ const WEATHER_BADGE: Record<Stage, [string, string]> = {
 export const mountHud = (scene: Scene): void => {
   const inNight = () => phase.value === "night" || phase.value === "paused"
 
-  // «в гавани N» — левый верхний угол, полупрозрачная плашка; касания проходят в сцену
+  // кнопка паузы — левый верхний угол, круглая, как плашки; касание забирает палец у сцены
+  const bar = () => UIBox().style({ width: 4, height: 14, borderRadius: 2, bgColor: "#ffe3a8", mx: 2 })
+  const pauseBtn = UIButton(bar(), bar())
+    .named("pause")
+    .style({
+      width: 40, height: 40, borderRadius: 20, bgColor: "rgba(10,20,44,0.45)",
+      flexDirection: "row", alignItems: "center", justifyContent: "center", mr: 8,
+    })
+    .onClick(() => {
+      pauseBtn.animateTo({ transform: ["scale(1)", "scale(0.88)", "scale(1)"], duration: 220 })
+      pauseNight("menu")
+    })
+  // разработка и desktop: Escape / P — тоже пауза
+  Input.on("keydown", (e) => {
+    if (e.code === "Escape" || e.code === "KeyP") pauseNight("menu")
+  })
+
+  // «в гавани N» — рядом с паузой, полупрозрачная плашка; касания проходят в сцену
   const harbor = UIWidget(
-    UIText(() => `в гавани ${docked.value}`)
-      .named("hud-docked")
-      .style({
-        fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8",
-        bgColor: "rgba(10,20,44,0.45)", px: 12, py: 5, borderRadius: 14,
-      }),
+    UIRow(
+      pauseBtn,
+      UIText(() => `в гавани ${docked.value}`)
+        .named("hud-docked")
+        .style({
+          fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8",
+          bgColor: "rgba(10,20,44,0.45)", px: 12, py: 5, borderRadius: 14,
+        }),
+    ).style({ alignItems: "center" }),
   ).style({
-    top: "max(safe-top, 12px)", left: SIDE_L,
-    display: () => (inNight() ? "flex" : "none"),
+    top: "max(safe-top, 8px)", left: SIDE_L,
+    display: () => (phase.value === "night" ? "flex" : "none"),
   })
 
   // «до рассвета M:SS» — правый верхний угол, напротив «в гавани N»: дорожка ночи от вечера к утру,
@@ -118,7 +138,7 @@ export const mountHud = (scene: Scene): void => {
   })
   const stageWidget = UIWidget(card).style({
     // по центру свободного неба между «в гавани N» и плашкой ночи — не наползает на них
-    top: 8, left: 150, right: 270, alignItems: "center",
+    top: 8, left: 200, right: 270, alignItems: "center",
     display: () => (phase.value === "night" ? "flex" : "none"),
   })
   bus.on("stage", (s) => {
@@ -130,20 +150,31 @@ export const mountHud = (scene: Scene): void => {
     card.animateTo({ opacity: [0, 1, 1, 1, 0], transform: ["translateY(8px)", "translateY(0px)", "translateY(0px)", "translateY(0px)", "translateY(-6px)"], duration: 3600 })
   })
 
-  // «продолжить» на паузе — весь экран, одно касание
-  const resume = UIWidget(
-    UIButton(
-      UIText("Ночь ждёт").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 36, color: "#ffe3a8" }),
-      UIText("Держи телефон перед собой и коснись — продолжим").style({
-        fontFamily: body, fontSize: 20, fontWeight: 700, color: "#f2f5ff", mt: 10, textAlign: "center",
-      }),
-    )
-      .named("continue")
+  // меню паузы — ночь стоит, залив виден под вуалью: продолжить или начать новую ночь
+  const menuBtn = (label: string, primary: boolean) =>
+    UIButton(UIText(label).style({ fontFamily: body, fontSize: 18, fontWeight: 700, color: primary ? "#1a2448" : "#ffe3a8" }))
       .style({
-        flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", px: 32,
-        bgColor: "rgba(8,16,38,0.72)",
+        height: 48, px: 28, borderRadius: 24, mx: 8, justifyContent: "center", alignItems: "center",
+        bgColor: primary ? "#ffd27a" : "rgba(255,227,168,0.08)",
+        borderWidth: primary ? 0 : 2, borderColor: "rgba(255,227,168,0.7)",
       })
-      .onClick(() => continueNight()),
+  const resume = UIWidget(
+    UIColumn(
+      UIText("Ночь ждёт").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 36, color: "#ffe3a8" }),
+      UIText(() => `в гавани ${docked.value} · ${WEATHER_BADGE[stage.value][0].toLowerCase()}`).style({
+        fontFamily: body, fontSize: 16, fontWeight: 700, color: "rgba(255,244,220,0.7)", mt: 4,
+      }),
+      UIText("Держи телефон перед собой — продолжим").style({
+        fontFamily: body, fontSize: 18, fontWeight: 700, color: "#f2f5ff", mt: 14, textAlign: "center",
+      }),
+      UIRow(
+        menuBtn("Продолжить", true).named("continue").onClick(() => continueNight()),
+        menuBtn("Новая ночь", false).named("restart").onClick(() => startNight()),
+      ).style({ mt: 22, justifyContent: "center", flexWrap: "wrap" }),
+    ).style({
+      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", px: 32,
+      bgColor: "rgba(8,16,38,0.72)",
+    }),
   ).style({
     top: 0, left: 0, right: 0, bottom: 0,
     display: () => (phase.value === "paused" ? "flex" : "none"),

@@ -19,7 +19,7 @@ src/scene/bay.ts        ships night video*
 src/scene/ships.ts      ships night video*
 src/scene/weather.ts    weather
 src/scene/intro.ts      intro intro-skip night
-src/ui/*                night
+src/ui/*                night pause
 src/ui/dawn.ts          dawn* viewport
 src/ui/crank.ts         crank
 src/ui/start.ts         intro intro-skip input beam viewport
