@@ -1,14 +1,14 @@
 // Луч и пятно: светящийся луч от фонаря (`LAMP`) к пятну (`spot`) с затуханием по длине, прожектор
-// на воде и мягкое пятно-ореол; радиус и яркость — от завода (`lamp`, `beamRadius`). Туман — плотность
-// от `weather.fog`, молния (`flash`) его прореживает (`fogOptions` из `world.ts`).
+// на воде и мягкое пятно-ореол; радиус и яркость — от завода (`lamp`, `beamRadius`). Туман по этапу
+// ведёт `weather.ts`.
 // Луч — плоская трапеция вдоль оси «фонарь → пятно», повёрнутая к камере (так у неё мягкие края, а у
 // цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
 import { clock } from "../core/clock"
 import { BEAM, LAMP, WAVE, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
-import { flash, lamp, spot, weather } from "../core/state"
-import { CAMERA, fogOptions } from "./world"
+import { lamp, spot, weather } from "../core/state"
+import { CAMERA } from "./world"
 
 const LIGHT = {
   /** Тёплый свет лампы (sRGB). */
@@ -26,6 +26,14 @@ const LIGHT = {
   pulseBright: 0.7,
   pulseWide: 0.18,
   pulseTime: 0.35,
+  /** У ближнего края (глубина от камеры `nearDepth` м) ореол сжимается до радиуса «в луче» (×1/halo),
+   *  к `fullDepth` м — во всю ширину: иначе вблизи пятно растягивается на угол кадра. */
+  nearDepth: 17,
+  fullDepth: 36,
+  /** Предел раствора прожектора, °: вблизи он иначе заливает пол-кадра. */
+  maxAngle: 44,
+  /** У бокового края ореол сжимается по косинусу угла от оси кадра, но не меньше этой доли. */
+  minSide: 0.55,
 }
 
 /** Текстура луча: u — поперёк (мягкие края), v — вдоль (0 у фонаря, 1 у пятна; тускнеет к пятну). */
@@ -101,13 +109,12 @@ const spotTexture = (): Texture => {
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
-/** Рисует луч и пятно по `spot` и `lamp`, ведёт туман по `weather.fog` и `flash` — только читает их
+/** Рисует луч и пятно по `spot` и `lamp` — только читает их
  *  (пишут `device/input.ts` и `core/night.ts`). Подключает `src/boot.ts`. */
 export class Beam extends System<"beam"> {
   private cone!: Mesh
   private disc!: Mesh
   private light!: Light
-  private fogKey = ""
   private brightKey = -1
   /** Вспышка луча на оборот рукояти, 1 → 0 за `LIGHT.pulseTime` — даже при полном заводе. */
   private pulse = 0
@@ -136,14 +143,6 @@ export class Beam extends System<"beam"> {
   update(): void {
     if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - clock.dt / LIGHT.pulseTime)
     this.place()
-    // туман — только при заметной перемене (setFog каждый кадр не нужен)
-    const fog = Math.round(weather.value.fog * 100)
-    const fl = Math.round(flash.value * 20)
-    const key = fog + ":" + fl
-    if (key !== this.fogKey) {
-      this.fogKey = key
-      this.scene.setFog(fogOptions(fog / 100, fl / 20))
-    }
   }
 
   /** Конус, прожектор и пятно — к текущему `spot`, радиус и яркость — от `lamp`. */
@@ -169,10 +168,15 @@ export class Beam extends System<"beam"> {
     // над гребнями: волна шторма (`WAVE`) иначе перекрывает пятно
     const amp = WAVE.calmAmp + (WAVE.stormAmp - WAVE.calmAmp) * Math.max(0, Math.min(1, weather.value.wind))
     this.disc.position = [s.x, 0.06 + amp, s.z]
-    this.disc.scale = [R * 2 * LIGHT.halo, 1, R * 2 * LIGHT.halo]
+    const depth = CAMERA.at[2] - s.z
+    const t = Math.max(0, Math.min(1, (depth - LIGHT.nearDepth) / (LIGHT.fullDepth - LIGHT.nearDepth)))
+    // у боковых краёв широкий кадр растягивает пятно ~1/cos² угла от оси — сжимаем
+    const side = Math.cos(Math.atan2(Math.abs(s.x - CAMERA.at[0]), Math.max(1, depth)))
+    const halo = (1 + (LIGHT.halo - 1) * t) * Math.max(LIGHT.minSide, side)
+    this.disc.scale = [R * 2 * halo, 1, R * 2 * halo]
 
     this.light.lookAt([s.x, 0, s.z])
-    this.light.angle = Math.min(120, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
+    this.light.angle = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
 
     // яркость от завода: тусклый, но не гаснет
     const k = beamRadius(lamp.value) / BEAM.radius // dimFloor…1
