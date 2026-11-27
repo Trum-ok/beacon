@@ -7,7 +7,7 @@
 import { clock } from "../core/clock"
 import { BEAM, LAMP, WAVE, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
-import { lamp, spot, weather } from "../core/state"
+import { lamp, phase, spot, weather } from "../core/state"
 import { CAMERA, WINDOW_DEPTH } from "./world"
 
 const LIGHT = {
@@ -109,6 +109,9 @@ const spotTexture = (): Texture => {
   return Texture.fromPixels(N, N, px)
 }
 
+/** с — за сколько фонарь гаснет на рассвете. */
+const DAWN_OUT = 2.5
+
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
 /** Рисует луч и пятно по `spot` и `lamp` — только читает их
@@ -120,6 +123,8 @@ export class Beam extends System<"beam"> {
   private brightKey = -1
   /** Вспышка луча на оборот рукояти, 1 → 0 за `LIGHT.pulseTime` — даже при полном заводе. */
   private pulse = 0
+  /** Рассвет: фонарь гаснет, 1 → 0 за `DAWN_OUT` с (снаружи на пролёте `finale.ts` луча уже нет). */
+  private lit = 1
 
   protected onAttach(): void {
     const scene = this.scene
@@ -144,6 +149,14 @@ export class Beam extends System<"beam"> {
 
   update(): void {
     if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - clock.dt / LIGHT.pulseTime)
+    // часы ночи на рассвете могут идти ×30 (F) — гасим по времени кадра SDK
+    const on = phase.value === "dawn" ? Math.max(0, this.lit - Time.dt / DAWN_OUT) : 1
+    if (on !== this.lit) {
+      this.lit = on
+      this.brightKey = -1
+      for (const m of [this.cone, this.disc, this.light]) m.visible = on > 0
+    }
+    if (on <= 0) return
     this.place()
   }
 
@@ -186,9 +199,9 @@ export class Beam extends System<"beam"> {
     // яркость от завода: тусклый, но не гаснет
     const k = beamRadius(lamp.value) / BEAM.radius // dimFloor…1
     const bright = Math.round(k * 50) * 100 + Math.round(p * 20)
-    if (bright !== this.brightKey) {
+    if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright
-      const kk = Math.round(k * 50) / 50
+      const kk = (Math.round(k * 50) / 50) * this.lit
       const pp = Math.round(p * 20) / 20
       this.light.intensity = LIGHT.lumens * kk * (1 + LIGHT.pulseBright * pp)
       this.cone.material.color = "#ffffff" + hex2(255 * Math.min(1, kk + 0.4 * pp))

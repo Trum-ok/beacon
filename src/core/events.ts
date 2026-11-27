@@ -31,6 +31,8 @@ export type GameEvents = {
   lampLow: () => void
   /** Рассвет: итог готов (`report` уже в `core/state.ts`). Шлёт `core/night.ts`; ловят ui, ai. */
   dawn: () => void
+  /** Пролёт рассвета сел на пейзаж с маяком. Шлёт `scene/finale.ts`; ловит ui (итог проявляет журнал). */
+  landscape: () => void
   /** Приложение свернули / вернули. Шлёт `device/lifecycle.ts`; ночь встаёт / продолжается. */
   pause: () => void
   resume: () => void

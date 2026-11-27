@@ -11,6 +11,7 @@ import { Input } from "./device/input"
 import { installLifecycle } from "./device/lifecycle"
 import { Bay } from "./scene/bay"
 import { Beam } from "./scene/beam"
+import { Finale } from "./scene/finale"
 import { Gulls } from "./scene/gulls"
 import { Intro } from "./scene/intro"
 import { Ships } from "./scene/ships"
@@ -29,6 +30,7 @@ export const boot = (): void => {
     .system(Clock) // игровые часы — первыми в кадре
     .system(Framing) // размер экрана → `viewport`, fov под аспект
     .system(Intro) // проезд камеры к фонарной комнате (`phase` = `intro`)
+    .system(Finale) // пролёт рассвета к пейзажу с маяком (`phase` = `dawn`)
     .system(Night) // дуга ночи: этап, погода, молнии, рассвет → `core/state.ts`
     .system(Input) // наклон / палец / сценарий → `spot`
     .system(Bay) // скалы по сиду и гавань

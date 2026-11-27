@@ -8,8 +8,8 @@
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 1, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
     { "expect": { "log": "[ai] dawn source=ai" } },
-    { "frames": 30, "expect": { "log": "[ai] dawn notes=4 source=ai", "node": "dawn-note-2", "notNode": "dawn-note-3", "text": "В тумане думал, заночуем в море." } },
-    { "expect": { "text": "и ещё 1 записка" }, "screenshot": "dawn-ai.png" },
+    { "frames": 30, "expect": { "log": "[ai] dawn notes=4 source=ai", "node": "dawn-note-1", "notNode": "dawn-note-2", "text": "Шли на луч, как по ниточке." } },
+    { "frames": 520, "expect": { "log": "[evt] finale land", "text": "и ещё 2 записки" }, "screenshot": "dawn-ai.png" },
     { "tap": "again", "expect": { "log": "[evt] night" } },
     { "frames": 2, "expect": { "notNode": "dawn-note-0", "node": "hud-docked" } }
   ]

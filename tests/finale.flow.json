@@ -1,0 +1,14 @@
+{
+  "name": "finale",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 1, "expect": { "log": "[evt] finale fly ms=8200", "node": "dawn-saved", "text": "спасено " } },
+    { "frames": 240, "screenshot": "finale-fly.png" },
+    { "frames": 300, "expect": { "log": "[evt] finale land", "node": "again", "text": "Журнал смотрителя" }, "screenshot": "finale-landscape.png" },
+    { "tap": "again", "expect": { "log": "[evt] finale off" } },
+    { "frames": 2, "expect": { "log": "[evt] night", "notText": "Журнал смотрителя" } }
+  ]
+}

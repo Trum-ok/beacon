@@ -14,13 +14,15 @@ src/device/*            smoke input night beam video*
 src/device/haptics.ts   sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport
-src/scene/beam.ts       beam
 src/scene/bay.ts        ships night video*
 src/scene/ships.ts      ships night video*
 src/scene/weather.ts    weather
-src/scene/intro.ts      intro intro-skip night
+src/scene/intro.ts      intro intro-skip night finale
+src/scene/shore.ts      intro intro-skip finale
+src/scene/finale.ts     finale dawn* intro
+src/scene/beam.ts       beam finale
 src/ui/*                night pause
-src/ui/dawn.ts          dawn* viewport
+src/ui/dawn.ts          dawn* viewport finale
 src/ui/crank.ts         crank
 src/ui/start.ts         intro intro-skip input beam viewport
 src/ai/*                dawn*
