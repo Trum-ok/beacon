@@ -14,6 +14,14 @@ import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, grade, hex, paintMo
 const ATMOS_EASE = 4
 const ATMOS_EVERY = 4
 const GRADE_STEP = 0.05
+/** К рассвету палитра едет далеко (тёплый свет) — ступени крупнее, перепечек LUT вдвое меньше. */
+const GRADE_STEP_DAWN = 0.1
+
+/** Цвет sRGB 0…255 → целое 0xRRGGBB (округлено): ключ «перекрасить ли» без строк. */
+const rgbKey = (c: readonly number[]): number => {
+  const q = (v: number): number => Math.max(0, Math.min(255, Math.round(v)))
+  return q(c[0]) * 65536 + q(c[1]) * 256 + q(c[2])
+}
 
 /** Вода: сетка-трапеция под кадр (ряды гуще у берега), волна гаснет к горизонту. */
 const WATER = {
@@ -129,12 +137,15 @@ export class Weather extends System<"weather"> {
   private unsubs: (() => void)[] = []
   /** Текущая атмосфера — идёт к `ATMOS[этап]`; ключи — чтобы не перекрашивать без перемены. */
   private atm: Atmos = copyAtmos(ATMOS.calm)
-  private skyKey = ""
-  private waterKey = ""
-  private fogKey = ""
-  private gradeKey = ""
-  private moonKey = ""
+  private skyKey = -1
+  private waterKey = -1
+  private fogKey = -1
+  private gradeT = NaN
+  private gradeE = NaN
+  private moonKey = -1
   private moonShowKey = -1
+  /** Радиус, под который сейчас ящик дождя в луче. */
+  private beamRainR = -1
 
   protected onAttach(): void {
     const scene = this.scene
@@ -268,7 +279,7 @@ export class Weather extends System<"weather"> {
 
   private applyAtmos(): void {
     const a = this.atm
-    const sky = a.zenith.map(Math.round).join(",") + "|" + a.horizon.map(Math.round).join(",")
+    const sky = rgbKey(a.zenith) * 0x1000000 + rgbKey(a.horizon)
     if (sky !== this.skyKey) {
       this.skyKey = sky
       paintSky(a.zenith, a.horizon)
@@ -278,22 +289,26 @@ export class Weather extends System<"weather"> {
       this.moonShowKey = ms
       paintMoon(ms / 50, a.horizon)
     }
-    const water = hex(a.water)
+    const water = rgbKey(a.water)
     if (water !== this.waterKey) {
       this.waterKey = water
-      this.water.material.color = water
+      this.water.material.color = hex(a.water)
     }
-    const g = Math.round(a.temperature / GRADE_STEP) * GRADE_STEP
-    const e = Math.round(a.exposure / GRADE_STEP) * GRADE_STEP
-    const gk = g.toFixed(2) + ":" + e.toFixed(2)
-    if (gk !== this.gradeKey) {
-      this.gradeKey = gk
+    // ступенями; у самой цели — ровно цель (палитра этапа та же, что без ступеней)
+    const to = phase.value === "dawn" ? ATMOS.dawn : ATMOS[stage.value]
+    const step = phase.value === "dawn" ? GRADE_STEP_DAWN : GRADE_STEP
+    const snap = (v: number, t: number): number => (Math.abs(v - t) < step / 2 ? t : Math.round(v / step) * step)
+    const g = snap(a.temperature, to.temperature)
+    const e = snap(a.exposure, to.exposure)
+    if (g !== this.gradeT || e !== this.gradeE) {
+      this.gradeT = g
+      this.gradeE = e
       grade(this.scene, g, e)
     }
-    const mk = hex(a.moon)
+    const mk = rgbKey(a.moon)
     if (this.moon && mk !== this.moonKey) {
       this.moonKey = mk
-      this.moon.color = mk
+      this.moon.color = hex(a.moon)
     }
     this.lights()
   }
@@ -302,11 +317,10 @@ export class Weather extends System<"weather"> {
   private fog(): void {
     const fog = Math.round(weather.value.fog * 100)
     const fl = Math.round(flash.value * 20)
-    const tint = this.atm.fog.map(Math.round)
-    const key = fog + ":" + fl + ":" + tint.join(",")
+    const key = (fog * 21 + fl) * 0x1000000 + rgbKey(this.atm.fog)
     if (key === this.fogKey) return
     this.fogKey = key
-    this.scene.setFog(fogOptions(fog / 100, fl / 20, tint))
+    this.scene.setFog(fogOptions(fog / 100, fl / 20, this.atm.fog.map(Math.round)))
   }
 
   /** Лунный свет и окружение: база этапа × вспышка молнии. */
@@ -475,9 +489,13 @@ export class Weather extends System<"weather"> {
     // столб в луче идёт за пятном; ящик — радиус «в луче», сверху с запасом на снос ветром
     if (k > 0) {
       const s = spot.value
-      const R = beamRadius(lamp.value, glass.value)
       this.beamRain.position = [s.x - RAIN.windX * wk * 0.3, 0, s.z]
-      this.beamRain.shape = { type: "box", min: [-R * 0.8, 0.5, -R * 0.8], max: [R * 0.8, 9, R * 0.8] }
+      // ящик — только при смене радиуса (ступенями по 0,2 м): `lamp` убывает каждый кадр
+      const R = Math.round(beamRadius(lamp.value, glass.value) * 5) / 5
+      if (R !== this.beamRainR) {
+        this.beamRainR = R
+        this.beamRain.shape = { type: "box", min: [-R * 0.8, 0.5, -R * 0.8], max: [R * 0.8, 9, R * 0.8] }
+      }
     }
   }
 
