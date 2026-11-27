@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "expect": { "log": "[evt] app keep-awake on" } },
     { "frames": 30, "screenshot": "smoke.png" }
   ]
 }

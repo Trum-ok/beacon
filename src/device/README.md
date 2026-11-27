@@ -23,7 +23,9 @@
   `_raw/video/bake.py` из прогона автопилота, руками не править (`_raw/video/README.md`).
 - `keys.ts` — `onKeyDown(fn)`: клавиши разработки/тестов (в `input.ts` имя `Input` занято системой).
 - `lifecycle.ts` — `installLifecycle()`: `app` pause / resume → лог `[evt] app pause|resume` и
-  события `pause` / `resume` на `bus`. Headless их не шлёт.
+  события `pause` / `resume` на `bus`. Headless их не шлёт. Там же экран: `app.setKeepAwake(true)`
+  на старте и на каждом resume (наклон для ОС не активность) → `[evt] app keep-awake on|unsupported`
+  (`unsupported` — viewer со старым SDK без метода; desktop и headless вызов молча игнорируют).
 - `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`, лог `[evt] haptic <стиль> <повод>`;
   `installHaptics()` — вибрация на события шины: `ship` → `lit` — `selection` (не чаще раза в 2,5
   игровых с на корабль), `docked` — `success`, `wrecked` — `heavy`; `warn` — `warning`; `lightning` —
@@ -54,6 +56,7 @@
 
 ## Тесты
 
+`smoke` — `[evt] app keep-awake on` при старте (что экран правда не гаснет — только на телефоне, #2).
 `input` — касание старта (`[evt] night`), палец (drag за край экрана → углы акватории), сценарий `probe` (выход за край зажимается,
 центр), возврат к пальцу. Наклон — только на телефоне.
 `video-night` — вступление → старт → сценарий `video` (Digit4, сид 42) целиком на ×1 (~11 300
