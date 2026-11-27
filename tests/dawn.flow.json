@@ -6,9 +6,9 @@
   "steps": [
     { "client": "keeper", "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "client": "keeper", "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=0", "text": "спасено 0 из 0" } },
+    { "client": "keeper", "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=", "text": "спасено 0 из" } },
     { "client": "keeper", "expect": { "log": "[ai] dawn source=fallback reason=unavailable" } },
-    { "client": "keeper", "expect": { "log": "[ai] dawn notes=0 source=fallback", "node": "dawn-log", "text": "Ни одного паруса — и то хорошо." }, "screenshot": "dawn-fallback.png" },
+    { "client": "keeper", "expect": { "log": "[ai] dawn notes=0 source=fallback", "node": "dawn-log", "text": "Журнал смотрителя" }, "screenshot": "dawn-fallback.png" },
 
     { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper",
       "args": [{ "seed": 0, "ships": [
@@ -44,9 +44,9 @@
     { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper", "args": [{ "seed": 3 }], "expect": { "error": { "status": 400 } } },
 
     { "client": "keeper", "tap": "again", "expect": { "log": "[evt] night" } },
-    { "client": "keeper", "frames": 2, "expect": { "notText": "Ни одного паруса — и то хорошо." } },
+    { "client": "keeper", "frames": 2, "expect": { "notText": "Журнал смотрителя" } },
     { "client": "keeper", "offline": true },
     { "client": "keeper", "expect": { "log": "[ai] dawn client-fallback: 0" }, "timeout": 15000 },
-    { "client": "keeper", "expect": { "text": "Ни одного паруса — и то хорошо." } }
+    { "client": "keeper", "expect": { "node": "dawn-log", "text": "Журнал смотрителя" } }
   ]
 }

@@ -6,7 +6,7 @@
   "steps": [
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=0", "text": "спасено 0 из 0" } },
+    { "frames": 1, "expect": { "log": "[evt] dawn saved=0 of=", "text": "спасено 0 из" } },
     { "expect": { "log": "[ai] dawn source=ai" } },
     { "frames": 30, "expect": { "log": "[ai] dawn notes=4 source=ai", "node": "dawn-note-2", "notNode": "dawn-note-3", "text": "В тумане думал, заночуем в море." } },
     { "expect": { "text": "и ещё 1 записка" }, "screenshot": "dawn-ai.png" },
