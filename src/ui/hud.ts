@@ -33,16 +33,16 @@ export const mountHud = (scene: Scene): void => {
     display: () => (inNight() ? "flex" : "none"),
   })
 
-  // карточка этапа — по центру сверху, всплывает и тает
+  // карточка этапа — по центру у самого верха, в небе: не закрывает пятно и полосу кораблей у горизонта
   const cardTitle = UIText("").named("hud-stage").style({
-    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: "#f2f5ff",
+    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 20, color: "#f2f5ff",
   })
-  const cardLine = UIText("").style({ fontFamily: body, fontSize: 15, color: "#d6e0f7", mt: 2 })
+  const cardLine = UIText("").style({ fontFamily: body, fontSize: 12, color: "#d6e0f7", mt: 0 })
   const card = UIColumn(cardTitle, cardLine).style({
-    alignItems: "center", opacity: 0, px: 22, py: 8, borderRadius: 18, bgColor: "rgba(10,20,44,0.38)",
+    alignItems: "center", opacity: 0, px: 16, py: 4, borderRadius: 14, bgColor: "rgba(10,20,44,0.38)",
   })
   const stageWidget = UIWidget(card).style({
-    top: "22%", left: 0, right: 0, alignItems: "center",
+    top: 8, left: 0, right: 0, alignItems: "center",
     display: () => (phase.value === "night" ? "flex" : "none"),
   })
   bus.on("stage", (s) => {
