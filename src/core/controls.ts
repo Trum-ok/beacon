@@ -167,7 +167,7 @@ export const FLASH = {
  *  быстрый мах пальцем по экрану протирает (`wipe`). */
 export const GLASS = {
   /** 1/с — как быстро заливает при `weather.rain` = 1 (в шторм — ещё × `stormBoost` по `weather.wind`). */
-  fillRate: 0.04,
+  fillRate: 0.025,
   stormBoost: 1.5,
   /** Сколько снимает один мах. */
   perWipe: 0.35,
