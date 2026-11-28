@@ -39,7 +39,7 @@
     {"frames": 169, "expect": {"log": "[evt] lightning 0.61"}, "screenshot": "video-flash.png"},
     {"frames": 11},
     {"frames": 2954,"expect": {"log": "[evt] ship 12 docked"}, "screenshot": "video-harbor.png"},
-    {"expect": {"log": "[evt] reply 10"}},
+    {"expect": {"log": "[evt] reply 13"}},
     {"frames": 165,"expect": {"log": "[evt] stage dawn"}},
     {"frames": 390, "expect": {"log": "[evt] ship 13 docked"}},
     {"frames": 810, "expect": {"log": "[evt] dawn saved=13 of=15"}},

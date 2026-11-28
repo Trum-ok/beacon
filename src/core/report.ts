@@ -4,8 +4,8 @@
 /** Состояние корабля. `waited` — ночь кончилась, а он не дошёл: пережидает шторм, не разбит. */
 export type ShipState = "lost" | "lit" | "docked" | "wrecked" | "waited"
 
-/** Тип корабля. Must — только `fishing`; `cargo` — Should. */
-export type ShipKind = "fishing" | "cargo"
+/** Тип корабля: рыбацкая лодка, шхуна (`cargo`) и пароходик (`steamer`) — свой ход, курс держит прямо. */
+export type ShipKind = "fishing" | "cargo" | "steamer"
 
 /** Корабль ночи — то, что видят HUD, рассвет и ИИ. Пишет только `scene/ships.ts` (через `fleet`). */
 export type ShipInfo = {

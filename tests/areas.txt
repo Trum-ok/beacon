@@ -17,7 +17,7 @@ src/device/torch.ts     flash sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport gulls
 src/scene/bay.ts        ships night video*
-src/scene/ships.ts      ships night video* coach flash schooner intro
+src/scene/ships.ts      ships night video* coach flash schooner steamer intro
 src/scene/weather.ts    weather
 src/scene/intro.ts      intro intro-skip night finale video*
 src/scene/shore.ts      intro intro-skip finale
