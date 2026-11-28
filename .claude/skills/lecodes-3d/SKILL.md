@@ -31,6 +31,10 @@ description: 3D на LeCodes: Scene (небо, туман, IBL, свет, тен
   (портрет), альбом — `--width 844 --height 390` («Маяк» горизонтальное: кадры только так). `--entry tools/bench.ts` — другая точка входа
   (сцена-стенд). `--out-dir shots` — куда писать скриншоты шагов. `CREATOR_PERF=1 … --logs` → строка
   `[perf]`: fps, cpu tick, update, gpu ms, visible.
+- **Свой `.mat` (вода `assets/shaders/water.mat`) + `--desktop` на Mac → segfault** («not built for desktop»):
+  CLI собирает metal только мобильным. Перед своим `render --desktop` —
+  `bash .claude/skills/lecodes-3d/scripts/desktop-shaders.sh` (пересобирает `_metal.filamat` с `-p all`,
+  только локально); `verify.sh --3d` зовёт его сам. Телефоны и публикацию не касается.
 - Логику — `[evt]`-логами + `expect.log` в headless; Locomotion / ноги — `--sim`; картинку —
   `--desktop` / `verify.sh --3d`.
 

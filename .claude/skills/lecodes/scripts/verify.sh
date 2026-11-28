@@ -164,6 +164,8 @@ npx -y -p typescript tsc --noEmit > "$tmp/tsc.log" 2>&1 &
 tsc_pid=$!
 if [ $png = 1 ]; then
   mkdir -p tests/.shots
+  # свои .mat на Mac: desktop-хосту нужен metal с -p all, иначе segfault (скрипт — lecodes-3d)
+  if [ -n "$host" ]; then bash .claude/skills/lecodes-3d/scripts/desktop-shaders.sh || exit 2; fi
   lecodes render $host --timeout 45000 --width "${size%x*}" --height "${size#*x}" --png tests/.shots/verify.png > "$tmp/render.log" 2>&1 &
   render_pid=$!
 fi
