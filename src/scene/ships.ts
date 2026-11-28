@@ -293,6 +293,43 @@ const flareTexture = (): Texture => {
   return Texture.fromPixels(W, H, px)
 }
 
+/** Ореол вспышки (плоскость к камере): белое горячее ядро, тёплый оранжевый ореол, край сходит в ноль —
+ *  читается как огонь, а не шар. Цвет — в текстуре, материал только гасит прозрачность. */
+const glowTexture = (): Texture => {
+  const N = 64
+  const px = new Uint8Array(N * N * 4)
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const d = Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2
+      const core = Math.exp(-Math.pow(d / 0.2, 2))
+      const halo = 0.85 * Math.exp(-Math.pow(d / 0.5, 2))
+      const hot = core / Math.max(1e-3, core + halo) // 1 — ядро, 0 — ореол
+      const k = (j * N + i) * 4
+      px[k] = 255
+      px[k + 1] = Math.round(176 + 76 * hot)
+      px[k + 2] = Math.round(84 + 150 * hot)
+      px[k + 3] = d >= 1 ? 0 : Math.round(255 * Math.min(1, core + halo) * (1 - d * d))
+    }
+  return Texture.fromPixels(N, N, px)
+}
+
+/** Луч вспышки (по длине цилиндра): светлый в середине, гаснет к обоим концам — без «ствола». */
+const rayTexture = (): Texture => {
+  const W = 4, H = 64
+  const px = new Uint8Array(W * H * 4)
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const v = (j + 0.5) / H
+      const k = (j * W + i) * 4
+      px[k] = 255
+      px[k + 1] = 214
+      px[k + 2] = 150
+      const edge = j === 0 || j === H - 1 ? 0 : 1
+      px[k + 3] = Math.round(255 * edge * Math.pow(Math.sin(Math.PI * v), 1.5))
+    }
+  return Texture.fromPixels(W, H, px)
+}
+
 /** Кольцо сигнала: тонкий светлый обод с мягким краем и слабым свечением внутрь (плоскость к камере);
  *  середина пустая — фонарь и лодку не закрывает. */
 const ringTexture = (): Texture => {
@@ -659,16 +696,18 @@ export class Ships extends System<"ships"> {
     for (let i = 0; i < POOL.lifeboats; i++) this.freeLives.push(this.newLife())
     for (let i = 0; i < POOL.splashes; i++) this.freeSplashes.push(this.newSplash())
     this.buildDock()
-    const fxMat = (): Material => Material.unlit({ color: LOOK.flash + "00", transparent: true })
+    // вспышка — свет, не тело: цвет в текстурах (ядро белое, ореол тёплый), материал гасит прозрачность
+    const fxMat = (map: Texture): Material =>
+      Material.unlit({ color: "#ffffff00", map, transparent: true, doubleSided: true, depthWrite: false })
     this.fx = {
-      burst: Mesh.sphere({ name: "flash-burst", radius: 1, material: fxMat(), castShadows: false }),
+      burst: Mesh.plane({ name: "flash-burst", normal: [0, 0, 1], material: fxMat(glowTexture()), castShadows: false }),
       ring: Mesh.plane({
         name: "flash-ring",
         normal: [0, 1, 0],
         material: Material.unlit({ color: "#ffffff00", map: this.ringTex, transparent: true }),
         castShadows: false,
       }),
-      ray: Mesh.cylinder({ name: "flash-ray", radius: 0.5, edges: 6, material: fxMat(), castShadows: false }),
+      ray: Mesh.cylinder({ name: "flash-ray", radius: 0.5, edges: 6, material: fxMat(rayTexture()), castShadows: false }),
       light: Light.point({ color: LOOK.flash, intensity: 0, range: 30 }),
     }
     this.fxNodes = Object.values(this.fx)
@@ -1083,9 +1122,12 @@ export class Ships extends System<"ships"> {
     fx.burst.visible = hit
     fx.ring.visible = hit
     fx.light.visible = hit
-    fx.burst.position = v3(x, y + 1.6, z)
-    fx.burst.scale = (0.6 + 1.4 * Math.min(1, k * 4)) * (1 + far)
-    tint(fx.burst.material, LOOK.flash, 255 * (0.8 * a))
+    // ореол к камере: быстро раскрывается и тает (огонь, не шар); ниже — над водой, без «шляпки»
+    // низ ореола — у воды (вода его не срезает), гаснет медленнее точечного света
+    const bs = (2.5 + 3 * Math.min(1, k * 5)) * (1 + far)
+    fx.burst.position = v3(x, y + 0.32 * bs, z)
+    fx.burst.scale = v3(bs, bs, 1)
+    tint(fx.burst.material, "#ffffff", 255 * Math.pow(1 - k, 0.8))
     fx.ring.position = v3(x, y + 0.3, z)
     fx.ring.scale = (4 + 22 * Math.sqrt(k)) * (1 + 0.5 * far)
     tint(fx.ring.material, "#ffffff", 255 * a)
@@ -1101,11 +1143,11 @@ export class Ships extends System<"ships"> {
     const sy = LAMP.y + (ty - LAMP.y) * k0
     const sz = LAMP.z + dz * k0
     const len = Math.hypot(x - sx, ty - sy, tz - sz)
-    const w = 0.12 + 0.3 * (1 - k)
+    const w = 0.06 + 0.14 * (1 - k)
     fx.ray.position = v3((sx + x) / 2, (sy + ty) / 2, (sz + tz) / 2)
     fx.ray.lookAt(v3(x, ty, tz), "y")
     fx.ray.scale = v3(w, len, w)
-    tint(fx.ray.material, LOOK.flash, 255 * (0.6 * a))
+    tint(fx.ray.material, "#ffffff", 255 * (0.85 * a))
   }
 
   /** Удар о скалу `i`: вспышка и кольцо пены между лодкой и скалой, скала проступает и без луча. */
@@ -1381,11 +1423,14 @@ export class Ships extends System<"ships"> {
     // в гавани — без ореола: у причала огни стоят тесно и сливались бы в пятно
     const glowOn = on && st !== "docked"
     if (+glowOn !== seen.glow) r.glow.visible = Boolean((seen.glow = +glowOn))
-    const look = st === "docked" ? "docked" : steady ? "lit" : sig ? "signal" : "lost"
+    // ответил («понял», `ack`) — огонь и ореол тёплые, как у сигнала: бледный ореол `lit` раздутым читался серой шапкой
+    const ack = st === "lit" && b.ack > 0
+    const look = st === "docked" ? "docked" : ack ? "ack" : steady ? "lit" : sig ? "signal" : "lost"
     if (look !== seen.look) {
       seen.look = look
-      r.lantern.material = steady ? this.mats.lanternLit : sig ? this.mats.lanternSignal : this.mats.lanternLost
-      r.glow.material = steady ? this.mats.glowLit : sig ? this.mats.glowSignal : this.mats.glowLost
+      const warm = sig || ack
+      r.lantern.material = warm ? this.mats.lanternSignal : steady ? this.mats.lanternLit : this.mats.lanternLost
+      r.glow.material = warm ? this.mats.glowSignal : steady ? this.mats.glowLit : this.mats.glowLost
       r.flag.visible = look === "docked"
       // у причала огонь на мачте тёплый — гавань светится домашним светом
       if (look === "docked") r.lantern.material = this.mats.lanternDock
@@ -1397,7 +1442,7 @@ export class Ships extends System<"ships"> {
     const ph = sig ? ((this.t * BOAT.signalHz) % 1) / BOAT.signalOn : 1
     const puff = sig && ph < 1 ? Math.sin(Math.PI * Math.sqrt(ph)) : 0
     // у сигнала ореол-сфера чуть шире огня: крупная читалась плоским диском-«печеньем»
-    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 2.6 * ackK) * lf
+    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 1.2 * ackK) * lf
     const ls = (sig ? 1.25 + 0.3 * puff : 1 + 1.2 * ackK) * lf
     if (gs !== seen.gs) r.glow.scale = seen.gs = gs
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
