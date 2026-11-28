@@ -36,3 +36,4 @@ assets/audio/*          smoke sound
 src/scene/gulls.ts      gulls sound intro
 src/scene/glass.ts      glass
 src/scene/sea-life.ts   sea-life
+src/scene/village.ts    village

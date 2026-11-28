@@ -16,7 +16,7 @@
 | `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam`, `beamOverride` (луч пролога) |
 | `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
 | `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога) |
-| `village.ts` | деревня у гавани (#133) — заготовка | system `Village` |
+| `village.ts` | рыбацкая деревня на ближнем берегу (#133): окно на каждый корабль в гавани, отклик на луч, дым по ветру, рассвет | system `Village` (после `Ships`); шлёт только `[evt] village …` |
 | `harbor-life.ts` | жизнь гавани (#134) — заготовка | system `HarborLife` |
 | `horizon.ts` | горизонт и небо (#135) — заготовка | system `Horizon` |
 | `wakes.ts` | кильватер кораблей по пройденному пути, текстура ходовых огней (#127) | `Wakes`, `WAKE`, `lightTexture` (ведёт `Ships`) |
@@ -75,6 +75,21 @@
   всегда, за игровой зоной. `effect` на `weather`/`flash`/`nightTime`/`phase`/`stage`: в тумане (`LIGHTS.fogFrom…fogTo`)
   мысы уходят к оттенку тумана, огни гаснут; на вспышке мысы темнеют — силуэт на белёсом небе; с `LIGHTS.dawnFrom`
   и на итоге — тёплые сиреневые, огни приглушены (`LIGHTS.dawn`).
+- `village.ts` — system `Village` (после `Ships`, #133): девять домиков из простых форм в полосах `VILLAGE` на земле
+  `SHORE.height` (`HOUSES` — фиксированная раскладка, 4,3…6 м с крышей; у тропы — в кадре ночи, дальние — на пролётах):
+  стены `village-wall`, двускатные крыши `village-roof` (своя призма, фронтон или скат к маяку), трубы `village-chimney`,
+  тёмные окна `village-pane` — по одной `InstancedMesh` на материал, без теней. Окно — брусок сквозь дом: видно и с
+  маяка, и с моря (вступление). Палитра пака гавани (дерево, песчаник, побелка, приглушённая черепица); ночью — к
+  сказочно-синему `LOOK.nightBlue` с лёгким свечением, в тумане — к оттенку тумана, на вспышке темнеет, с `LOOK.dawnFrom`
+  и на итоге — тёплая палитра (как `coast.ts`). Горящее окно `village-window` — свой `Mesh` и материал (HDR `emissive`
+  под bloom), скрыт, пока не горит. Порядок окон — по `seed` (`rng`): дежурные `WINDOW.duty` = 2 (одно в кадре ночи,
+  одно за ним) горят с начала ночи, каждый `ship … docked` зажигает следующее (сначала окна в кадре, `WINDOW.seenX`),
+  нарастает за `WINDOW.rise` 1 с; туман приглушает, рассвет гасит мягко. Луч: ближайший дом, до которого от пятна
+  меньше `beamRadius(lamp, glass) + WAVE.reach`, — вспышка его окна и силуэт `village-figure` машет (`WAVE.time`),
+  не чаще `WAVE.gap` 6 с на дом. Дым `village-smoke` — одна `InstancedMesh` клубов (`SMOKE.puffs` на трубу, круг жизни
+  от времени, без ГПСЧ): снос и наклон — `weather.wind`, туман — крупнее, гуще, к оттенку тумана, дождь и шторм — короче
+  и рваные, рассвет — тонкий светлый. Шаг 30 Гц игрового времени, в паузе всё стоит. На `night` — сброс. Лог
+  `[evt] village duty 2`, `village window <n>`, `village wave <дом>`.
 - `intro.ts` — system `Intro` (после `Clock`): пролог на `phase` = `intro` (#125), ~14 с, одно значение
   `Timeline` 0…1 → позы как функции времени пролога (кадр в кадр и в headless):
   0–4 с — камера на крыше рубки лодки `intro-boat` (`fishing_boat.glb` в палитре `boatHull`, `DECK`), впереди тёмный
@@ -385,6 +400,10 @@ tests/flash.flow.json --width 844 --height 390 --frames 1`;
 `schooner-lit` / `schooner-docked` — `lecodes render --desktop --script tests/schooner.flow.json --width
 844 --height 390 --frames 1` (на desktop тайминги иные — шаги с ожиданиями могут не совпасть, кадры
 показывают шхуну в луче);
+`village` — старт → `village duty 2`, пятно пальцем к левому краю у берега → `village wave <дом>` (кадр
+`village-wave`), сценарий `guide` (`Digit3`, сид 7) → `ship 1 docked` → `village window 1` (кадр `village-docked`),
+F до рассвета (кадр `village-dawn`); пиксели — `lecodes render --desktop --script tests/village.flow.json --width 844
+--height 390 --frames 1` (на desktop загрузка дольше — первые шаги с тапами могут не совпасть);
 `gulls` — стайка на старте, чайка в луче и крик, посадка на поручень, ускорение — улёт в тумане (`n=1`),
 шторм без чаек (`n=0`), рассвет (`n=3`); `sea-life` — прыжок кита и всплеск в тихо, в дождь (ускорение) фонтан
 и дельфины.

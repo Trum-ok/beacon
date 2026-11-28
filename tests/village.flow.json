@@ -1,0 +1,20 @@
+{
+  "name": "village",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
+    { "tap": "start", "expect": { "log": "[evt] village duty 2" } },
+    { "drag": { "x": 422, "y": 195 }, "to": { "x": 300, "y": 390 }, "ms": 300 },
+    { "frames": 120, "expect": { "log": "[evt] village wave " }, "screenshot": "village-wave.png" },
+    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
+    { "frames": 1, "expect": { "log": "[evt] village duty 2" } },
+    { "frames": 800, "expect": { "log": "[evt] ship 1 docked" } },
+    { "frames": 1, "expect": { "log": "[evt] village window 1" } },
+    { "frames": 60, "screenshot": "village-docked.png" },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 600, "expect": { "log": "[evt] dawn saved=" } },
+    { "frames": 60, "screenshot": "village-dawn.png" }
+  ]
+}
