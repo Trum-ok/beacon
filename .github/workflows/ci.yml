@@ -11,7 +11,7 @@ permissions:
 
 # Версия CLI — та же, что у разработчика (`lecodes --version`); Dependabot её не ведёт.
 env:
-  LECODES_CLI_VERSION: 2.14.7
+  LECODES_CLI_VERSION: 2.14.8
   LECODES_YES: "1"
   NO_COLOR: "1"
   # Хост и matc ни типам, ни headless-тестам не нужны — `lecodes update` их пропускает.
