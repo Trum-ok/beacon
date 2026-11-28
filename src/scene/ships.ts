@@ -38,10 +38,6 @@ const BOAT = {
   wander: 0.18,
   /** м — отступ от края акватории, у которого потерянный поворачивает обратно. */
   margin: 3,
-  /** м — «полкорпуса» лодки и шхуны на воде: ближе суммы корабли расталкиваются, не быстрее `sepSpeed` м/с. */
-  sep: 2.6,
-  sepCargo: 3.4,
-  sepSpeed: 2.5,
   /** м — цель разворота у края не ближе этого к скале у середины залива. */
   edgeAway: 14,
   /** м — сверх `warnRadius`: потерянный в этой зоне скалы, идущий на неё, отворачивает. */
@@ -1266,7 +1262,6 @@ export class Ships extends System<"ships"> {
         } else if (b.warned.has(i) && d > rk.r + H.warnRadius + 3) b.warned.delete(i)
       }
     }
-    if (live) this.separate(dt)
     if (changed) this.publish()
   }
 
@@ -1409,35 +1404,6 @@ export class Ships extends System<"ships"> {
     lastWreck.x = at.x
     lastWreck.z = at.z
     this.setState(b, "wrecked")
-  }
-
-  /** Корабли на воде (потерян / в луче) не налезают друг на друга: у ворот в луче двое шли в одну точку
-   *  и сливались в одно пятно (#145). Расталкиваем мягко, не больше `BOAT.sepSpeed` м/с. */
-  private separate(dt: number): void {
-    const bs = this.boats
-    for (let i = 0; i < bs.length; i++) {
-      const a = bs[i]
-      const sa = a.info.state
-      if (sa !== "lost" && sa !== "lit") continue
-      for (let j = i + 1; j < bs.length; j++) {
-        const b = bs[j]
-        const sb = b.info.state
-        if (sb !== "lost" && sb !== "lit") continue
-        const need = (a.info.kind === "cargo" ? BOAT.sepCargo : BOAT.sep) + (b.info.kind === "cargo" ? BOAT.sepCargo : BOAT.sep)
-        const dx = b.x - a.x
-        const dz = b.z - a.z
-        const d = Math.hypot(dx, dz)
-        if (d >= need) continue
-        // совсем в одной точке — разводим поперёк залива, по номеру
-        const nx = d > 1e-3 ? dx / d : 1
-        const nz = d > 1e-3 ? dz / d : 0
-        const push = Math.min((need - d) / 2, BOAT.sepSpeed * dt)
-        a.x -= nx * push
-        a.z -= nz * push
-        b.x += nx * push
-        b.z += nz * push
-      }
-    }
   }
 
   /** Курс потерянного от края обратно в залив: к середине, но в сторону от ближайшей скалы — иначе все
