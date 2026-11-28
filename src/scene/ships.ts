@@ -68,8 +68,14 @@ const BOAT = {
   /** Сигнал (просит ответа, #89): мигает чаще, огонь ярче, ореол крупнее — его видно на всём заливе. */
   signalHz: 2.6,
   signalOn: 0.55,
-  /** Мягкий ореол сигнала, м в осях лодки (× масштаб модели); на каждой вспышке огня раздувается и опадает. */
-  signalHalo: 5.2,
+  /** Кольцо сигнала (#108), м в осях лодки (× масштаб модели): раз в `ringEvery` вспышек огня расходится
+   *  от доли `ringFrom` до полного радиуса и гаснет; на ответ схлопывается во вспышку за `ringCollapse` с. */
+  signalRing: 3.4,
+  ringFrom: 0.3,
+  ringEvery: 2,
+  ringCollapse: 0.35,
+  /** pt — радиус тап-зоны вокруг фонаря сигнала на экране (≥ 44 pt в поперечнике): попасть и по дальнему. */
+  tapZone: 30,
   /** Луч-«вспых» вверх от фонаря сигнала (м в осях лодки — с масштабом модели 2–6 м над мачтой), ширина. */
   flareH: 3.2,
   flareW: 0.9,
@@ -94,10 +100,11 @@ const LOOK = {
   lifeboatGlow: "#6a2a0c",
   lifeGlow: "#ffd06a58",
   splash: "#fff3d8",
-  /** Сигнал: белый-горячий огонь с крупным тёплым ореолом. */
-  lanternSignal: "#fff4c8",
-  /** Мягкий ореол сигнала (плоскость к камере): прозрачность — по текстуре. */
-  halo: "#ffffffff",
+  /** Сигнал: тёплый горячий огонь, мигает с мягким ореолом-сферой. */
+  lanternSignal: "#ffe6a8",
+  glowSignal: "#ffc87050",
+  /** Кольцо сигнала (плоскость к камере): цвет; прозрачность — по ходу пульса (у каждой лодки свой материал). */
+  ring: "#ffd58a",
   /** Луч-«вспых» над сигналом: тёплый белый, прозрачность — по текстуре (ядро у фонаря, к верху тает). */
   flare: "#fff0c8e0",
   /** Паруса шхуны: светлое полотно с лёгким своим светом — силуэт на тёмной воде и вне луча. */
@@ -237,7 +244,7 @@ const HANDLING = {
 } satisfies Record<ShipKind, { speed: number; drift: number; turnRate: number; accel: number; current: number; memory: number; hitRadius: number; warnRadius: number }>
 
 /** Что уже записано в узлы лодки (пишем только при перемене); `NaN` / `""` — ещё ничего. */
-type Seen = { on: number; glow: number; look: string; wake: number; scale: number; ls: number; gs: number; flare: number }
+type Seen = { on: number; glow: number; look: string; wake: number; scale: number; ls: number; gs: number; flare: number; ring: number }
 /** Узлы лодки из пула: модель, фонарь с ореолом, флажок, след (свой материал — альфа по ходу). */
 type Rig = { kind: ShipKind; node: Node; lantern: Mesh; glow: Mesh; halo: Mesh; flare: Mesh; flag: Mesh; wake: Mesh; seen: Seen }
 /** Шлюпка из пула: корпус, огонёк и вёсла (вёсла досаживаются, когда загрузится модель). */
@@ -249,7 +256,7 @@ type Splash = { flash: Mesh; ring: Mesh; ring2: Mesh; drops: Mesh[] }
  *  уходящий + тонущие), шлюпок и всплесков одновременно. Не хватило — пул дорастает посреди ночи. */
 const POOL = { boats: 10, schooners: 2, lifeboats: 3, splashes: 3 }
 
-const unseen = (): Seen => ({ on: NaN, glow: NaN, look: "", wake: NaN, scale: NaN, ls: NaN, gs: NaN, flare: NaN })
+const unseen = (): Seen => ({ on: NaN, glow: NaN, look: "", wake: NaN, scale: NaN, ls: NaN, gs: NaN, flare: NaN, ring: NaN })
 
 /** Луч-«вспых» сигнала: две скрещённые вертикальные плоскости (видно с любого курса лодки, без поворота
  *  к камере), низ — у фонаря. u — поперёк, v — вверх (0 у фонаря). */
@@ -286,19 +293,21 @@ const flareTexture = (): Texture => {
   return Texture.fromPixels(W, H, px)
 }
 
-/** Ореол сигнала: мягкое тёплое пятно с ярким центром (плоскость к камере) — вместо жёсткого диска сферы. */
-const haloTexture = (): Texture => {
-  const N = 64
+/** Кольцо сигнала: тонкий светлый обод с мягким краем и слабым свечением внутрь (плоскость к камере);
+ *  середина пустая — фонарь и лодку не закрывает. */
+const ringTexture = (): Texture => {
+  const N = 128
   const px = new Uint8Array(N * N * 4)
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
       const d = Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2
-      const a = d >= 1 ? 0 : 0.75 * Math.pow(1 - d, 2) + 0.45 * Math.exp(-Math.pow(d / 0.18, 2))
+      const rim = Math.exp(-Math.pow((d - 0.86) / 0.06, 2))
+      const inner = d < 0.86 ? 0.1 * Math.pow(d / 0.86, 4) : 0
       const k = (j * N + i) * 4
       px[k] = 255
-      px[k + 1] = 214
-      px[k + 2] = 140
-      px[k + 3] = Math.round(255 * Math.min(1, a))
+      px[k + 1] = 240
+      px[k + 2] = 205
+      px[k + 3] = Math.round(255 * Math.min(1, d >= 1 ? 0 : rim + inner))
     }
   return Texture.fromPixels(N, N, px)
 }
@@ -390,6 +399,7 @@ const wrap = (a: number): number => {
 }
 
 let flareGeo: Geometry | null = null
+let ringTex: Texture | null = null
 
 /** Корабль для пула: лодка — модель пака (досаживается, когда загрузится), шхуна — свои меши корпуса и
  *  парусов (`schoonerGeometry`, общие на все шхуны); фонарь с ореолом на мачте, флажок (в гавани) и пена
@@ -417,7 +427,13 @@ const boatRig = (
   })
   flare.position = at
   flare.visible = false
-  const halo = Mesh.plane({ name: "ship-halo", normal: [0, 0, 1], material: mats.halo, castShadows: false })
+  // кольцо сигнала — свой материал у каждой лодки: прозрачность по ходу пульса
+  const halo = Mesh.plane({
+    name: "ship-ring",
+    normal: [0, 0, 1],
+    material: Material.unlit({ color: LOOK.ring + "00", map: (ringTex ??= ringTexture()), transparent: true, doubleSided: true }),
+    castShadows: false,
+  })
   halo.position = at
   halo.visible = false
   const flag = Mesh.box({
@@ -520,7 +536,18 @@ const farK = (z: number): number => Math.max(0, Math.min(1, (-z - 30) / 45))
 
 /** Лодки на заливе сейчас — для подсказок (`scene/marks.ts`): позиция у воды, масштаб, состояние.
  *  Обновляет `Ships` каждый кадр отрисовки; остальные только читают. */
-export const boatsNow: { id: number; x: number; y: number; z: number; scale: number; mast: number; state: ShipState }[] = []
+export const boatsNow: {
+  id: number
+  x: number
+  y: number
+  z: number
+  scale: number
+  mast: number
+  state: ShipState
+  /** Мигает сигналом (просит ответа); где над водой его фонарь, м. */
+  signal: boolean
+  lantern: number
+}[] = []
 
 /** Спавнит корабли по этапу ночи (`STAGES[].ships` — сколько на заливе одновременно), ведёт их к
  *  пятну, проверяет скалы и ворота. Читает `spot`, `lamp`, `seed`, `stage`, `weather`;
@@ -570,7 +597,7 @@ export class Ships extends System<"ships"> {
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
       lanternSignal: Material.unlit({ color: LOOK.lanternSignal }),
-      halo: Material.unlit({ color: LOOK.halo, map: haloTexture(), transparent: true, doubleSided: true }),
+      glowSignal: Material.unlit({ color: LOOK.glowSignal, transparent: true }),
       flare: Material.unlit({ color: LOOK.flare, map: flareTexture(), transparent: true, doubleSided: true }),
     }
     LOOK.flags.forEach((c, i) => (this.mats["flag" + i] = Material.unlit({ color: c })))
@@ -923,25 +950,49 @@ export class Ships extends System<"ships"> {
     bus.emit("signal", b.info.id)
   }
 
+  /** Мировая точка → logical px экрана через линзу камеры (как `scene/marks.ts`); `null` до первого кадра. */
+  private screenOf(): { w: number; h: number; at: (x: number, y: number, z: number) => [number, number] } | null {
+    const cam = this.scene.camera
+    const [w, h] = cam.displaySize
+    if (!(w > 0 && h > 0)) return null
+    const lens = Mat4.perspective((cam.fov * Math.PI) / 180, w / h, cam.near, cam.far).mul(cam.worldMatrix.invert())
+    return {
+      w,
+      h,
+      at: (x, y, z) => {
+        const p = lens.transformPoint([x, y, z])
+        return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h]
+      },
+    }
+  }
+
   /** Тап — вспышка из фонаря (не чаще `FLASH.cooldown`): отвечает ближайший мигающий корабль у точки на
-   *  воде (допуск — от `pickNear` у берега до `pickFar` у горизонта), он идёт к пятну `FLASH.follow` с. */
-  private onTap(at: { x: number; z: number; hit: boolean }): void {
+   *  воде (допуск — от `pickNear` у берега до `pickFar` у горизонта) или у фонаря на экране (`tapZone` pt —
+   *  по дальнему, чей фонарь у самого горизонта, тоже попасть), он идёт к пятну `FLASH.follow` с. */
+  private onTap(at: { u: number; v: number; x: number; z: number; hit: boolean }): void {
     if (phase.value !== "night" || this.t - this.lastFlash < FLASH.cooldown) return
     this.lastFlash = this.t
     this.flashT = BOAT.flash
     this.flashAt = { x: at.x, z: at.z, hit: at.hit }
     let best: Boat | null = null
-    let bestD = Infinity
-    if (at.hit) {
-      const k = Math.max(0, Math.min(1, (BAY.near - at.z) / (BAY.near - BAY.far)))
-      const pick = FLASH.pickNear + (FLASH.pickFar - FLASH.pickNear) * k
-      for (const b of this.boats) {
-        if (b.info.state !== "lost" || b.signal <= 0) continue
-        const d = Math.hypot(b.x - at.x, b.z - at.z)
-        if (d < pick && d < bestD) {
-          best = b
-          bestD = d
-        }
+    // доля допуска (< 1 — попал): ближе по воде или по экрану к фонарю — тот и отвечает
+    let bestD = 1
+    const k = Math.max(0, Math.min(1, (BAY.near - at.z) / (BAY.near - BAY.far)))
+    const pick = FLASH.pickNear + (FLASH.pickFar - FLASH.pickNear) * k
+    const screen = this.screenOf()
+    for (const b of this.boats) {
+      if (b.info.state !== "lost" || b.signal <= 0) continue
+      let d = at.hit ? Math.hypot(b.x - at.x, b.z - at.z) / pick : Infinity
+      const seen = boatsNow.find((o) => o.id === b.info.id)
+      if (screen && seen) {
+        const [sx, sy] = screen.at(b.x, seen.lantern, b.z)
+        const tx = ((at.u + 1) / 2) * screen.w
+        const ty = ((1 - at.v) / 2) * screen.h
+        d = Math.min(d, Math.hypot(sx - tx, sy - ty) / BOAT.tapZone)
+      }
+      if (d < bestD) {
+        best = b
+        bestD = d
       }
     }
     if (best) {
@@ -1181,7 +1232,10 @@ export class Ships extends System<"ships"> {
     const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + GATE_RADIUS) / GATE_RADIUS)) : 0
     const sc = (open + ((cargo ? SCH.dockSize : BOAT.dockSize) - open) * inK) * (1 - 0.6 * fade)
     if (sc !== seen.scale) r.node.scale = seen.scale = sc
-    boatsNow.push({ id: b.info.id, x: b.x, y, z: b.z, scale: sc, mast: cargo ? MAST.cargo : MAST.fishing, state: st })
+    boatsNow.push({
+      id: b.info.id, x: b.x, y, z: b.z, scale: sc, mast: cargo ? MAST.cargo : MAST.fishing, state: st,
+      signal: st === "lost" && b.signal > 0, lantern: y + (cargo ? SCH.lantern : RIG.lantern)[1] * sc,
+    })
     // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
     const steady = st === "lit" || st === "docked"
     const sig = st === "lost" && b.signal > 0
@@ -1195,37 +1249,49 @@ export class Ships extends System<"ships"> {
             : true
     if (+on !== seen.on) r.lantern.visible = Boolean((seen.on = +on))
     // в гавани — без ореола: у причала огни стоят тесно и сливались бы в пятно
-    // у сигнала вместо сферы — мягкий ореол-плоскость (`halo`): край сферы читался жёстким кружком
-    const glowOn = on && st !== "docked" && !sig
+    const glowOn = on && st !== "docked"
     if (+glowOn !== seen.glow) r.glow.visible = Boolean((seen.glow = +glowOn))
     const look = st === "docked" ? "docked" : steady ? "lit" : sig ? "signal" : "lost"
     if (look !== seen.look) {
       seen.look = look
       r.lantern.material = steady ? this.mats.lanternLit : sig ? this.mats.lanternSignal : this.mats.lanternLost
-      r.glow.material = steady ? this.mats.glowLit : this.mats.glowLost
+      r.glow.material = steady ? this.mats.glowLit : sig ? this.mats.glowSignal : this.mats.glowLost
       r.flag.visible = look === "docked"
     }
-    // сигнал — крупный ореол, раздувается на каждой вспышке огня и опадает, над мачтой — луч-«вспых»
-    // (горит вместе с огнём); ответил — огонь вспыхивает и ровно горит («понял»)
+    // сигнал (#108) — фонарь на мачте мигает тёплым, ореол-сфера раздувается на каждой вспышке, над мачтой —
+    // луч-«вспых»; вокруг фонаря расходится и гаснет кольцо. Ответил — кольцо схлопывается в фонарь, огонь
+    // вспыхивает и ровно горит («понял»)
     const ackK = b.ack / BOAT.ack
     const ph = sig ? ((this.t * BOAT.signalHz) % 1) / BOAT.signalOn : 1
     const puff = sig && ph < 1 ? Math.sin(Math.PI * Math.sqrt(ph)) : 0
-    const gs = (1 + 2.6 * ackK) * lf
-    const ls = (sig ? 1.7 + 0.5 * puff : 1 + 1.2 * ackK) * lf
+    // у сигнала ореол-сфера чуть шире огня: крупная читалась плоским диском-«печеньем»
+    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 2.6 * ackK) * lf
+    const ls = (sig ? 1.25 + 0.3 * puff : 1 + 1.2 * ackK) * lf
     if (gs !== seen.gs) r.glow.scale = seen.gs = gs
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
     const flareOn = sig && on
-    if (+flareOn !== seen.flare) {
-      seen.flare = +flareOn
-      r.flare.visible = flareOn
-      r.halo.visible = flareOn
-    }
+    if (+flareOn !== seen.flare) r.flare.visible = Boolean((seen.flare = +flareOn))
     if (flareOn) r.flare.scale = [1, 0.75 + 0.5 * puff, 1]
-    if (flareOn) {
-      // ореол — плоскостью к камере (она неподвижна, смотрит к −z): снимаем курс лодки
-      const hs = BOAT.signalHalo * (0.8 + 0.4 * puff) * lf
+    // кольцо: пока просит — пульс раз в `ringEvery` вспышек; ответили — схлопывается за `ringCollapse` с
+    const collapse = !sig && b.ack > 0 && st !== "wrecked" ? (BOAT.ack - b.ack) / BOAT.ringCollapse : 1
+    const ringOn = sig || collapse < 1
+    if (+ringOn !== seen.ring) r.halo.visible = Boolean((seen.ring = +ringOn))
+    if (ringOn) {
+      let size: number
+      let alpha: number
+      if (sig) {
+        const rk = ((this.t * BOAT.signalHz) / BOAT.ringEvery) % 1
+        size = BOAT.ringFrom + (1 - BOAT.ringFrom) * (1 - (1 - rk) ** 2)
+        alpha = 0.95 * (1 - rk) ** 1.3
+      } else {
+        size = 0.85 * (1 - collapse) ** 1.5
+        alpha = 1 - collapse ** 3
+      }
+      const hs = BOAT.signalRing * size * lf
       r.halo.scale = [hs, hs, 1]
+      // плоскостью к камере (она неподвижна, смотрит к −z): снимаем курс лодки
       r.halo.eulerAngles = [0, -deg(b.h), 0]
+      r.halo.material.color = LOOK.ring + hex2(255 * alpha)
     }
     // пена следом — только у идущего в луче; гуще на ходу
     const wakeOn = st === "lit" && b.speed > 0.8

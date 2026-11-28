@@ -8,6 +8,25 @@
     { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
     { "frames": 100, "expect": { "log": "[evt] coach tilt=0 ship=0 harbor=1" }, "screenshot": "coach-harbor.png" },
     { "frames": 600, "expect": { "log": "[evt] ship 1 docked" } },
-    { "frames": 5, "expect": { "log": "[evt] coach tilt=0 ship=0 harbor=0" } }
+    { "frames": 5, "expect": { "log": "[evt] coach tilt=0 ship=0 harbor=0" } },
+    { "keyDown": "Digit6" },
+    { "keyUp": "Digit6", "expect": { "log": "[evt] input script glass" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x30" } },
+    { "frames": 182, "expect": { "log": "[evt] glass wet" } },
+    { "frames": 1, "expect": { "log": "[evt] coach wipe f=" } },
+    { "frames": 3, "expect": { "node": "coach-wipe" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x1" } },
+    { "frames": 30, "screenshot": "coach-wipe.png" },
+    { "frames": 130, "expect": { "log": "[evt] wipe n=1" } },
+    { "frames": 1, "expect": { "log": "[evt] coach wipe off" } },
+    { "frames": 2, "expect": { "notNode": "coach-wipe" } },
+    { "keyDown": "Digit6" },
+    { "keyUp": "Digit6", "expect": { "log": "[evt] night 7" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x30" } },
+    { "frames": 182, "expect": { "log": "[evt] glass wet" } },
+    { "frames": 20, "expect": { "notNode": "coach-wipe" } }
   ]
 }

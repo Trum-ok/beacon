@@ -6,7 +6,7 @@
 // переплёта его закрывают): дымка и капли с потёками, текстуры сгенерированы раз (сид фиксирован),
 // анимация — только альфой. Слой разрезан на `STRIPS` полос со своей альфой: мах прогоняет по стеклу
 // светлую полосу «тряпки» (`glass-wipe`), за ней полосы чистые и затягиваются снова, пока идёт дождь.
-// Подсказка «протри стекло» — при первом `wet` за запуск (виджет поверх сцены).
+// Подсказка «протри стекло» — немая, в `ui/coach.ts` (ладонь машет по стеклу на первом `wet` за запуск).
 import { Clock, clock } from "../core/clock"
 import { GLASS, LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
@@ -211,40 +211,6 @@ const wipeTexture = (): Texture => {
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
-/** Подсказка «протри стекло» — один раз за запуск, при первом `wet`. */
-const mountHint = (scene: Scene): { show: () => void; hide: () => void } => {
-  const body = font("nunito")
-  const box = UIRow(
-    UIText("Стекло залило — махни пальцем по экрану, протри").named("glass-hint").style({
-      fontFamily: body, fontSize: 16, fontWeight: 700, color: "#f2f5ff",
-    }),
-  ).style({ opacity: 0, px: 18, py: 7, borderRadius: 16, bgColor: "rgba(10,20,44,0.62)", pointerEvents: "none" })
-  const widget = UIWidget(box).style({
-    bottom: 64, left: 0, right: 0, alignItems: "center", pointerEvents: "none",
-    display: () => (phase.value === "night" ? "flex" : "none"),
-  })
-  scene.widgets.append(widget)
-  let shown = false
-  let up = false
-  const hide = (): void => {
-    if (!up) return
-    up = false
-    box.animateTo({ opacity: 0, duration: 300 })
-  }
-  const show = (): void => {
-    if (shown) return
-    shown = true
-    up = true
-    evt("glass", "hint")
-    box.animateTo({
-      opacity: [0, 1, 1, 1, 1, 0],
-      transform: ["translateY(6px)", "translateY(0px)", "translateY(0px)", "translateY(0px)", "translateY(0px)", "translateY(-4px)"],
-      duration: 5200,
-    })
-  }
-  return { show, hide }
-}
-
 type Strip = { wet: Mesh; drops: Mesh; s: number; clear: number; key: number }
 
 export class Glass extends System<"glass"> {
@@ -256,7 +222,6 @@ export class Glass extends System<"glass"> {
   private dir = 1
   private time = 0
   private state: "wet" | "clear" = "clear"
-  private hint!: { show: () => void; hide: () => void }
 
   protected onAttach(): void {
     const scene = this.scene
@@ -285,7 +250,6 @@ export class Glass extends System<"glass"> {
     })
     this.rag.visible = false
     scene.add(...this.strips.flatMap((s) => [s.wet, s.drops]), this.rag)
-    this.hint = mountHint(scene)
 
     bus.on("night", () => {
       glass.value = 0
@@ -298,12 +262,7 @@ export class Glass extends System<"glass"> {
       // нечётный мах — слева направо, чётный — обратно (разворот пальца — следующий мах)
       this.dir = n % 2 === 1 ? 1 : -1
       this.sweep = 0
-      this.hint.hide() // протёр — подсказка сделала своё
       this.set(glass.value - GLASS.perWipe)
-    })
-    // рассвет: дождь кончился — стекло сохнет, «протри» уже не к месту
-    bus.on("stage", (s) => {
-      if (s === "dawn") this.hint.hide()
     })
   }
 
@@ -315,7 +274,6 @@ export class Glass extends System<"glass"> {
       this.state = "wet"
       evt("glass", "wet", "v=" + g.toFixed(2))
       bus.emit("glass", "wet")
-      if (stage.value !== "dawn") this.hint.show()
     } else if (this.state === "wet" && g < GLASS.clearBelow) {
       this.state = "clear"
       evt("glass", "clear", "v=" + g.toFixed(2))
