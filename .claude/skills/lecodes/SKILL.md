@@ -21,8 +21,9 @@ description: Проект LeCodes (le.codes): main.ts на глобальных 
 - Headless `render` / `test` < 2 с, PNG смотреть Read. `render --desktop` (хост 2.2.8) — настоящие
   3D-пиксели, ~10 с на запуск; `render --sim` тоже работает. Когда какой и как снимать пачкой —
   `lecodes-3d`, «Какой рендер». `lecodes assets` установлен.
-- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`, 2026-11-26). Проект `lr52rs10`
-  (на le.codes заведён под прошлым именем «Little by Little»): `https://lr52rs10.le.codes`, QR — `le.codes/qr/lr52rs10`. Привязка (manifest) — только в
+- **Логин в le.codes есть** (токен в `~/.lecodes/config.json`; аккаунт сменён 2026-11-29). Проект `foao5911`
+  «Маяк»: `https://foao5911.le.codes`, QR — `le.codes/qr/foao5911` (прошлый `lr52rs10` на старом аккаунте
+  больше не обновляется). Привязка (manifest) — только в
   `/Users/trum/code/misk/larp-publish`, `push` / `publish` — только оттуда (`CLAUDE.md`, «Параллельные
   сессии»). Локально `ai.send` по-прежнему всегда `unavailable`.
 - Нет KTX-Software (`toktx`/`ktx`): `assets … --ktx2` и `terrain-pack` без `--png` падают (exit 2); в brew нет — .pkg с github.com/KhronosGroup/KTX-Software/releases, ставит пользователь.
