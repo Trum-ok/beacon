@@ -50,24 +50,31 @@ const RAIN = {
   /** м/с — падение; ветер (`wind` = 1) сносит на `windX` м/с вбок. */
   fall: 15,
   windX: -7,
-  near: { rate: 260, max: 420, size: 0.025, stretch: 0.05, color: "#cfe0ff", opacity: 0.4 },
+  /** #137: у камеры и над заливом штрихов втрое-вдвое реже и они прозрачнее — в шторм залив не тонет в
+   *  серой штриховке, огни и пена кораблей читаются; дождь виден в первую очередь в луче (`beam`). */
+  near: { rate: 110, max: 200, size: 0.022, stretch: 0.05, color: "#bcd4ff", opacity: 0.26 },
   beam: { rate: 420, max: 520, size: 0.07, stretch: 0.05, color: "#fff0c8", opacity: 0.9 },
-  bay: { rate: 700, max: 700, size: 0.09, stretch: 0.04, color: "#b8ccf0", opacity: 0.32 },
+  bay: { rate: 320, max: 360, size: 0.08, stretch: 0.04, color: "#9fbcf0", opacity: 0.2 },
 }
 
 /** Вспышка: во сколько раз растут лунный свет и окружение при `flash` = 1, засветка неба и кадра. */
 const FLASH = {
   moon: 9,
   env: 1.2,
-  sky: 0.55,
-  veil: 0.06,
+  /** Засветка неба — сфера ближе облаков: слабее, чтобы сквозь неё читались облака, подсвеченные
+   *  изнутри (`horizon.ts`, `CLOUD_FLASH`), а не ровная серая пелена. Цвет — голубой, не белый. */
+  sky: 0.3,
+  skyColor: "#b8ccff",
+  veil: 0.04,
+  veilColor: "#c4d6ff",
   /** Зигзаг виден, пока `flash` выше этой доли силы удара (первые доли секунды). */
   bolt: 0.45,
-  /** Удар: первые `peakFrames` кадров засветка сильнее (небо и кадр почти белые, свет ×2) — на видео
-   *  и на телефоне вспышку видно, а не только догадываешься по зигзагу. */
-  peakFrames: 3,
-  peakSky: 0.4,
-  peakVeil: 0.14,
+  /** Удар (#137): первые `peakFrames` кадров вспышка держится на полную силу удара (`flash` в ядре
+   *  сразу начинает гаснуть), засветка сильнее и свет ×2 — на видео и на телефоне вспышку видно
+   *  3–4 кадра, а не только догадываешься по зигзагу. */
+  peakFrames: 4,
+  peakSky: 0.2,
+  peakVeil: 0.08,
   /** Контровой свет вспышки: бьёт от горизонта к камере, холодный — вода вспыхивает бликом, скалы и
    *  корабли на ней читаются чёткими силуэтами («на миг виден весь залив»), а не тонут в серой засветке. */
   backDir: [-0.15, -0.32, 0.94] as [number, number, number],
@@ -85,9 +92,15 @@ const MIST = {
   lowZ: -62,
   lowSize: [190, 96] as [number, number],
   low: [
-    { y: 1.3, alpha: 0.6, sway: 11, drift: 2.5, period: 64, phase: 0, seed: 11 },
-    { y: 3.0, alpha: 0.45, sway: 15, drift: 3.5, period: 91, phase: 2.1, seed: 29 },
+    { y: 1.3, alpha: 0.78, sway: 11, drift: 2.5, period: 64, phase: 0, seed: 11 },
+    { y: 3.0, alpha: 0.55, sway: 15, drift: 3.5, period: 91, phase: 2.1, seed: 29 },
   ],
+  /** Доля ровной дымки под клочьями (0 — одни клочья): пелена читается сплошной, а не пятнами. */
+  floor: 0.38,
+  /** Дыра под лучом (#138): пятно прорезает пелену — внутри `hole` × радиус луча чисто, к `holeSoft` ×
+   *  радиус пелена снова во всю силу; «скалы видны, только пока на них светишь». */
+  hole: 0.7,
+  holeSoft: 1.5,
   /** Гряды: z, ширина и высота, м, низ чуть под водой; ближняя — за полосой кораблей у горизонта
    *  (`BAY.far` = −80, появляются у −79) — их огни тонут в ней наполовину. */
   banks: [
@@ -122,25 +135,41 @@ const smooth = (a: number, b: number, v: number): number => {
   return t * t * (3 - 2 * t)
 }
 
-/** Пелена над водой: клочья, вытянутые поперёк кадра (по x), мягкие края. u — по x, v — по z. */
-const mistTexture = (seed: number): Texture => {
-  const W = 128
-  const H = 128
+/** Размер текстуры низкой пелены, px. */
+const MIST_TEX = 128
+
+/** Пелена над водой (#138): ровная дымка с клочьями, вытянутыми поперёк кадра (по x), к дальнему краю
+ *  залива гуще (`far`), края мягкие. Возвращает альфу по рядам данных (row-major, `MIST_TEX`²): из неё
+ *  каждый кадр вырезается дыра под лучом (`Weather.carve`). Ряд данных j ↔ v = 1 − (j + 0,5)/H (desktop),
+ *  v = 1 — дальний край (−z). */
+const mistAlpha = (seed: number): Uint8Array => {
+  const W = MIST_TEX
+  const H = MIST_TEX
   const n = noise2(seed)
-  const px = new Uint8Array(W * H * 4)
-  for (let j = 0; j < H; j++)
+  const a = new Uint8Array(W * H)
+  for (let j = 0; j < H; j++) {
+    const v = 1 - (j + 0.5) / H
+    const far = 0.35 + 0.65 * smooth(0.1, 0.7, v)
     for (let i = 0; i < W; i++) {
       const u = (i + 0.5) / W
-      const v = (j + 0.5) / H
       const f = 0.65 * n(u * 3, v * 9) + 0.35 * n(u * 8 + 7, v * 21 + 3)
       const edge = smooth(0, 0.16, Math.min(u, 1 - u)) * smooth(0, 0.14, Math.min(v, 1 - v))
-      const k = (j * W + i) * 4
-      px[k] = 255
-      px[k + 1] = 255
-      px[k + 2] = 255
-      px[k + 3] = Math.round(255 * smooth(0.3, 0.78, f) * edge)
+      a[j * W + i] = Math.round(255 * (MIST.floor + (1 - MIST.floor) * smooth(0.3, 0.78, f)) * far * edge)
     }
-  return Texture.fromPixels(W, H, px)
+  }
+  return a
+}
+
+/** Белая RGBA-текстура с альфой `a` (`MIST_TEX`²). */
+const alphaTexture = (a: Uint8Array): Texture => {
+  const px = new Uint8Array(a.length * 4)
+  for (let p = 0; p < a.length; p++) {
+    px[p * 4] = 255
+    px[p * 4 + 1] = 255
+    px[p * 4 + 2] = 255
+    px[p * 4 + 3] = a[p]
+  }
+  return Texture.fromPixels(MIST_TEX, MIST_TEX, px)
 }
 
 /** Гряда: плотная у воды, к верху тает клубами (верх по x гуляет), края по x мягкие. */
@@ -265,6 +294,8 @@ export class Weather extends System<"weather"> {
   /** Кадров удара осталось (`FLASH.peakFrames` с события `lightning`). */
   private peak = 0
   private peakKey = 0
+  /** Вспышка этого кадра: `flash`, на ударе — не ниже силы удара. */
+  private flashNow = 0
   private unsubs: (() => void)[] = []
   /** Текущая атмосфера — идёт к `ATMOS[этап]`; ключи — чтобы не перекрашивать без перемены. */
   private atm: Atmos = copyAtmos(ATMOS.calm)
@@ -282,6 +313,11 @@ export class Weather extends System<"weather"> {
   /** Видимый туман: низкие пелены, потом гряды (порядок `MIST.low`, `MIST.banks`); ключ цвета и альфы. */
   private mist: Mesh[] = []
   private mistKey = -1
+  /** Низкие пелены: исходная альфа, текстура и прямоугольник дыры под лучом в px [x0, y0, x1, y1). */
+  private lowAlpha: Uint8Array[] = []
+  private lowTex: Texture[] = []
+  private holes: number[][] = []
+  private holeBuf = new Uint8Array(MIST_TEX * MIST_TEX * 4)
 
   protected onAttach(): void {
     const scene = this.scene
@@ -326,13 +362,13 @@ export class Weather extends System<"weather"> {
       radius: 1,
       scale: 590,
       position: [CAMERA.at[0], 0, CAMERA.at[2]],
-      material: Material.unlit({ color: "#dfe8ff00", transparent: true, doubleSided: true }),
+      material: Material.unlit({ color: FLASH.skyColor + "00", transparent: true, doubleSided: true }),
       castShadows: false,
     })
     this.veil = Mesh.plane({
       name: "flash-veil",
       normal: [0, 0, 1],
-      material: Material.unlit({ color: "#e8efff00", transparent: true }),
+      material: Material.unlit({ color: FLASH.veilColor + "00", transparent: true }),
       castShadows: false,
       renderPriority: 7,
     })
@@ -347,6 +383,8 @@ export class Weather extends System<"weather"> {
       name: "lightning-bolt",
       material: Material.unlit({ color: "#f4f7ff" }),
       castShadows: false,
+      // поверх гряд тумана (`renderPriority` 3): зигзаг не тонет в дальней гряде
+      renderPriority: 4,
     })
     this.bolt.visible = false
     this.buildMist()
@@ -390,10 +428,12 @@ export class Weather extends System<"weather"> {
       this.moveMist(waveTime())
     }
 
+    // удар: `peakFrames` кадров вспышка держится на силе удара (в ядре `flash` гаснет с первого кадра)
+    this.flashNow = this.peak > 0 ? Math.max(flash.value, this.strikePower) : flash.value
     this.seaFrame()
     this.rain(w.rain, w.wind)
     this.atmosphere()
-    this.lightning(flash.value)
+    this.lightning(this.flashNow)
     if (this.peak > 0) this.peak--
     this.fog()
     this.paintMist(w.fog)
@@ -416,9 +456,14 @@ export class Weather extends System<"weather"> {
       return m
     }
     for (const l of MIST.low) {
-      const m = make("fog-low", flat, mistTexture(l.seed))
+      const a = mistAlpha(l.seed)
+      const tex = alphaTexture(a)
+      const m = make("fog-low", flat, tex)
       m.scale = [MIST.lowSize[0], 1, MIST.lowSize[1]]
       this.mist.push(m)
+      this.lowAlpha.push(a)
+      this.lowTex.push(tex)
+      this.holes.push([0, 0, 0, 0])
     }
     for (const b of MIST.banks) {
       const m = make("fog-bank", up, bankTexture(b.seed))
@@ -439,6 +484,7 @@ export class Weather extends System<"weather"> {
       V3[1] = l.y
       V3[2] = MIST.lowZ + Math.cos(a * 0.7) * l.drift
       this.mist[i].position = V3
+      this.carve(i, V3[0], V3[2])
     }
     for (let i = 0; i < MIST.banks.length; i++) {
       const b = MIST.banks[i]
@@ -448,6 +494,60 @@ export class Weather extends System<"weather"> {
       V3[2] = b.z
       this.mist[nl + i].position = V3
     }
+  }
+
+  /** Дыра под пятном луча в низкой пелене `i` с центром (cx, cz): переписывается только прямоугольник
+   *  старой и новой дыры (~1–2 тыс. px, `Texture.update`), раз в шаг воды (30 Гц). Вне ночи луча нет — дыры нет. */
+  private carve(i: number, cx: number, cz: number): void {
+    const W = MIST_TEX
+    const H = MIST_TEX
+    const [sx, sz] = MIST.lowSize
+    const ph = phase.value
+    const R = ph === "night" || ph === "paused" ? beamRadius(lamp.value, glass.value) : 0
+    const s = spot.value
+    // пятно в px текстуры: u = x/sx + 0,5 → столбец; v = 0,5 − z/sz, ряд данных j = (1 − v)·H − 0,5
+    const ci = ((s.x - cx) / sx + 0.5) * W - 0.5
+    const cj = (0.5 + (s.z - cz) / sz) * H - 0.5
+    const ri = ((R * MIST.holeSoft) / sx) * W
+    const rj = ((R * MIST.holeSoft) / sz) * H
+    const nx0 = R > 0 ? Math.max(0, Math.floor(ci - ri)) : 0
+    const ny0 = R > 0 ? Math.max(0, Math.floor(cj - rj)) : 0
+    const nx1 = R > 0 ? Math.min(W, Math.ceil(ci + ri) + 1) : 0
+    const ny1 = R > 0 ? Math.min(H, Math.ceil(cj + rj) + 1) : 0
+    const old = this.holes[i]
+    const hasNew = nx1 > nx0 && ny1 > ny0
+    const hasOld = old[2] > old[0] && old[3] > old[1]
+    if (!hasNew && !hasOld) return
+    const x0 = hasOld ? (hasNew ? Math.min(old[0], nx0) : old[0]) : nx0
+    const y0 = hasOld ? (hasNew ? Math.min(old[1], ny0) : old[1]) : ny0
+    const x1 = hasOld ? (hasNew ? Math.max(old[2], nx1) : old[2]) : nx1
+    const y1 = hasOld ? (hasNew ? Math.max(old[3], ny1) : old[3]) : ny1
+    const w = x1 - x0
+    const h = y1 - y0
+    const a = this.lowAlpha[i]
+    const buf = this.holeBuf
+    const inner = MIST.hole / MIST.holeSoft
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const gi = x0 + x
+        const gj = y0 + y
+        let k = 1
+        if (hasNew) {
+          const dx = (gi - ci) / ri
+          const dy = (gj - cj) / rj
+          k = smooth(inner, 1, Math.sqrt(dx * dx + dy * dy))
+        }
+        const o = (y * w + x) * 4
+        buf[o] = 255
+        buf[o + 1] = 255
+        buf[o + 2] = 255
+        buf[o + 3] = Math.round(a[gj * W + gi] * k)
+      }
+    this.lowTex[i].update(x0, y0, w, h, buf.subarray(0, w * h * 4))
+    old[0] = nx0
+    old[1] = ny0
+    old[2] = nx1
+    old[3] = ny1
   }
 
   /** Альфа — `fogVeil(fog)` × `ATMOS[].veil` (ступенями 1/40), цвет — `ATMOS[].mist` этапа. */
@@ -527,7 +627,7 @@ export class Weather extends System<"weather"> {
   /** Туман: плотность — `weather.fog`, оттенок — этап, вспышка прореживает. Только при заметной перемене. */
   private fog(): void {
     const fog = Math.round(weather.value.fog * 100)
-    const fl = Math.round(flash.value * 20)
+    const fl = Math.round(this.flashNow * 20)
     const key = (fog * 21 + fl) * 0x1000000 + rgbKey(this.atm.fog)
     if (key === this.fogKey) return
     this.fogKey = key
@@ -662,7 +762,7 @@ export class Weather extends System<"weather"> {
     const lit = this.seaLit
     m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit])
     m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
-    m.set("misc", [w.wind, Math.max(0, Math.min(1, flash.value)), w.fog, w.rain])
+    m.set("misc", [w.wind, Math.max(0, Math.min(1, this.flashNow)), w.fog, w.rain])
     // рассвет — как палитра, за `ATMOS_EASE` с; новая ночь — сразу 0 (атмосфера тоже прыгает в «тихо»)
     const dawn = phase.value === "dawn" || stage.value === "dawn" ? 1 : 0
     const dt = clock.dt > 0 ? clock.dt : 1 / 60
@@ -814,7 +914,8 @@ export class Weather extends System<"weather"> {
     const ns: number[] = []
     const uv: number[] = []
     const ix: number[] = []
-    const W = 1.2
+    // ~3 px на экране в 300 м — зигзаг читается и на телефоне
+    const W = 2.2
     for (let i = 0; i < pts.length; i++) {
       const [px, py] = pts[i]
       const half = W * (1 - (i / segs) * 0.6)
@@ -841,8 +942,8 @@ export class Weather extends System<"weather"> {
     this.lights()
     this.sky.visible = k > 0
     this.veil.visible = k > 0
-    this.sky.material.color = "#dfe8ff" + hex2(255 * Math.min(1, FLASH.sky * k + FLASH.peakSky * boost))
-    this.veil.material.color = "#e8efff" + hex2(255 * Math.min(1, FLASH.veil * k + FLASH.peakVeil * boost))
+    this.sky.material.color = FLASH.skyColor + hex2(255 * Math.min(1, FLASH.sky * k + FLASH.peakSky * boost))
+    this.veil.material.color = FLASH.veilColor + hex2(255 * Math.min(1, FLASH.veil * k + FLASH.peakVeil * boost))
     const boltOn = k > 0 && k >= this.strikePower * FLASH.bolt
     if (boltOn !== this.boltOn) {
       this.boltOn = boltOn

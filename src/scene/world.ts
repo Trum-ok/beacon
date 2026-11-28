@@ -51,10 +51,12 @@ export const ATMOS: Record<Stage, Atmos> = {
     moonLux: 6000, env: 7000, moon: [170, 190, 230], temperature: -0.18, exposure: -0.1, moonShow: 0,
     mist: [62, 90, 156], veil: 0.4,
   },
+  // #137: шторм темнее тихого, но синий, а не серо-бурый — вода и дымка насыщенно-синие, экспозиция
+  // мягче: огни и пена кораблей читаются, вспышка молнии — на синем
   storm: {
-    zenith: [4, 6, 18], horizon: [34, 42, 70], water: [10, 24, 50], fog: [22, 34, 72],
-    moonLux: 3000, env: 3800, moon: [160, 180, 220], temperature: -0.25, exposure: -0.35, moonShow: 0,
-    mist: [28, 42, 88], veil: 0.25,
+    zenith: [8, 14, 40], horizon: [42, 58, 104], water: [16, 42, 96], fog: [26, 46, 104],
+    moonLux: 3600, env: 4600, moon: [160, 180, 220], temperature: -0.25, exposure: -0.2, moonShow: 0,
+    mist: [34, 58, 124], veil: 0.15,
   },
   dawn: {
     zenith: [74, 98, 168], horizon: [255, 192, 148], water: [72, 104, 156], fog: [240, 196, 180],
@@ -78,7 +80,7 @@ export const CAMERA = {
 /** Туман: плотность при `weather.fog` = 0 и = 1, и как сильно молния (`flash` = 1) его прореживает.
  *  `cutoff` — дальше тумана нет: купол неба (`SKY.radius`) остаётся своим цветом, вода (до `−950`) в тумане. */
 const FOG = {
-  min: 0.004, max: 0.065, start: [6, 22], flashThin: 0.97, heightFalloff: 0.1, cutoff: 980, flashColor: [214, 226, 255],
+  min: 0.004, max: 0.065, start: [6, 22], flashThin: 0.97, heightFalloff: 0.1, cutoff: 980, flashColor: [150, 180, 245],
   /** Видимый туман (полосы над водой, свечение в луче): с `veilFrom` проступает, к `veilFull` — во всю
    *  силу; степень `veilPow` — на дождь (0,55) и шторм (0,5) он заметно реже, а в тихо (0,2) его нет.
    *  Пелены в дождь и шторм ещё и тоньше по `ATMOS[].veil`; свечение луча — по `fogVeil` как есть. */

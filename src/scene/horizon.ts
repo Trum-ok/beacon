@@ -99,8 +99,9 @@ const CLOUD_LOOK = {
   dawn: { body: [168, 122, 146], rim: [255, 204, 178], moon: 0.3, ambient: 0.85 },
 } as Record<Stage, { body: Rgb; rim: Rgb; moon: number; ambient: number }>
 const MOON_SPREAD = 38
-/** Молния: облака светятся изнутри — у места удара (± `spread`°, азимут по сиду) и чуть везде (`base`). */
-const CLOUD_FLASH = { color: [226, 222, 255] as Rgb, spread: 28, base: 0.35, az: [-40, 40] }
+/** Молния: облака светятся изнутри — у места удара (± `spread`°, азимут по сиду) и чуть везде (`base`).
+ *  `gain` — удар средней силы (`flash` ~0,6) уже светит облака почти во всю силу (#137). */
+const CLOUD_FLASH = { color: [214, 222, 255] as Rgb, spread: 28, base: 0.35, az: [-40, 40], gain: 1.6 }
 
 /** Дальние суда: сколько, где (z, м — далеко за `BAY.far` −80, между мысами и дальше), ход вдоль
  *  горизонта по X (м) и скорость (м/с; за пределами X — за мысом, переходит на другую сторону). Огни:
@@ -359,7 +360,7 @@ export class Horizon extends System<"horizon"> {
         const md = angDist(azWorld, MOON_AZ) / MOON_SPREAD
         const rimK = Math.min(1, L.ambient + L.moon * Math.exp(-md * md))
         const fd = angDist(azWorld, this.flashAz) / CLOUD_FLASH.spread
-        const flashK = fl * Math.min(1, CLOUD_FLASH.base + Math.exp(-fd * fd))
+        const flashK = Math.min(1, fl * CLOUD_FLASH.gain) * Math.min(1, CLOUD_FLASH.base + Math.exp(-fd * fd))
         for (let j = 0; j < H; j++) {
           // на desktop v = 0 — последний ряд данных
           const v = 1 - (j + 0.5) / H
@@ -377,7 +378,7 @@ export class Horizon extends System<"horizon"> {
               const t = (v - CLOUDS.rimV) / (1 - CLOUDS.rimV)
               col = lerp(lerp(body, L.rim[c], rimK * 0.22), L.rim[c], rimK * (0.45 + 0.55 * t))
             }
-            col = lerp(col, CLOUD_FLASH.color[c], flashK * inner * 0.85)
+            col = lerp(col, CLOUD_FLASH.color[c], flashK * inner * 0.9)
             px[o + c] = Math.max(0, Math.min(255, Math.round(col)))
           }
           px[o + 3] = 255
