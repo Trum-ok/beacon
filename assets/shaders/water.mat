@@ -106,7 +106,10 @@ fragment {
         // глубина: цвет воды этапа, у камеры темнее; гребни чуть светлее (свет сквозь волну)
         vec3 deep = toLinear(materialParams.deep);
         deep *= mix(0.5, 1.0, clamp(dist / 90.0, 0.0, 1.0)) * (1.0 + (0.25 * hN * g + 0.12 * crest) * (1.0 - 0.7 * dawn));
-        vec3 col = mix(deep, sky, fres);
+        // дождь (и шторм): вода темнее, отражение серого неба тише — огни кораблей читаются
+        float wet = smoothstep(0.0, 0.5, M.w) * (1.0 - dawn);
+        deep *= mix(1.0, 0.5, wet);
+        vec3 col = mix(deep, sky, fres * mix(1.0, 0.45, wet));
 
         // лунная дорожка: блик отражения + столб по азимуту луны, разбитый рябью
         vec4 Mo = materialParams.moon;
@@ -122,23 +125,30 @@ fragment {
         vec3 moonC = toLinear(materialParams.moonTint);
         col += moonC * Mo.w * (spec * 1.4 + path * (0.06 + 0.94 * glint) * 0.45);
 
-        // пена на гребнях: с ветра ~0,3, гуще в шторм
-        float foam = smoothstep(0.5, 0.9, hN + 0.35 * crest) * smoothstep(0.3, 0.95, wind) * g;
-        foam += smoothstep(0.82, 1.0, crest) * smoothstep(0.5, 1.0, wind) * 0.5;
-        vec3 foamC = mix(hor, vec3(0.8, 0.86, 0.95), 0.4) * 0.9;
-        col = mix(col, foamC, clamp(foam, 0.0, 1.0) * 0.85);
-
-        // пятно луча: тёплая заливка и золотые блики на гребнях ряби, ореол шире самого пятна
+        // пена: только на самых высоких гребнях большой волны и пятнами (медленная маска из двух косых
+        // синусов) — крупные редкие барашки, а не ровная сыпь; в пятне луча её нет, на вспышке тише
         vec4 B = materialParams.beam;
         float bd = length(xz - B.xy) / max(B.z, 0.1);
+        float patches = sin(dot(xz, vec2(0.11, 0.05)) + t * 0.23) * sin(dot(xz, vec2(-0.04, 0.09)) - t * 0.17 + 1.3);
+        float foam = smoothstep(0.62, 0.92, hN + 0.12 * crest) * smoothstep(0.05, 0.45, patches);
+        foam *= smoothstep(0.4, 0.95, wind) * g;
+        foam *= mix(1.0, smoothstep(1.0, 2.2, bd), step(0.01, B.w));
+        foam *= 1.0 - 0.75 * M.y;
+        vec3 foamC = mix(hor, vec3(0.8, 0.86, 0.95), 0.4) * 0.8;
+        col = mix(col, foamC, clamp(foam, 0.0, 1.0) * 0.7);
+
+        // пятно луча: тёплая заливка и золотые блики на гребнях ряби, ореол шире самого пятна
         float pool = exp(-bd * bd * 1.4) * B.w;
         float halo = exp(-bd * bd * 0.45) * B.w;
         float sparkle = smoothstep(0.4, 0.85, crest + 0.2 * hN);
         vec3 warm = vec3(1.0, 0.6, 0.2);
-        col += warm * (pool * (0.14 + 0.6 * foam) + halo * 2.2 * sparkle * sparkle);
+        col += warm * (pool * 0.14 + halo * 2.2 * sparkle * sparkle);
 
-        // молния: залив вспыхивает отражением неба
-        col += M.y * vec3(0.5, 0.58, 0.78) * (0.2 + fres);
+        // молния: залив резко светлеет и проявляется — гребни ярче впадин (волну видно контрастом,
+        // корабли — тёмными силуэтами на светлой воде), плюс отражение вспыхнувшего неба
+        float lift = 0.5 + 0.5 * hN;
+        float ridge = lift * lift * g + 0.25 * smoothstep(0.0, 0.8, crest);
+        col += M.y * vec3(0.55, 0.63, 0.85) * (0.18 + 0.9 * ridge + 0.8 * fres);
 
         material.baseColor = vec4(col, 1.0);
     }
