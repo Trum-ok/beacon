@@ -16,11 +16,14 @@ import { Beam } from "./scene/beam"
 import { Finale } from "./scene/finale"
 import { Glass } from "./scene/glass"
 import { Gulls } from "./scene/gulls"
+import { HarborLife } from "./scene/harbor-life"
+import { Horizon } from "./scene/horizon"
 import { Intro } from "./scene/intro"
 import { Marks } from "./scene/marks"
 import { NotesWall } from "./scene/notes-wall"
 import { SeaLife } from "./scene/sea-life"
 import { Ships } from "./scene/ships"
+import { Village } from "./scene/village"
 import { Weather } from "./scene/weather"
 import { createWorld, Framing } from "./scene/world"
 import { mountCoach } from "./ui/coach"
@@ -44,6 +47,9 @@ export const boot = (): void => {
     .system(Input) // наклон / палец / сценарий → `spot`
     .system(Bay) // скалы по сиду и гавань
     .system(Ships) // корабли идут к пятну → `fleet`
+    .system(Village) // деревня на берегу: окна по спасённым, отклик на луч, дым, рассвет
+    .system(HarborLife) // лодки у берега, флаг и сети по ветру, огни фарватера
+    .system(Horizon) // дальние огни на горизонте, звёзды, облака
     .system(Marks) // где на экране цели подсказок → `marks`
     .system(Glass) // стекло фонарной: дождь заливает, мах протирает → `glass` (до луча)
     .system(Beam) // луч и пятно по `spot`, `lamp` и `glass`

@@ -1,7 +1,7 @@
 # scene — 3D-сцена залива
 
 Импортирует только `core/` и `scene/`. Сцену создаёт и открывает `src/boot.ts`; порядок систем —
-`Clock` → `Framing` → `Intro` → `Finale` → `Night` → `Input` → `Bay` → `Ships` → `Marks` → `Glass` → `Beam` →
+`Clock` → `Framing` → `Intro` → `Finale` → `Night` → `Input` → `Bay` → `Ships` → `Village` → `HarborLife` → `Horizon` → `Marks` → `Glass` → `Beam` →
 `Weather` → `Gulls` → `SeaLife` → `NotesWall` (как цепочка в `src/boot.ts`). Координаты и размеры акватории, фонаря и гавани — `core/controls.ts`.
 
 ## Карта
@@ -16,6 +16,9 @@
 | `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam`, `beamOverride` (луч пролога) |
 | `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
 | `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога) |
+| `village.ts` | деревня у гавани (#133) — заготовка | system `Village` |
+| `harbor-life.ts` | жизнь гавани (#134) — заготовка | system `HarborLife` |
+| `horizon.ts` | горизонт и небо (#135) — заготовка | system `Horizon` |
 | `wakes.ts` | кильватер кораблей по пройденному пути, текстура ходовых огней (#127) | `Wakes`, `WAKE`, `lightTexture` (ведёт `Ships`) |
 | `surf.ts` | прибой (#126): брызги и кольца пены о скалы, молы, буи; носовой бурун кораблей | `Surf`, `surfOf`, `Bows`, `SURF`, `BOW`, `crestHit`, `crestState`, `surfGap`, `Crest` (ведут `Bay` и `Ships`) |
 | `weather.ts` | атмосфера этапа, вода-волна, дождь, молния, туман и его видимые пелены и гряды | system `Weather`, `waveTime` |
