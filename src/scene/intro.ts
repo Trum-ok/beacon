@@ -88,9 +88,11 @@ const ROCK_PARTS: [number, number, number, number, number][] = [
  *  (~15 м впереди), вправо и обратно на палубу (последний ключ — лодка в 7 с). */
 const SWEEP: V3[] = [[-34, 0, -64], [-8, 0, -74], [18, 0, -80]]
 
-/** С 7 с пятно ведёт лодку: ложится на её путь на `lead` мс вперёд (растёт за `leadIn` мс); с `release`
- *  мс за `releaseFor` мс уходит к пятну ночи (`spot`) — на плане луч стоит там, где его ждёт ввод. */
-const LEAD = { lead: 3200, leadIn: 1600, release: 12000, releaseFor: 1500 }
+/** С 7 с пятно ведёт лодку: ложится на её путь на `lead` мс вперёд (с `from` мс, растёт за `leadIn` мс);
+ *  с `release` мс за `releaseFor` мс уходит к пятну ночи (`spot`) — на плане луч стоит там, где его ждёт
+ *  ввод. `from` — пятно сразу перед носом, не под камерой (#139): камера внутри конуса луча видела его
+ *  дымку во весь кадр — ночь выцветала в серо-бежевую. */
+const LEAD = { from: 2600, lead: 3200, leadIn: 1600, release: 12000, releaseFor: 1500 }
 
 /** На какую точку поручня (`PERCH.spots`) садится чайка пролога: ближняя к середине — на плане ночи
  *  крайнюю закрывает стойка окна. */
@@ -119,8 +121,10 @@ const FLY = { from: BEAT.gull, join: 900, back: 4.6, up: 1.1, to: 13600, glass: 
  *  гаснет (`fall`). Цвет — тёплый свет лампы. */
 const FLASH = { rise: [13300, 13560], swap: 13620, fall: [13680, 13950], color: [255, 212, 140], peak: 1 }
 
-/** Луч лёг на палубу: кадр теплеет (доля света `FLASH`) — пик `peak`, держится `hold` до `gone` мс. */
-const FOUND = { peak: 0.16, hold: 0.05, at: [7000, 7250], dim: 8600, gone: 10400 }
+/** Луч лёг на палубу: кадр на миг теплеет (доля света `FLASH`) — пик `peak`, держится `hold` до `gone` мс.
+ *  Едва (#139): квад красит весь кадр, уже при 0,05 ночь выцветала в серо-бежевую — тёплое остаётся пятну
+ *  луча и лодке, небо и дальняя вода синие. */
+const FOUND = { peak: 0.015, hold: 0.005, at: [7000, 7250], dim: 8200, gone: 9600 }
 
 /** Огонь маяка снаружи — светящийся ореол на фонаре (виден с моря), м: размер на расстоянии `far` и
  *  наименьший; вспыхивает на `BEAT.lamp` ярче (`burst`) и оседает. */
@@ -451,12 +455,12 @@ export class Intro extends System<"intro"> {
     let sx: number
     let sz: number
     if (ms < BEAT.found) {
-      const keys: V3[] = [...SWEEP, boatAt(BEAT.found)]
+      const keys: V3[] = [...SWEEP, boatAt(BEAT.found + LEAD.from)]
       const p = along((i) => keys[i], keys.length, clamp01((ms - BEAT.lamp) / (BEAT.found - BEAT.lamp)))
       sx = p[0]
       sz = p[2]
     } else {
-      const lead = LEAD.lead * smooth(BEAT.found, BEAT.found + LEAD.leadIn, ms)
+      const lead = lerp(LEAD.from, LEAD.lead, smooth(BEAT.found, BEAT.found + LEAD.leadIn, ms))
       const p = boatAt(ms + lead)
       const r = smooth(LEAD.release, LEAD.release + LEAD.releaseFor, ms)
       sx = lerp(p[0], spot.value.x, r)
