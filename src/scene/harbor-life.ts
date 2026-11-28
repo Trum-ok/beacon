@@ -27,8 +27,8 @@ type BoatSpot = { model: "fishing" | "row"; x: number; z: number; yaw: number; s
 /** Лодка 1,7 × 3,7 м (×`scale`); у наружных боков молов, носом в море — не в бассейне гавани (места
  *  спасённых — `ships.ts` `DOCK_SLOTS`) и не в воротах; шлюпка — на гальке у причала справа. */
 const BOATS: BoatSpot[] = [
-  { model: "fishing", x: HARBOR.x - MOLE_HALF - MOLE_W - 1.6, z: HARBOR.z + 3.1, yaw: 176, scale: 1, moored: true, heel: 0 },
-  { model: "fishing", x: HARBOR.x + MOLE_HALF + MOLE_W + 1.05, z: HARBOR.z + 5.4, yaw: 186, scale: 1, moored: true, heel: 0 },
+  { model: "fishing", x: HARBOR.x - MOLE_HALF - MOLE_W - 2.1, z: HARBOR.z + 3.1, yaw: 176, scale: 1, moored: true, heel: 0 },
+  { model: "fishing", x: HARBOR.x + MOLE_HALF + MOLE_W + 1.9, z: HARBOR.z + 5.4, yaw: 186, scale: 1, moored: true, heel: 0 },
   { model: "row", x: HARBOR.x + HARBOR.width / 2 + 5.4, z: SHORE.z + 0.9, yaw: 72, scale: 1.5, moored: false, heel: 16 },
   { model: "fishing", x: HARBOR.x - HARBOR.width / 2 - 10, z: SHORE.z + 0.3, yaw: -82, scale: 0.9, moored: false, heel: -14 },
 ]

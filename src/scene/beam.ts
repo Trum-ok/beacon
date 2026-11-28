@@ -5,7 +5,7 @@
 // цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
 import { clock } from "../core/clock"
-import { BEAM, CRANK, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
+import { BEAM, CRANK, HARBOR, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
 import { glass, lamp, phase, spot, weather } from "../core/state"
 import { CAMERA, WINDOW_DEPTH, fogVeil } from "./world"
@@ -46,6 +46,11 @@ const LIGHT = {
   fogLift: 0.5,
   fogWide: 2.6,
   fogSpot: 1.9,
+  /** Пятно над гаванью (#145): ореол пятна (туман, стекло) слабее на эту долю — в шторм он ложился
+   *  бледной пеленой на корабли у причала. Полная сила ближе `harborNear` м к середине гавани, к `harborFar` — 0. */
+  harborDim: 0.7,
+  harborNear: 10,
+  harborFar: 22,
   /** Предел раствора прожектора, °: вблизи он иначе заливает пол-кадра. */
   maxAngle: 44,
   /** У бокового края ореол сжимается по косинусу угла от оси кадра, но не меньше этой доли. */
@@ -339,7 +344,10 @@ export class Beam extends System<"beam"> {
 
     // яркость от завода (садится сильнее радиуса) и стекла: тусклый, но не гаснет; ниже `CRANK.low` — «чихает»
     const k = beamBright(lamp.value) * (beamRadius(1, glass.value) / BEAM.radius) * this.sputter() // brightFloor…1
-    const bright = Math.round(k * 50) * 100 + Math.round(p * 20) + g * 1e5 + fv * 1e7
+    // пятно над гаванью — ореол тише: корабли у причала не тонут в пелене
+    const hd = Math.hypot(s.x - HARBOR.x, s.z - (HARBOR.z + HARBOR.moleLen / 2))
+    const hk = Math.round(Math.max(0, Math.min(1, (LIGHT.harborFar - hd) / (LIGHT.harborFar - LIGHT.harborNear))) * 10) / 10
+    const bright = Math.round(k * 50) * 100 + Math.round(p * 20) + g * 1e5 + fv * 1e7 + hk * 1e9
     if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright
       const kk = (Math.round(k * 50) / 50) * this.lit
@@ -352,7 +360,7 @@ export class Beam extends System<"beam"> {
       const lk = Math.min(1, kk + 0.3 * pp)
       const hz = Math.max(g, fv * LIGHT.fogGlow)
       this.haze.material.color = "#ffffff" + hex2(255 * LIGHT.hazeAlpha * hz * lk)
-      this.spotHaze.material.color = "#ffffff" + hex2(255 * LIGHT.spotHazeAlpha * hz * lk)
+      this.spotHaze.material.color = "#ffffff" + hex2(255 * LIGHT.spotHazeAlpha * hz * lk * (1 - LIGHT.harborDim * hk))
       this.glare.material.color = "#ffffff" + hex2(255 * LIGHT.glareAlpha * g * lk)
     }
   }

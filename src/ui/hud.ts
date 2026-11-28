@@ -31,6 +31,9 @@ const STAGE_ICON: Record<Stage, SvgSource> = {
 
 /** Карточка этапа, с часов ночи: появляется за `fadeIn`, держится `hold` на полной яркости, гаснет за `fadeOut`. */
 const CARD = { fadeIn: 0.4, hold: 3.6, fadeOut: 0.6 }
+/** Шторм держится короче: первая молния — через 3 с после начала шторма (`LIGHTNING.lead` в `core/night.ts`),
+ *  к ней карточка уже ушла и не закрывает залив. 0,4 + 1,8 + 0,6 = 2,8 с. */
+const CARD_HOLD: Partial<Record<Stage, number>> = { storm: 1.8 }
 
 /** Прозрачность по возрасту `age` (с часов ночи): 0 → 1 → держится `hold` → 0; ступенями по 0,05. */
 const fadeK = (age: number, hold: number): number => {
@@ -136,6 +139,7 @@ const weatherWord = (text: () => string, st: () => Stage, size: number, big: boo
   // туман — облачка плывут по слову туда-обратно
   const fog = UIImage(FOG_BIG).style({
     ...abs, left: -size * 0.3, right: -size * 0.3, top: 0, bottom: -size * 0.05, objectFit: "fill", display: on("fog"),
+    opacity: big ? 1 : 0.8,
     transform: () => `translateX(${f2(size * (0.02 + 0.2 * Math.sin((TAU * t()) / 14)))}px)`,
   })
   const fogSmall = UIImage(FOG_SMALL).style({
@@ -154,8 +158,8 @@ const weatherWord = (text: () => string, st: () => Stage, size: number, big: boo
       transform: () => `translateY(${f2(h * ((t() / (st() === "storm" ? period * 0.75 : period)) % 1))}px)`,
     })
   const rain = UIBox(layer(RAIN_FAR, 84, 1.1), layer(RAIN_NEAR, 60, 1.1)).style({
-    ...abs, left: -size * 0.2, right: -size * 0.2, top: -size * 0.3, bottom: -size * 0.3, overflow: "hidden",
-    display: () => (rainy() ? "flex" : "none"), opacity: () => (st() === "storm" ? 0.75 : 1),
+    ...abs, left: -size * 0.2, right: -size * 0.2, top: -size * (big ? 0.3 : 0.1), bottom: -size * (big ? 0.3 : 0.05), overflow: "hidden",
+    display: () => (rainy() ? "flex" : "none"), opacity: () => (st() === "storm" ? 0.75 : big ? 1 : 0.7),
   })
   // шторм — изредка молния за словом
   const bolt = UIImage(BOLT).style({
@@ -180,7 +184,12 @@ const weatherWord = (text: () => string, st: () => Stage, size: number, big: boo
     height: Math.round(sunSize * 0.46), overflow: "hidden",
     display: () => (big && st() === "dawn" ? "flex" : "none"),
   })
-  const box = UIBox(sun, bolt, ...shade, label, rain, fog, fogSmall).style({ position: "relative", alignItems: "center" })
+  // карточка — погода поверх слова; в HUD и меню паузы мелкий кегль — облачка и капли за буквами, иначе
+  // съедают их («ТУМАН» без «Н»)
+  const box = (big
+    ? UIBox(sun, bolt, ...shade, label, rain, fog, fogSmall)
+    : UIBox(rain, fog, ...shade, label)
+  ).style({ position: "relative", alignItems: "center" })
   return { box, label }
 }
 
@@ -283,7 +292,7 @@ export const mountHud = (scene: Scene): void => {
   // и анимация по `duration` проскакивала бы мимо кадров; в паузе карточка стоит вместе с ночью
   const cardStage = signal<Stage>("calm")
   const cardAt = signal(-1)
-  const cardK = computed(() => fadeK(nightTime.value - cardAt.value, CARD.hold))
+  const cardK = computed(() => fadeK(nightTime.value - cardAt.value, CARD_HOLD[cardStage.value] ?? CARD.hold))
   const cardWord = weatherWord(() => STAGE_CARD[cardStage.value][0], () => cardStage.value, 36, true, {
     fontFamily: FONT, fontWeight: W.medium, letterSpacing: "0.04em",
   })

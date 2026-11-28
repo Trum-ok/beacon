@@ -38,6 +38,16 @@ const BOAT = {
   wander: 0.18,
   /** м — отступ от края акватории, у которого потерянный поворачивает обратно. */
   margin: 3,
+  /** м — «полкорпуса» лодки и шхуны на воде: ближе суммы корабли расталкиваются, не быстрее `sepSpeed` м/с. */
+  sep: 2.6,
+  sepCargo: 3.4,
+  sepSpeed: 2.5,
+  /** м — цель разворота у края не ближе этого к скале у середины залива. */
+  edgeAway: 14,
+  /** м — сверх `warnRadius`: потерянный в этой зоне скалы, идущий на неё, отворачивает. */
+  avoidExtra: 4,
+  /** × дрейфа — подгребает, когда отворачивает от скалы (течение шторма иначе дотащит). */
+  avoidBoost: 1.8,
   /** с — между зовами потерянного (плюс случайная добавка). */
   callGap: 9,
   callJitter: 7,
@@ -1202,11 +1212,14 @@ export class Ships extends System<"ships"> {
         b.h = wrap(b.h + Math.sin(this.t * 0.37 + b.wanderPhase) * BOAT.wander * H.wander * dt)
         const m = BOAT.margin
         if (b.x < BAY.left + m || b.x > BAY.right - m || b.z < BAY.far || b.z > COAST_Z - 1) {
-          this.turnTo(b, Math.atan2(0 - b.x, (BAY.near + BAY.far) / 2 - b.z), dt)
+          this.turnTo(b, this.edgeHeading(b), dt)
         }
-        // пароходик у скалы (гудел — `warned`) сам сбавляет ход: луч успевает подойти
+        // скала по курсу — отворачивает и подгребает: один луч на всех не наказывает (#147); пароходик
+        // идёт прямо, у скалы (гудел — `warned`) сам сбавляет ход: луч успевает подойти
+        const away = b.info.kind === "steamer" ? null : this.rockAvoid(b, cur, H)
+        if (away !== null) this.turnTo(b, away, dt)
         const slow = b.warned.size > 0 ? H.warnSlow : 1
-        b.speed += (H.drift * slow - b.speed) * Math.min(1, dt * 0.8)
+        b.speed += ((away !== null ? H.drift * BOAT.avoidBoost : H.drift * slow) - b.speed) * Math.min(1, dt * 0.8)
         this.signalStep(b, dt)
         b.callIn -= dt
         if (b.callIn <= 0) {
@@ -1253,6 +1266,7 @@ export class Ships extends System<"ships"> {
         } else if (b.warned.has(i) && d > rk.r + H.warnRadius + 3) b.warned.delete(i)
       }
     }
+    if (live) this.separate(dt)
     if (changed) this.publish()
   }
 
@@ -1395,6 +1409,89 @@ export class Ships extends System<"ships"> {
     lastWreck.x = at.x
     lastWreck.z = at.z
     this.setState(b, "wrecked")
+  }
+
+  /** Корабли на воде (потерян / в луче) не налезают друг на друга: у ворот в луче двое шли в одну точку
+   *  и сливались в одно пятно (#145). Расталкиваем мягко, не больше `BOAT.sepSpeed` м/с. */
+  private separate(dt: number): void {
+    const bs = this.boats
+    for (let i = 0; i < bs.length; i++) {
+      const a = bs[i]
+      const sa = a.info.state
+      if (sa !== "lost" && sa !== "lit") continue
+      for (let j = i + 1; j < bs.length; j++) {
+        const b = bs[j]
+        const sb = b.info.state
+        if (sb !== "lost" && sb !== "lit") continue
+        const need = (a.info.kind === "cargo" ? BOAT.sepCargo : BOAT.sep) + (b.info.kind === "cargo" ? BOAT.sepCargo : BOAT.sep)
+        const dx = b.x - a.x
+        const dz = b.z - a.z
+        const d = Math.hypot(dx, dz)
+        if (d >= need) continue
+        // совсем в одной точке — разводим поперёк залива, по номеру
+        const nx = d > 1e-3 ? dx / d : 1
+        const nz = d > 1e-3 ? dz / d : 0
+        const push = Math.min((need - d) / 2, BOAT.sepSpeed * dt)
+        a.x -= nx * push
+        a.z -= nz * push
+        b.x += nx * push
+        b.z += nz * push
+      }
+    }
+  }
+
+  /** Курс потерянного от края обратно в залив: к середине, но в сторону от ближайшей скалы — иначе все
+   *  развороты сходятся в одну точку, и скала у неё ловит корабль за кораблём (#147). */
+  private edgeHeading(b: Boat): number {
+    let tx = 0
+    let tz = (BAY.near + BAY.far) / 2
+    let best = Infinity
+    let nx = 0
+    let nz = 0
+    for (const rk of rocks) {
+      const d = Math.hypot(tx - rk.x, tz - rk.z)
+      if (d < best) {
+        best = d
+        nx = rk.x
+        nz = rk.z
+      }
+    }
+    // цель — на `edgeAway` м от ближайшей к середине скалы, по ту сторону от корабля
+    if (best < BOAT.edgeAway) {
+      const ax = tx - nx
+      const az = tz - nz
+      const side = Math.sign((b.x - nx) * az - (b.z - nz) * ax) || 1
+      // обходим скалу с той стороны, где корабль: смещаем цель вбок от линии корабль — скала
+      const l = Math.hypot(ax, az) || 1
+      tx = nx + (-az / l) * side * BOAT.edgeAway
+      tz = nz + (ax / l) * side * BOAT.edgeAway
+    }
+    return Math.atan2(tx - b.x, tz - b.z)
+  }
+
+  /** Потерянный у скалы и идёт на неё (с течением): курс по касательной в сторону от неё; `null` — не надо. */
+  private rockAvoid(b: Boat, cur: { x: number; z: number }, H: { warnRadius: number; current: number }): number | null {
+    const vx = Math.sin(b.h) * b.speed + cur.x * H.current
+    const vz = Math.cos(b.h) * b.speed + cur.z * H.current
+    let pick: number | null = null
+    let near = Infinity
+    for (const rk of rocks) {
+      const dx = rk.x - b.x
+      const dz = rk.z - b.z
+      const d = Math.hypot(dx, dz)
+      const reach = rk.r + H.warnRadius + BOAT.avoidExtra
+      if (d > reach || d >= near) continue
+      // сближается ли со скалой
+      if (vx * dx + vz * dz <= 0) continue
+      near = d
+      // касательная — та, что ближе к нынешнему курсу; у самой скалы — круче от неё
+      const toRock = Math.atan2(dx, dz)
+      const lean = Math.PI / 2 + (Math.PI / 4) * Math.max(0, 1 - (d - rk.r) / (reach - rk.r))
+      const a = wrap(toRock + lean)
+      const c = wrap(toRock - lean)
+      pick = Math.abs(wrap(a - b.h)) < Math.abs(wrap(c - b.h)) ? a : c
+    }
+    return pick
   }
 
   private turnTo(b: Boat, target: number, dt: number): void {

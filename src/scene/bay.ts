@@ -122,7 +122,7 @@ const MOLE = {
 /** Огни гавани: шар огня, ореол вокруг, свечение на воде (м — радиус ореола, сторона пятна). */
 const HARBOR_LIGHT = {
   ball: 0.36,
-  halo: 0.85,
+  halo: 0.6,
   water: 6.5,
   /** Пятно на воде под фонарями причала. */
   quayWater: 3.6,
@@ -567,8 +567,9 @@ export class Bay extends System<"bay"> {
       this.quayKey = qk
       const g = qk / 16
       for (const m of this.quayLamps) {
-        m.material.color = LOOK.lampWarm + hex2(140 + 115 * g)
-        m.scale = 1 + g * 1.5
+        // вспышка — ярче и чуть крупнее; не кремовым диском поверх молов и лодок (#145)
+        m.material.color = LOOK.lampWarm + hex2(140 + 90 * g)
+        m.scale = 1 + g * 0.45
       }
     }
     // свет входа на воде — над гребнем волны (в шторм волна иначе его закрывает)
