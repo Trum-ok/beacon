@@ -62,6 +62,9 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только 
   `bash .claude/skills/lecodes/scripts/lq.sh lecodes render …` (тот же вызов с префиксом). Голый вызов
   отклоняет хук `.claude/hooks/lecodes-queue.py`. Долгий рендер в очереди — `run_in_background` или
   timeout побольше.
+- **Лёгкие прогоны verify** (`--no-png`, ≤ 3 flow) — в своём пуле слотов (`VERIFY_LIGHT_SLOTS`, 2), не
+  стоят за полными; «только tsc» — без очереди; tsc стартует до ожидания слота.
+  Зависший test или кадр внутри verify убивается через `VERIFY_TIMEOUT` (600 с) — шаг красный.
 - **После красного сначала прочитать причину** (хвост вывода, `failure.{json,png}`), не перезапускать
   вслепую; после правки — снова только упавший flow (`--no-png <flow>`), а не весь набор. Кадры упавшего шага: `tests/.artifacts/<flow>/`, в полном и `--changed` прогоне —
   `tests/.artifacts/{server,p1}/<flow>/` (путь печатается).

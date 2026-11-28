@@ -14,7 +14,9 @@
 # Вьюпорт кадра — ландшафт 844×390 («Маяк» горизонтальное); другой — VERIFY_SIZE=390x844.
 # Вьюпорт тестов задаёт сам flow-файл (`"width": 844, "height": 390` в конверте).
 # На машине одновременно не больше VERIFY_SLOTS (2) прогонов verify и lq.sh — остальные ждут слот
-# (slot.sh). Процесс test или кадр без результата за VERIFY_TIMEOUT (600) с убивается — красный.
+# (slot.sh). Лёгкие прогоны (без кадра, ≤ LIGHT_MAX flow) — в своём пуле VERIFY_LIGHT_SLOTS (2),
+# «только tsc» — без очереди; tsc стартует сразу и идёт, пока прогон ждёт слот.
+# Процесс test или кадр без результата за VERIFY_TIMEOUT (600) с убивается — красный.
 
 export LECODES_YES=1 NO_COLOR=1
 size="${VERIFY_SIZE:-844x390}"
@@ -34,6 +36,7 @@ SERVER_FLOWS="dawn*"
 # изредка не успевали (замер прошлой игры: 2/13 прогонов против 0/8 при 2).
 GROUPS_MAX=2
 PAR_MIN=4         # меньше flow — один процесс (запуск процесса ~2 с)
+LIGHT_MAX=3       # без кадра и ≤ стольких flow (один процесс) — лёгкий прогон, свой пул слотов
 # Предел на процесс `lecodes test` и на кадр, с. Бывает, test висит при 0% CPU (вместе с chisel) и
 # держит слот очереди всех сессий; полный прогон обычно укладывается в 2–4 мин.
 LIMIT="${VERIFY_TIMEOUT:-600}"
@@ -79,7 +82,6 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")
 source "$(dirname "${BASH_SOURCE[0]}")/slot.sh"
 trap 'rm -rf "$tmp"; slot_release' EXIT
 trap 'jobs -p | xargs kill 2>/dev/null; exit 130' INT TERM
-slot_acquire 2>&1
 
 all_flows() { for f in tests/*.flow.json; do [ -f "$f" ] && basename "$f" .flow.json; done; }
 
@@ -159,9 +161,30 @@ elif [ $changed = 1 ]; then
   fi
 else tests_mode=list; flows=$(all_flows); fi
 
-# фоном: tsc и скриншот
+# tsc — один процесс: стартует до очереди и идёт, пока прогон ждёт слот.
 npx -y -p typescript tsc --noEmit > "$tmp/tsc.log" 2>&1 &
 tsc_pid=$!
+
+# Вес прогона: none (только tsc) | light (без кадра, ≤ LIGHT_MAX flow — один `lecodes test`) | full.
+# В режиме args лёгкий — только если каждый аргумент — имя существующего flow (иначе там могут быть
+# флаги или шаблоны, захватывающие весь набор).
+weight=full
+if [ $tests_mode = none ]; then weight=none
+elif [ $png = 0 ]; then
+  if [ $tests_mode = args ]; then
+    weight=light; [ $# -le $LIGHT_MAX ] || weight=full
+    for a in "$@"; do [ -f "tests/$a.flow.json" ] || weight=full; done
+  elif [ "$(echo "$flows" | grep -c .)" -le $LIGHT_MAX ]; then weight=light; fi
+fi
+# Очередь (slot.sh). Полные — в общем пуле с lq.sh. Лёгкие (1 процесс test + tsc, без render) — в
+# своём пуле: не стоят за полными, а node разом остаётся ≤ ~10 (2 полных × ~4 + 2 лёгких × 2).
+# «Только tsc» — один процесс, без очереди.
+case $weight in
+  full) slot_acquire 2>&1 ;;
+  light) slot_acquire $$ light "${VERIFY_LIGHT_SLOTS:-2}" 2>&1 ;;
+esac
+
+# фоном: скриншот
 if [ $png = 1 ]; then
   mkdir -p tests/.shots
   # свои .mat на Mac: desktop-хосту нужен metal с -p all, иначе segfault (скрипт — lecodes-3d)
