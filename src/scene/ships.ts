@@ -43,7 +43,8 @@ const BOAT = {
   callJitter: 7,
   /** м/с — ход в гавани (сам, без луча) и шлюпки после крушения. */
   harborSpeed: 2.2,
-  lifeboatSpeed: 1.6,
+  /** Шлюпка — фон («все целы»), не задача: на луч не отвечает, быстро уходит в гавань. */
+  lifeboatSpeed: 2.6,
   /** с — сколько тонет разбитый. */
   sink: 5,
   /** с — всплеск крушения: вспышка и кольца пены в точке удара; сколько показана скала после удара. */
@@ -58,7 +59,7 @@ const BOAT = {
    *  корабль мельче ближнего, как велит перспектива. Различим он огнями: фонарь и ореол к дальнему краю
    *  крупнее — ×(1 + farLight) (корпус не растёт). */
   size: 2.1,
-  lifeboatSize: 3.4,
+  lifeboatSize: 2.6,
   farLight: 0.9,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
   dockSize: 0.95,
@@ -96,11 +97,8 @@ const LOOK = {
   glowLost: "#ffb36a48",
   glowLit: "#fff0c02c",
   flags: ["#ff5a4a", "#ffd23c", "#4ad0ff", "#7dff8a", "#ff7ad9"],
-  lifeLamp: "#ffd36b",
-  /** Шлюпка — спасательно-оранжевая, со своим свечением: видна на тёмной воде без луча. */
-  lifeboat: "#ff7a36",
-  lifeboatGlow: "#6a2a0c",
-  lifeGlow: "#ffd06a58",
+  /** Шлюпка — приглушённо-оранжевая, без огонька и свечения: фон, а не цель для луча. */
+  lifeboat: "#c07a52",
   splash: "#fff3d8",
   /** Сигнал: тёплый горячий огонь, мигает с мягким ореолом-сферой. */
   lanternSignal: "#ffe6a8",
@@ -128,7 +126,6 @@ const RIG = {
   stern: 1.7,
   /** м от центра до форштевня — от него бурун (`surf.ts`). */
   bow: 1.75,
-  lifeLamp: [0, 0.95, -0.7] as [number, number, number],
 }
 
 type V3 = [number, number, number]
@@ -556,16 +553,12 @@ const boatRig = (
   return { kind, node, lantern, glow, halo, flare, flag, port, star, seen: unseen() }
 }
 
-/** Шлюпка для пула: огонёк, корпус `rowboat.glb` и вёсла по бортам (гребут — `draw`). Скрыта. */
+/** Шлюпка для пула: корпус `rowboat.glb` и вёсла по бортам (гребут — `draw`). Скрыта. */
 const lifeRig = (mats: Record<string, Material>, row: Kit, oar: Kit): Life => {
   const node = new Node()
   node.name = "lifeboat"
   node.visible = false
   const life: Life = { node, oars: [] }
-  node.add(
-    Mesh.sphere({ name: "lifeboat-lamp", radius: 0.2, position: RIG.lifeLamp, material: mats.lifeLamp, castShadows: false }),
-    Mesh.sphere({ name: "lifeboat-glow", radius: 0.6, position: RIG.lifeLamp, material: mats.lifeGlow, castShadows: false }),
-  )
   row.use((m) => {
     m.name = "lifeboat-hull"
     m.castShadows = false
@@ -695,12 +688,10 @@ export class Ships extends System<"ships"> {
       lanternDock: Material.unlit({ color: DOCK_RIM.lantern }),
       glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
-      lifeLamp: Material.unlit({ color: LOOK.lifeLamp }),
       drop: Material.unlit({ color: LOOK.splash }),
       hull: boatHull(),
       sail: Material.lit({ color: LOOK.sail, roughness: 0.9, emissive: LOOK.sailGlow, doubleSided: true }),
-      lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
-      lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
+      lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.9 }),
       lanternSignal: Material.unlit({ color: LOOK.lanternSignal }),
       glowSignal: Material.unlit({ color: LOOK.glowSignal, transparent: true }),
       flare: Material.unlit({ color: LOOK.flare, map: flareTexture(), transparent: true, doubleSided: true }),
@@ -1291,7 +1282,7 @@ export class Ships extends System<"ships"> {
     b.z += az * v * dt
   }
 
-  /** Разбит: крен и погружение; команда уходит на шлюпке с огоньком — к воротам, за ними к причалу. */
+  /** Разбит: крен и погружение; команда уходит на шлюпке — к воротам, за ними к причалу. */
   private wreckStep(b: Boat, dt: number): void {
     b.sunk += dt
     if (b.splash && b.sunk > BOAT.splash) this.removeSplash(b)
