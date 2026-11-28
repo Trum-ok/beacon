@@ -2,7 +2,7 @@
 // Загрузка (`loading`): слева знак МАЯК с тёмным фонарём и шкала по реальным шагам (`loadStep`, пишет
 // `scene/intro.ts`), справа — телефон в руках и «Держи телефон перед собой и наклоняй». Готово — в «А»
 // зажигается фонарь с лучами, вместо шкалы «▷ коснись, чтобы зажечь» (`light`): касание снимает `loading`
-// (пролог начинается, звук разблокирован). Вступление (`intro`): знак «Луч» внизу слева, подпись огня,
+// (пролог начинается, звук разблокирован). Вступление (`intro`): знак «Луч» внизу слева, «Ночь у залива»,
 // касание — пропуск (`endIntro("skip")`). Старт (`start`): одна фраза поверх плана ночи; касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
 import { best, loadStep, loading, phase, portrait } from "../core/state"
@@ -46,10 +46,9 @@ const PHONE = SvgSource(
 
 /** Виджеты загрузки, вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
 export const mountStart = (scene: Scene): void => {
-  // ── вступление: знак «Луч» внизу слева, подпись огня, касание — пропуск ──
+  // ── вступление: знак «Луч» внизу слева, «Ночь у залива», касание — пропуск ──
   const light = UIRow(
-    Shaded(caps("Пр Б 14с"), { ...TEXT.label, fontSize: SIZE.caption, color: C.amber, letterSpacing: TRACK.wide }).box,
-    Shaded(caps(" · Ночь у залива"), { ...TEXT.label, fontSize: SIZE.caption, letterSpacing: TRACK.wide }).box,
+    Shaded(caps("Ночь у залива"), { ...TEXT.label, fontSize: SIZE.caption, letterSpacing: TRACK.wide }).box,
   ).style({ mt: 2 })
   // без плашки: знак держит нижний градиент кадра, подписи — своя тень
   const plate = UIColumn(MayakSign({ size: SIZE.sign, lit: true }), light).style({
@@ -76,17 +75,6 @@ export const mountStart = (scene: Scene): void => {
       display: () => (phase.value === "intro" && !loading.value ? "flex" : "none"),
     }),
   )
-  // подпись музыки (CC BY, ASSETS.md) — мелко в углу, пока звучит тема вступления
-  const credit = UIText("музыка: «Gymnopedie No 1» — Kevin MacLeod (incompetech.com), CC BY 4.0")
-    .named("music-credit")
-    .style({ ...TEXT.caption, opacity: 0 })
-  scene.widgets.append(
-    UIWidget(credit).style({
-      right: "max(comfort-right, 48px)", bottom: "max(comfort-bottom, 6px)",
-      display: () => (phase.value === "intro" ? "flex" : "none"),
-    }),
-  )
-
   // ── загрузка: знак и шкала по шагам слева, телефон в руках справа; готово — «коснись, чтобы зажечь» ──
   const ready = computed(() => loadStep.value >= 1)
   const ticks = Array.from({ length: TICKS }, (_, i) =>
@@ -182,7 +170,6 @@ export const mountStart = (scene: Scene): void => {
     Timeline()
       .add(plate, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
       .add(skip, { opacity: [0, 0.9], duration: 600 }, { at: 1200 })
-      .add(credit, { opacity: [0, 0.6], duration: 600 }, { at: 1400 })
       .play()
   })
 
