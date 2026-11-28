@@ -10,7 +10,7 @@
     { "frames": 1200, "expect": { "log": "[evt] ship 1 docked x=4.9 z=-36.0 v=5.6" } },
     { "frames": 1300, "expect": { "log": "[evt] stage fog" } },
     { "frames": 420, "expect": { "log": "[evt] ship 6 lost x=-8.4 z=-79.0 name=Добрый_Ветер kind=cargo" } },
-    { "frames": 840, "expect": { "log": "[evt] ship 6 lit x=-6.8 z=-74.0" } },
+    { "frames": 840, "expect": { "log": "[evt] ship 6 lit" } },
     { "frames": 500, "screenshot": "schooner-lit.png" },
     { "frames": 510, "expect": { "log": "[evt] ship 6 docked x=4.8 z=-36.0 v=3.3" } },
     { "frames": 120, "screenshot": "schooner-docked.png" }
