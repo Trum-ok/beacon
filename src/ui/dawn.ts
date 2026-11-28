@@ -83,16 +83,45 @@ export const mountDawn = (scene: Scene): void => {
     .style({ height: 44, px: 24, borderRadius: 22, bgColor: "#d9733f", justifyContent: "center", alignItems: "center" })
     .onClick(() => startNight())
 
-  // рекорд — в строку с «Рассвет»: в альбоме по высоте впритык, а кнопкам нужен отступ снизу
+  // рекорд — в строку с «Рассвет»: в альбоме по высоте впритык, а кнопкам нужен отступ снизу. Цветом
+  // заголовка на кремовой плашке — читается и по светлому небу пролёта; тише счёта (меньше, без жирного)
+  const record = UIText(() => `лучшая ночь: спасено ${best.value}`)
+    .named("dawn-best")
+    .style({ fontFamily: body, fontSize: 15, fontWeight: 600, color: INK, opacity: 0.85 })
   const score = UIColumn(
     UIRow(
-      UIText("Рассвет").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: INK }),
-      UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({ fontFamily: body, fontSize: 14, color: SOFT, ml: 12, mb: 5 }),
+      UIText("Рассвет").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: INK, flexShrink: 0 }),
+      UIBox(record).style({
+        ml: 12, mb: 6, px: 10, py: 3, borderRadius: 12, flexShrink: 0, bgColor: "rgba(255,248,236,0.78)",
+        display: () => (best.value > 0 ? "flex" : "none"),
+      }),
     ).style({ alignItems: "flex-end" }),
     UIText(() => `спасено ${saved()} из ${of()}`)
       .named("dawn-saved")
       .style({ fontFamily: body, fontSize: 26, fontWeight: 700, color: "#c2552e" }),
   ).style({ alignItems: "flex-start" })
+
+  // страницы записок (в альбоме рядом с пейзажем — меньше записок; хотя бы одна) в порядке `pickOrder`:
+  // сначала разные исходы и камни, потом остальные; «и ещё N» листает дальше, с последней — к первой
+  type Note = NonNullable<typeof dawnNotes.value>["notes"][number]
+  const pagesOf = (notes: Note[]): Note[][] => {
+    const max = portrait.value ? NOTES_SHOWN : NOTES_SHOWN_WIDE
+    const cap = portrait.value ? NOTES_CHARS : NOTES_CHARS_WIDE
+    const all = pickOrder(notes)
+    const pages: Note[][] = []
+    for (let i = 0; i < all.length; ) {
+      const page: Note[] = []
+      let chars = 0
+      while (i < all.length && page.length < max && (page.length === 0 || chars + all[i].text.length <= cap)) {
+        chars += all[i].text.length
+        page.push(all[i++])
+      }
+      pages.push(page)
+    }
+    return pages
+  }
+  /** Записки листаются — панель постоянной высоты, чтобы «и ещё N» и кнопки под ней не прыгали. */
+  const paged = (): boolean => (dawnNotes.value ? pagesOf(dawnNotes.value.notes).length > 1 : false)
 
   // журнал смотрителя и записки капитанов: ответ ИИ / фоллбэк, а до него — строка журнала
   const notes = UIColumn(() => {
@@ -107,21 +136,8 @@ export const mountDawn = (scene: Scene): void => {
           : []),
       ]
     }
-    // страницы (в альбоме рядом с пейзажем — меньше записок; хотя бы одна) в порядке `pickOrder`:
-    // сначала разные исходы и камни, потом остальные; «и ещё N» листает дальше, с последней — к первой
-    const max = portrait.value ? NOTES_SHOWN : NOTES_SHOWN_WIDE
-    const cap = portrait.value ? NOTES_CHARS : NOTES_CHARS_WIDE
-    const all = pickOrder(n.notes)
-    const pages: (typeof all)[] = []
-    for (let i = 0; i < all.length; ) {
-      const page: typeof all = []
-      let chars = 0
-      while (i < all.length && page.length < max && (page.length === 0 || chars + all[i].text.length <= cap)) {
-        chars += all[i].text.length
-        page.push(all[i++])
-      }
-      pages.push(page)
-    }
+    const pages = pagesOf(n.notes)
+    const all = pages.flat()
     const p = pages.length ? notePage.value % pages.length : 0
     const shown = pages[p] ?? []
     const more = all.length - pages.slice(0, p + 1).reduce((a, pg) => a + pg.length, 0)
@@ -158,9 +174,10 @@ export const mountDawn = (scene: Scene): void => {
   }).style({
     alignSelf: "stretch", bgColor: "rgba(255,248,236,0.9)", borderRadius: 14, px: 14, py: 10, mt: 8,
     maxHeight: () => (portrait.value ? 420 : NOTES_H_WIDE),
-    // в альбоме высота постоянная — страницы записок разной длины, панель не скачет; на низком экране
-    // (или при большом safe-bottom) панель ужимается, а не выталкивает кнопки под край — текст прокручивается
-    height: () => (portrait.value ? "auto" : NOTES_H_WIDE),
+    // по содержимому (одна страница — без пустого низа); если записки листаются — в альбоме высота
+    // постоянная: страницы разной длины, панель и кнопки не скачут. На низком экране (или при большом
+    // safe-bottom) панель ужимается, а не выталкивает кнопки под край — текст прокручивается
+    height: () => (!portrait.value && paged() ? NOTES_H_WIDE : "auto"),
     flexShrink: 1, minHeight: 96,
   })
 
