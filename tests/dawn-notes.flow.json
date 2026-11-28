@@ -11,10 +11,17 @@
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 420, "expect": { "log": "[evt] dawn saved=" } },
     { "expect": { "log": "[ai] dawn notes=4 source=fallback" } },
-    { "frames": 540, "expect": { "log": "[evt] finale land", "node": "dawn-note-0", "text": "НОЧЬ У ЗАЛИВА" }, "screenshot": "dawn-notes-1.png" },
-    { "tap": "dawn-more", "expect": { "node": "dawn-note-0", "text": "И ЕЩЁ 2 ЗАПИСКИ" }, "screenshot": "dawn-notes-2.png" },
-    { "expect": { "node": "dawn-note-0", "text": ", юнга" } },
-    { "tap": "dawn-more", "expect": { "node": "dawn-note-0", "text": "И ЕЩЁ 1 ЗАПИСКА" }, "screenshot": "dawn-notes-3.png" },
-    { "tap": "dawn-more", "expect": { "node": "dawn-note-0", "text": "К ПЕРВЫМ ЗАПИСКАМ" }, "screenshot": "dawn-notes-4.png" }
+    { "frames": 540, "expect": { "log": "[evt] finale land", "node": "dawn-note-0", "text": "ЖУРНАЛ СМОТРИТЕЛЯ" }, "screenshot": "dawn-notes-1.png" },
+    { "expect": { "node": "dawn-stack", "text": "1 / 5" } },
+    { "tap": "dawn-next", "expect": { "log": "[evt] page i=1 n=5", "node": "dawn-note-1", "text": "из шлюпки" } },
+    { "expect": { "log": "[evt] haptic soft page" } },
+    { "expect": { "log": "[evt] sound once wipe" } },
+    { "frames": 40, "expect": { "text": "2 / 5" }, "screenshot": "dawn-notes-2.png" },
+    { "drag": { "x": 300, "y": 220 }, "to": { "x": 110, "y": 226 }, "ms": 250, "expect": { "log": "[evt] page i=2 n=5", "node": "dawn-note-2" } },
+    { "frames": 40, "expect": { "text": "3 / 5" }, "screenshot": "dawn-notes-3.png" },
+    { "tap": "dawn-next", "expect": { "log": "[evt] page i=3 n=5", "node": "dawn-note-3" } },
+    { "tap": "dawn-next", "expect": { "log": "[evt] page i=4 n=5", "node": "dawn-note-4", "text": ", юнга" } },
+    { "frames": 40, "expect": { "text": "сначала" }, "screenshot": "dawn-notes-4.png" },
+    { "tap": "dawn-next", "expect": { "log": "[evt] page i=0 n=5", "node": "dawn-note-0", "text": "1 / 5" } }
   ]
 }

@@ -11,7 +11,7 @@
     { "frames": 1, "timeout": 12000, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
     { "expect": { "log": "[ai] dawn source=ai" } },
     { "frames": 30, "expect": { "log": "[ai] dawn notes=4 source=ai", "node": "dawn-note-0", "notNode": "dawn-note-1", "text": "Туман пришёл рано" } },
-    { "frames": 520, "expect": { "log": "[evt] finale land", "text": "И ЕЩЁ 3 ЗАПИСКИ" }, "screenshot": "dawn-ai.png" },
+    { "frames": 520, "expect": { "log": "[evt] finale land", "node": "dawn-count", "text": "1 / 5" }, "screenshot": "dawn-ai.png" },
     { "tap": "again", "expect": { "log": "[evt] night" } },
     { "frames": 2, "expect": { "notNode": "dawn-note-0", "node": "hud-docked" } }
   ]

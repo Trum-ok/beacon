@@ -1,25 +1,41 @@
-// Рассвет в стиле «Лоция» (#131): «спасено N из M» сразу (из `report`), журнал смотрителя и записки
-// капитанов догружаются (`dawnNotes`; пока их нет — заранее написанная строка журнала); «Ещё ночь» →
-// `startNight()` с новым сидом. Записки — бумага разной формы (`ui/dawn-notes.ts`): судовой журнал из
-// настоящих событий корабля (`ui/shiplog.ts`), телеграмма, изредка рисунок юнги.
-// Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только счёт; села
-// (`landscape`) — слева проявляются тёплая вуаль, журнал, записки и кнопки, справа остаётся пейзаж.
-import { bus } from "../core/events"
+// Рассвет в стиле «Лоция» (#131, #148): один главный фокус — «спасено N из M» (из `report`, сразу); под ним
+// стопка листов: обложка — журнал смотрителя, под ней записки капитанов (`dawnNotes`; пока их нет — заранее
+// написанная строка журнала). Записки — бумага разной формы (`ui/dawn-notes.ts`): судовой журнал из настоящих
+// событий корабля (`ui/shiplog.ts`), телеграмма, изредка рисунок юнги. Листают ярлыком «›» на краю стопки или
+// свайпом влево: лист уходит под низ стопки, `page`. Внизу — «Ещё ночь» → `startNight()` с новым сидом и тише
+// «Записки на стену». Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только
+// счёт; села (`landscape`) — слева проявляются тёплая вуаль, стопка и кнопки, правая половина — чистый пейзаж.
+import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { best, dawnNotes, phase, portrait, report } from "../core/state"
-import { formsOf, noteSheet } from "./dawn-notes"
+import { firstSentences, formsOf, noteSheet } from "./dawn-notes"
 import { installShipLog } from "./shiplog"
 import { C, FONT, SIZE, TRACK, W, caps } from "./theme"
 
-/** Сколько записок на странице: в альбоме записка делит экран с пейзажем — одна, в портрете — две. */
-const NOTES_SHOWN = 2
-const NOTES_SHOWN_WIDE = 1
-/** px — высота прокрутки журнала и записки в альбоме: счёт + прокрутка + кнопки + отступы = 390. */
-const NOTES_H_WIDE = 262
-/** px — ширина колонки итога в альбоме (справа — пейзаж). */
-const COLUMN_W = 430
+/** px — высота стопки (с краями нижних листов): в альбоме счёт + стопка + кнопки + отступы ≤ 390; в портрете — выше. */
+const STACK_H_WIDE = 230
+const STACK_H_TALL = 340
+/** px — ширина колонки итога в альбоме: с отступом 40 кончается до середины кадра (справа — пейзаж). */
+const COLUMN_W = 378
+/** px — ширина ярлыка «›» на краю стопки. */
+const TAB_W = 46
+/** Листы, что выглядывают из-под верхнего: сдвиг вправо-вниз (px) и поворот (°) — у каждого свой. */
+const UNDER = [
+  { x: 5, y: 5, rot: 1.6 },
+  { x: 10, y: 9, rot: -1.2 },
+  { x: 14, y: 13, rot: 2.4 },
+] as const
+/** px — сдвиг пальцем влево, после которого лист уходит (свайп). */
+const SWIPE_PX = 48
+/** мс — лист съезжает в сторону и уходит под стопку. */
+const FLIP_MS = 560
+/** Бумага листов по форме: обложка-журнал смотрителя, судовой журнал, телеграмма, рисунок юнги. */
+const PAPER = { cover: "#ead6a8", log: "#f3ead2", tele: "#ddcfae", kid: "#fbf6ea" } as const
+const SHEET_SHADOW = "0 6px 16px rgba(70,45,20,0.28)"
+/** Журнал смотрителя на обложке — не длиннее (знаков, целыми фразами): 2–3 строки. */
+const COVER_CHARS = 120
 
-/** мс — за сколько проявляется счёт (на `dawn`) и журнал с кнопкой (на `landscape`). */
+/** мс — за сколько проявляется счёт (на `dawn`) и стопка с кнопками (на `landscape`). */
 const FADE_MS = 1400
 
 /** Строка журнала, пока ИИ не ответил (или не ответит). */
@@ -32,28 +48,33 @@ const keeperLine = (saved: number, of: number): string =>
         ? "Кто-то дома, кто-то пережидает в бухте — утро всех соберёт."
         : "Этой ночью шторм был сильнее, но все целы и ждут утра."
 
-/** Какая страница записок открыта (листает «и ещё N»). */
-const notePage = signal(0)
+/** Какой лист стопки сверху: 0 — обложка (журнал смотрителя), дальше — записки по `pickOrder`. */
+const sheetAt = signal(0)
+/** Лист, который только что ушёл под стопку (летит поверх и гаснет); `null` — никакой. */
+const leaving = signal<number | null>(null)
+/** Рекорд побит этой ночью (сравнение с `best` до ночи). */
+const newRecord = signal(false)
 
 /** Корабль итога по имени записки (`report` — исход, камни, сколько терял луч). */
 const shipOf = (name: string) => report.value?.ships.find((s) => s.name === name)
 
-/** Порядок показа записок: первой — команда из шлюпки, дальше — с камнями, которых ещё не было,
- *  и с исходом, которого ещё не было (терял луч / прошёл без приключений); рисунок юнги (`kid`) — в первых
- *  двух, его не листать до конца; остальные — следом по флоту. */
+/** Порядок листов после обложки: первой — команда из шлюпки, дальше — с камнями, которых ещё не было,
+ *  и с исходом, которого ещё не было (терял луч / прошёл без приключений), остальные — следом по флоту;
+ *  рисунок юнги (`kid`) — последним: награда тому, кто долистал. */
 const pickOrder = <T extends { ship: string }>(notes: T[], kid: string | null): T[] => {
   const kind = (x: T): string => {
     const s = shipOf(x.ship)
     return !s ? "clean" : s.outcome === "wrecked" ? "wreck" : s.lostTimes > 0 ? "lost" : "clean"
   }
-  const left = [...notes]
+  const kidNote = notes.find((x) => x.ship === kid)
+  const left = notes.filter((x) => x !== kidNote)
   const out: T[] = []
   const kinds = new Set<string>()
   const rocksSeen = new Set<string>()
   const score = (x: T): number => {
     const k = kind(x)
     const rock = shipOf(x.ship)?.nearMiss?.trim() ?? ""
-    return (k === "wreck" && !kinds.has(k) ? 4 : 0) + (x.ship === kid && out.length < 2 ? 3 : 0) + (rock && !rocksSeen.has(rock) ? 2 : 0) + (!kinds.has(k) ? 1 : 0)
+    return (k === "wreck" && !kinds.has(k) ? 4 : 0) + (rock && !rocksSeen.has(rock) ? 2 : 0) + (!kinds.has(k) ? 1 : 0)
   }
   while (left.length) {
     let bi = 0
@@ -64,11 +85,9 @@ const pickOrder = <T extends { ship: string }>(notes: T[], kid: string | null): 
     const rock = shipOf(x.ship)?.nearMiss?.trim()
     if (rock) rocksSeen.add(rock)
   }
+  if (kidNote) out.push(kidNote)
   return out
 }
-
-const word = (k: number): string =>
-  k % 10 === 1 && k % 100 !== 11 ? "записка" : k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14) ? "записки" : "записок"
 
 /** Подпись прописными вразрядку на светлом (рассвет — чернила по бумаге). */
 const label = (s: string | (() => string), color: string = C.amberInk, size: number = SIZE.caption) =>
@@ -89,96 +108,170 @@ export const mountDawn = (scene: Scene): void => {
   const saved = () => report.value?.ships.filter((s) => s.outcome === "docked").length ?? 0
   const of = () => report.value?.ships.length ?? 0
 
-  const again = UIButton(label("Ещё ночь", C.amberInk, SIZE.label))
-    .named("again")
-    .style(inkButton(true))
-    .onClick(() => startNight())
+  // ── стопка: обложка — журнал смотрителя, под ней записки в порядке `pickOrder` ──
+  type Note = NonNullable<typeof dawnNotes.value>["notes"][number]
+  const order = (): Note[] => {
+    const n = dawnNotes.value
+    if (!n) return []
+    const forms = formsOf(n.notes, report.value)
+    return pickOrder(n.notes, [...forms].find(([, f]) => f === "kid")?.[0] ?? null)
+  }
+  const total = () => 1 + order().length
+  const top = () => sheetAt.value % total()
+  const atLast = () => total() > 1 && top() === total() - 1
+  const paperOf = (i: number): string => {
+    const n = dawnNotes.value
+    const x = order()[i - 1]
+    return i === 0 || !n || !x ? PAPER.cover : PAPER[formsOf(n.notes, report.value).get(x.ship) ?? "log"]
+  }
 
-  // счёт: «РАССВЕТ», крупно «спасено N из M», рекорд — тише, в ту же строку
-  const record = UIText(() => caps(`лучшая · ${best.value}`))
+  // обложка: один тихий заголовок, журнал 2–3 строки (целыми фразами), пока записок нет — «пишут…»
+  const cover = (): UINode => {
+    const n = dawnNotes.value
+    return UIColumn(
+      label("Журнал смотрителя").style({ opacity: 0.8 }),
+      UIText(firstSentences(n ? n.log : keeperLine(saved(), of()), COVER_CHARS))
+        .named("dawn-log")
+        .style({ fontFamily: FONT, fontSize: SIZE.title, color: C.ink, mt: 8 }),
+      UIBox().style({ flexGrow: 1 }),
+      ...(!n && saved() > 0 ? [label("Капитаны пишут записки…", C.ink).named("dawn-wait").style({ opacity: 0.65 })] : []),
+    ).style({ flexGrow: 1, alignSelf: "stretch", bgColor: PAPER.cover, px: 18, pt: 14, pb: 14, borderTopWidth: 4, borderColor: C.amberInk })
+  }
+  const sheet = (i: number): UINode => {
+    const n = dawnNotes.value
+    const x = order()[i - 1]
+    if (i === 0 || !n || !x) return cover()
+    return noteSheet(x, formsOf(n.notes, report.value).get(x.ship) ?? "log", report.value).style({ flexGrow: 1 })
+  }
+  const fill = { position: "absolute" as const, top: 0, left: 0, right: 0, bottom: 0 }
+
+  // ушедший лист: летит поверх в сторону и гаснет — «под низ стопки»
+  const flying = UIColumn(() => (leaving.value === null ? [] : [sheet(leaving.value)])).style({
+    ...fill, opacity: 0, pointerEvents: "none", boxShadow: SHEET_SHADOW,
+  })
+
+  const turn = (fromX = 0): void => {
+    const n = total()
+    if (n < 2) return
+    const was = top()
+    const next = (was + 1) % n
+    leaving.value = was
+    sheetAt.value = next
+    bus.emit("page", next, n)
+    evt("page", "i=" + next, "n=" + n)
+    flying.animateTo({
+      opacity: [1, 1, 0.85, 0],
+      transform: [
+        `translate(${fromX}px, 0px) rotate(${(fromX / 40).toFixed(1)}deg) scale(1)`,
+        `translate(${Math.min(fromX, 0) - 140}px, 6px) rotate(-7deg) scale(1)`,
+        "translate(-230px, 14px) rotate(-11deg) scale(0.96)",
+        "translate(-40px, 14px) rotate(-3deg) scale(0.92)",
+      ],
+      duration: FLIP_MS, easing: "outCubic",
+    })
+    tab.animateTo({ transform: ["translateX(0px)", "translateX(5px)", "translateX(0px)"], duration: 280, easing: "outBack" })
+    if (next === n - 1) {
+      // последний лист: «Ещё ночь» вспыхивает янтарём — дальше читать нечего, пора в новую ночь
+      again.animateTo({
+        transform: ["scale(1)", "scale(1.12)", "scale(1)", "scale(1.08)", "scale(1)"],
+        opacity: [1, 0.55, 1, 0.7, 1],
+        duration: 1400, easing: "inOutSine",
+      })
+    }
+  }
+
+  // верхний лист целиком, из-под него — края следующих (дальние ниже); верхний ведёт палец: влево — уходит
+  const stackInner = UIBox(() => {
+    const t = top()
+    const n = total()
+    const edges = UNDER.slice(0, Math.min(UNDER.length, n - 1))
+      .map((u, k) => ({ u, i: (t + 1 + k) % n }))
+      .reverse()
+      .map(({ u, i }) =>
+        UIBox().style({
+          ...fill, bgColor: paperOf(i), boxShadow: "0 3px 8px rgba(70,45,20,0.25)", borderWidth: 1, borderColor: "rgba(90,60,30,0.3)",
+          transform: `translate(${u.x}px, ${u.y}px) rotate(${u.rot}deg)`,
+        }),
+      )
+    const node: UIButton = UIButton(UIColumn(sheet(t)).style({ flexGrow: 1, alignSelf: "stretch" }))
+      .named(`dawn-note-${t}`)
+      .style({ ...fill, flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", boxShadow: SHEET_SHADOW, overflow: "hidden" })
+      .onTouchStart((ev) => {
+        if (total() < 2) return
+        const x0 = ev.clientX
+        const dxOf = (x: number) => Math.min(0, x - x0)
+        const follow = (dx: number) => { node.style.transform = `translate(${dx.toFixed(0)}px, 0px) rotate(${(dx / 40).toFixed(1)}deg)` }
+        ev.track({
+          claim: true,
+          onMove: (p) => follow(dxOf(p.clientX)),
+          onEnd: (p) => {
+            const dx = dxOf(p.clientX)
+            follow(0)
+            if (dx <= -SWIPE_PX) turn(dx)
+          },
+          onCancel: () => follow(0),
+        })
+      })
+    return [...edges, node]
+  }).style({ ...fill })
+
+  // ярлык на краю стопки: маленький счётчик «2 / 5» и «›» (на последнем — «« сначала»); место держит и до
+  // записок — ничего не скачет
+  const count = UIText(() => `${top() + 1} / ${total()}`)
+    .named("dawn-count")
+    .style({ fontFamily: FONT, fontSize: SIZE.caption, color: C.ink, opacity: 0.7, mb: 6 })
+  const tab = UIButton(
+    UIColumn(
+      UIText(() => (atLast() ? "«" : "›")).style({ fontFamily: FONT, fontSize: 32, fontWeight: W.medium, color: C.amberInk, mt: -4 }),
+      UIText(() => (atLast() ? "сначала" : "далее")).style({ fontFamily: FONT, fontSize: SIZE.caption, color: C.ink, mt: -4 }),
+    ).style({ alignItems: "center" }),
+  )
+    .named("dawn-next")
+    .style({
+      width: TAB_W, height: 72, borderWidth: 1, borderLeftWidth: 0, borderColor: "rgba(43,42,58,0.4)", borderRadius: 2,
+      bgColor: "rgba(243,234,210,0.75)", justifyContent: "center", alignItems: "center",
+    })
+    .onClick(() => turn())
+  const rail = UIColumn(count, tab).style({
+    width: TAB_W, flexShrink: 0, alignItems: "center", justifyContent: "center",
+    opacity: () => (total() > 1 ? 1 : 0), pointerEvents: () => (total() > 1 ? "all" : "none"),
+  })
+
+  const stack = UIRow(
+    UIBox(stackInner, flying).named("dawn-stack").style({ position: "relative", flex: 1, minWidth: 0, alignSelf: "stretch", mr: 16, mb: 14 }),
+    rail,
+  ).style({
+    alignSelf: "stretch", mt: 10, flexShrink: 1, minHeight: 120,
+    height: () => (portrait.value ? STACK_H_TALL : STACK_H_WIDE),
+  })
+
+  // ── счёт: крупно «спасено N из M»; «новый рекорд» — только когда побит ──
+  const record = UIText("новый рекорд")
     .named("dawn-best")
     .style({
-      fontFamily: FONT, fontSize: SIZE.caption, fontWeight: W.medium, letterSpacing: TRACK.caps, color: C.ink, opacity: 0.75,
-      ml: 14, mb: 5, flexShrink: 0, display: () => (best.value > 0 ? "flex" : "none"),
+      fontFamily: FONT, fontSize: SIZE.body, fontWeight: W.medium, color: C.amberInk,
+      ml: 14, mb: 6, px: 8, py: 1, borderWidth: 1, borderColor: C.amberInk, borderRadius: 2, flexShrink: 0,
+      display: () => (newRecord.value ? "flex" : "none"),
     })
   const score = UIRow(
-    UIText(caps("Рассвет")).style({ fontFamily: FONT, fontSize: SIZE.card, fontWeight: W.medium, letterSpacing: TRACK.wide, color: C.ink, flexShrink: 0 }),
     UIText(() => `спасено ${saved()} из ${of()}`)
       .named("dawn-saved")
-      .style({ fontFamily: FONT, fontSize: 30, fontWeight: W.bold, color: C.amberInk, ml: 14, flexShrink: 0 }),
+      .style({ fontFamily: FONT, fontSize: SIZE.hero, fontWeight: W.bold, color: C.amberInk, flexShrink: 0 }),
     record,
   ).style({ alignItems: "flex-end" })
 
-  // страницы записок в порядке `pickOrder`: сначала разные исходы и камни, потом остальные; «и ещё N»
-  // листает дальше, с последней — к первой
-  type Note = NonNullable<typeof dawnNotes.value>["notes"][number]
-  const pagesOf = (notes: Note[]): Note[][] => {
-    const max = portrait.value ? NOTES_SHOWN : NOTES_SHOWN_WIDE
-    const forms = formsOf(notes, report.value)
-    const all = pickOrder(notes, [...forms].find(([, f]) => f === "kid")?.[0] ?? null)
-    const pages: Note[][] = []
-    for (let i = 0; i < all.length; i += max) pages.push(all.slice(i, i + max))
-    return pages
-  }
-  const pageInfo = () => {
-    const n = dawnNotes.value
-    if (!n) return { shown: [] as Note[], more: 0, pages: 0, p: 0 }
-    const pages = pagesOf(n.notes)
-    const all = pages.flat()
-    const p = pages.length ? notePage.value % pages.length : 0
-    const more = all.length - pages.slice(0, p + 1).reduce((a, pg) => a + pg.length, 0)
-    return { shown: pages[p] ?? [], more, pages: pages.length, p }
-  }
-
-  // журнал смотрителя и записки капитанов: ответ ИИ / фоллбэк, а до него — строка журнала. Прокрутка:
-  // журнал над запиской, на низком экране (safe-bottom) ужимается, текст не режется
-  const head = () => label("Журнал смотрителя")
-  const notes = UIColumn(() => {
-    const n = dawnNotes.value
-    if (!n) {
-      return [
-        head(),
-        UIText(keeperLine(saved(), of())).named("dawn-log").style({ fontFamily: FONT, fontSize: SIZE.body, color: C.ink, mt: 2 }),
-        ...(saved() > 0
-          ? [label("Капитаны пишут записки…", C.ink).named("dawn-wait").style({ mt: 10, opacity: 0.7 })]
-          : []),
-      ]
-    }
-    const { shown } = pageInfo()
-    const forms = formsOf(n.notes, report.value)
-    return [
-      UIScrollable(
-        head(),
-        UIText(n.log).named("dawn-log").style({ fontFamily: FONT, fontSize: SIZE.body, color: C.ink, mt: 2 }),
-        ...shown.map((x, i) =>
-          UIColumn(noteSheet(x, forms.get(x.ship) ?? "log", report.value)).named(`dawn-note-${i}`).style({ mt: 10, mr: 8, mb: 6 }),
-        ),
-      ).style({ flexGrow: 1, flexShrink: 1, minHeight: 0, alignSelf: "stretch", showScrollbar: false }),
-    ]
-  }).style({
-    alignSelf: "stretch", mt: 8,
-    // в альбоме высота постоянная: страницы разной длины, кнопки под ней не скачут
-    height: () => (!portrait.value && dawnNotes.value ? NOTES_H_WIDE : "auto"),
-    maxHeight: () => (portrait.value ? 520 : NOTES_H_WIDE),
-    flexShrink: 1, minHeight: 60,
-  })
-
-  // «и ещё N записок ›» — в ряд с кнопками: листает записки
-  const more = UIButton(
-    UIText(() => {
-      const { more: m } = pageInfo()
-      return caps(m > 0 ? `и ещё ${m} ${word(m)} ›` : "‹ к первым запискам")
-    }).style({ fontFamily: FONT, fontSize: SIZE.body, fontWeight: W.medium, letterSpacing: TRACK.caps, color: C.ink }),
-  )
-    .named("dawn-more")
-    .style({ ...inkButton(false), ml: 10, px: 14, display: () => (pageInfo().pages > 1 ? "flex" : "none") })
-    .onClick(() => {
-      const { more: m, p } = pageInfo()
-      notePage.value = m > 0 ? p + 1 : 0
+  // ── кнопки: «Ещё ночь» — главная; на последнем листе — янтарная заливка и ореол (плюс вспышка в `turn`) ──
+  const again = UIButton(label("Ещё ночь", C.amberInk, SIZE.label))
+    .named("again")
+    .style({
+      ...inkButton(true),
+      bgColor: () => (atLast() ? "rgba(242,184,75,0.62)" : "rgba(242,184,75,0.22)"),
+      boxShadow: () => (atLast() ? "0 0 16px 4px rgba(242,184,75,0.75)" : "0 0 0px 0px rgba(242,184,75,0)"),
     })
+    .onClick(() => startNight())
 
-  // «на стену» — записки ночи в фонарную комнату (`scene/notes-wall.ts` по событию `pin`): видна, когда
-  // кто-то спасён; активна, когда записки пришли; после нажатия — «на стене»
+  // «на стену» — тише главной: без рамки, записки ночи в фонарную комнату (`scene/notes-wall.ts` по событию
+  // `pin`); видна, когда кто-то спасён; активна, когда записки пришли; после нажатия — «на стене»
   const pinned = signal(false)
   const hasNotes = () => (dawnNotes.value?.notes.length ?? 0) > 0
   // галочка — нарисована рамкой (в шрифте может не быть «✓»), в цвет надписи
@@ -190,24 +283,20 @@ export const mountDawn = (scene: Scene): void => {
   const pin = UIButton(
     UIRow(
       tick,
-      UIText(() => caps(pinned.value ? "На стене" : "Записки на стену")).style({
-        fontFamily: FONT, fontSize: SIZE.body, fontWeight: W.medium, letterSpacing: TRACK.caps,
-        color: () => (pinned.value ? C.amberInk : C.ink),
-        opacity: () => (pinned.value || dawnNotes.value ? 1 : 0.5),
+      UIText(() => (pinned.value ? "на стене" : "записки на стену")).style({
+        fontFamily: FONT, fontSize: SIZE.label, color: () => (pinned.value ? C.amberInk : C.ink),
+        opacity: () => (pinned.value ? 1 : dawnNotes.value ? 0.8 : 0.4),
+        borderBottomWidth: 1, borderColor: () => (pinned.value ? "rgba(0,0,0,0)" : "rgba(43,42,58,0.35)"),
       }),
     ).style({ alignItems: "center" }),
   )
     .named("pin-notes")
-    .style({
-      ...inkButton(false),
-      borderColor: () => (pinned.value ? C.amberInk : dawnNotes.value ? "rgba(43,42,58,0.45)" : "rgba(43,42,58,0.2)"),
-      bgColor: () => (pinned.value ? "rgba(242,184,75,0.3)" : "rgba(243,234,210,0.55)"),
-    })
+    .style({ height: 44, px: 6, justifyContent: "center", alignItems: "center" })
     .onClick(() => {
       if (pinned.value || !hasNotes()) return
       pinned.value = true
       bus.emit("pin")
-      // отклик в ту же секунду: кнопка вспыхивает, бумажка записки улетает вверх — к стене фонарной
+      // отклик в ту же секунду: надпись вспыхивает, бумажка записки улетает вверх — к стене фонарной
       pin.animateTo({ transform: ["scale(1)", "scale(1.1)", "scale(1)"], duration: 360, easing: "outBack" })
       paper.animateTo({
         opacity: [0, 1, 1, 0],
@@ -228,27 +317,27 @@ export const mountDawn = (scene: Scene): void => {
     opacity: 0, transform: "translate(0px, 0px) rotate(-6deg) scale(1)", pointerEvents: "none",
   })
   const pinWrap = UIBox(pin, paper).style({
-    ml: 10,
+    ml: 18,
     display: () => (hasNotes() || (!dawnNotes.value && saved() > 0) ? "flex" : "none"),
   })
 
-  // журнал, записки и кнопки — после посадки камеры; счёт — сразу
-  const after = UIColumn(notes, UIRow(again, pinWrap, more).style({ mt: 10, alignItems: "center", flexShrink: 0 }))
+  // стопка и кнопки — после посадки камеры; счёт — сразу
+  const after = UIColumn(stack, UIRow(again, pinWrap).style({ mt: 12, alignItems: "center", flexShrink: 0 }))
     .style({ alignSelf: "stretch", flexShrink: 1, minHeight: 0 })
 
-  // слева — итог (под ним тёплая вуаль), справа — пейзаж с маяком (`scene/finale.ts`). Колонка — во всю
-  // высоту панели (за вычетом safe-отступов): не переполняется, ужимается прокрутка
+  // слева — итог (под ним тёплая вуаль), правая половина — пейзаж с маяком (`scene/finale.ts`). Колонка — во
+  // всю высоту панели (за вычетом safe-отступов): не переполняется, ужимается стопка
   const column = UIColumn(score, after).style({
     alignItems: "flex-start", justifyContent: "center", alignSelf: "stretch",
     width: () => (portrait.value ? "100%" : COLUMN_W),
   })
-  // под колонкой (до ~52 % ширины в альбоме) — плотная бумага, правее — быстрый переход к пейзажу
+  // под колонкой — плотная бумага, к середине кадра быстро сходит на нет: правая половина — чистый пейзаж
   const veil = UIColumn().style({
     position: "absolute", top: 0, bottom: 0, left: 0, right: 0,
     bgGradient: () =>
       portrait.value
         ? "linear-gradient(to bottom, rgba(246,236,214,0.92), rgba(244,230,206,0.88))"
-        : "linear-gradient(to right, rgba(246,236,214,0.95), rgba(244,230,206,0.92) 52%, rgba(244,230,206,0.55) 60%, rgba(244,230,206,0) 72%)",
+        : "linear-gradient(to right, rgba(246,236,214,0.95), rgba(244,230,206,0.92) 46%, rgba(244,230,206,0.45) 53%, rgba(244,230,206,0) 62%)",
   })
   // низ — над home-indicator: кнопки на safe-bottom + 16 px от края
   const panel = UIRow(veil, column).style({
@@ -260,8 +349,14 @@ export const mountDawn = (scene: Scene): void => {
   // настенным, и в `render --desktop` (кадры быстрее реального времени) колонка оставалась полупрозрачной
   const showScore = Timeline({ clock: "game" }).add(score, { opacity: [0, 1], duration: FADE_MS })
   const showRest = Timeline({ clock: "game" }).add([after, veil], { opacity: [0, 1], duration: FADE_MS })
+  // рекорд до ночи: `core/night.ts` пишет новый `best` раньше события `dawn`
+  let bestBefore = best.value
+  bus.on("night", () => { bestBefore = best.value })
   bus.on("dawn", () => {
-    notePage.value = 0
+    newRecord.value = saved() > 0 && saved() > bestBefore
+    bestBefore = best.value
+    sheetAt.value = 0
+    leaving.value = null
     pinned.value = false
     showRest.cancel()
     for (const x of [after, veil]) x.style.opacity = 0
