@@ -105,7 +105,7 @@ API — `docs/api/plugins/torch.md`. `app.json` `"plugins": { "torch": "*" }`; �
     «You need the le.codes app» + кнопка `intent://…package=com.letary.lecodes` + только App Store (Google Play
     на этой странице нет). По умолчанию приложение в браузере **не запускается**.
   - **Web version** — редактор le.codes → проект → Publishing → переключатель «Web version» (в CLI флага нет;
-    у прошлого проекта `lr52rs10` был включён 2026-11-26; у `foao5911` — проверить). С ним на странице появляется «Open in browser» →
+    у прошлого проекта `lr52rs10` был включён 2026-11-26; у `cs2lky0e` — проверить). С ним на странице появляется «Open in browser» →
     `https://<handle>.le.codes/` запускает **Web Lite** (`/lite/2/lite.js`), а не wasm-плеер. Загрузка шаблона
     ~3,5 с: lite.js 127 КБ + app.js 17 КБ + шрифт 37 КБ.
   - Web Lite **рисует 3D** (проверено локально `lecodes web build` + `web preview`: Scene, Mesh, Light,

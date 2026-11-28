@@ -103,7 +103,7 @@ flow), полный — перед вливанием (лестница — skil
 - **Свежий ворктри — первым запустить `verify.sh`** (хотя бы `--no-png smoke`): в нём нет `.lecodes/` —
   verify кладёт заглушку manifest и типы (`.lecodes/types`). До этого `lecodes test/render` молча гоняют
   код основного checkout, а grep по типам ничего не находит; `../../../.lecodes/types` — чужая версия.
-- **Привязка к le.codes** (manifest с uuid, проект `foao5911`, аккаунт сменён 2026-11-29) — только в
+- **Привязка к le.codes** (manifest с uuid, проект `cs2lky0e` в команде rezo `mum3sunb`, с 2026-11-29) — только в
   `/Users/trum/code/misk/larp-publish` (detached-ворктри master вне основного checkout); `lecodes push` и
   `publish` — только там: `git fetch origin`, `git checkout --detach origin/master`, `lecodes publish`.
   В основном checkout и ворктри `lecodes link` не делать: CLI ищет корень вверх по manifest, и все ворктри

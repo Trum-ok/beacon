@@ -91,9 +91,9 @@ main.ts ──import { planLeg } from "./story.server"──▶ story.server.ts:
    `"error": {…}` код `ai` теряется — проверено). Так тестируется путь «ИИ ответил» и любой `AiError`.
 
 **Настоящий ИИ** — после выкладки на le.codes (логин делает пользователь сам в браузере, агент не
-логинится). **В «Маяке» проект уже привязан** (`foao5911`): `push` / `publish` — только из
+логинится). **В «Маяке» проект уже привязан** (`cs2lky0e`): `push` / `publish` — только из
 `/Users/trum/code/misk/larp-publish` (`CLAUDE.md`, «Параллельные сессии»), `link` не запускать; проверка —
-`le.codes/qr/foao5911`, в консоли `[ai] dawn source=ai`. Общий рецепт для нового проекта: `lecodes login` →
+`le.codes/qr/cs2lky0e`, в консоли `[ai] dawn source=ai`. Общий рецепт для нового проекта: `lecodes login` →
 `lecodes link --push -m …` → превью в редакторе le.codes или
 `lecodes publish` → открыть ссылку/QR и смотреть `[ai] … source=ai` в консоли. Подробно —
 `reference/deploy.md`.
