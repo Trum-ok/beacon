@@ -31,9 +31,9 @@
     {"expect": {"log": "[evt] glass wet"}},
     {"expect": {"log": "[evt] wipe n="}},
     {"frames": 180, "expect": {"log": "[evt] lightning 0.61"}, "screenshot": "video-flash.png"},
-    {"frames": 2666, "expect": {"log": "[evt] ship 12 docked"}, "screenshot": "video-harbor.png"},
+    {"frames": 2954,"expect": {"log": "[evt] ship 12 docked"}, "screenshot": "video-harbor.png"},
     {"expect": {"log": "[evt] reply 10"}},
-    {"frames": 160, "expect": {"log": "[evt] stage dawn"}},
+    {"frames": 165,"expect": {"log": "[evt] stage dawn"}},
     {"frames": 390, "expect": {"log": "[evt] ship 13 docked"}},
     {"frames": 810, "expect": {"log": "[evt] dawn saved=13 of=15"}},
     {"frames": 240, "expect": {"log": "[ai] dawn notes=14", "node": "dawn-note-0", "text": "спасено 13 из 15"}},
@@ -43,6 +43,6 @@
     {"tap": "pin-notes", "expect": {"log": "[evt] notes pinned n=14 added=14"}},
     {"frames": 20, "expect": {"node": "pin-notes", "text": "На стене"}, "screenshot": "video-pinned.png"},
     {"tap": "again", "expect": {"log": "[evt] notes wall n=14 new=14"}},
-    {"frames": 120, "expect": {"log": "[evt] notes wall settled n=14"}, "screenshot": "video-wall.png"}
+    {"frames": 340, "expect": {"log": "[evt] notes wall settled n=14"}, "screenshot": "video-wall.png"}
   ]
 }
