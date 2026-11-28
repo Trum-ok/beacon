@@ -146,14 +146,14 @@ const weatherWord = (text: () => string, st: () => Stage, size: number, big: boo
   })
   // дождь и шторм — капли двумя слоями, ровно; в шторм гуще и быстрее
   const rainy = () => st() === "rain" || st() === "storm"
-  const layer = (src: SvgSource, w: number, h: number, period: number) => {
-    const th = size * (h / 44)
-    return UIBox().style({
-      ...abs, left: 0, right: 0, top: -th, bottom: 0, bgImage: src, bgSize: "tile",
-      transform: () => `translateY(${f2(th * ((t() / (st() === "storm" ? period * 0.75 : period)) % 1))}px)`,
+  // `bgSize: "tile"` повторяет плитку в её собственном размере (h логических px, не от кегля) — сдвиг за
+  // цикл ровно на h, иначе на стыке циклов капли прыгают
+  const layer = (src: SvgSource, h: number, period: number) =>
+    UIBox().style({
+      ...abs, left: 0, right: 0, top: -h, bottom: 0, bgImage: src, bgSize: "tile",
+      transform: () => `translateY(${f2(h * ((t() / (st() === "storm" ? period * 0.75 : period)) % 1))}px)`,
     })
-  }
-  const rain = UIBox(layer(RAIN_FAR, 56, 84, 1.1), layer(RAIN_NEAR, 40, 60, 1.1)).style({
+  const rain = UIBox(layer(RAIN_FAR, 84, 1.1), layer(RAIN_NEAR, 60, 1.1)).style({
     ...abs, left: -size * 0.2, right: -size * 0.2, top: -size * 0.3, bottom: -size * 0.3, overflow: "hidden",
     display: () => (rainy() ? "flex" : "none"), opacity: () => (st() === "storm" ? 0.75 : 1),
   })
