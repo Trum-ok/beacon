@@ -9,7 +9,8 @@
 flow), полный — перед вливанием (лестница — skill `lecodes`). Снимки — headless, `render --desktop` —
 только когда вопрос в пикселях, несколько кадров одним `--script` (skill `lecodes-3d`). Прямой
 `lecodes render` / `test` — через очередь машины: `bash .claude/skills/lecodes/scripts/lq.sh lecodes …`
-(голый вызов отклоняет хук; verify.sh в очереди сам).
+(голый вызов отклоняет хук; verify.sh в очереди сам; `VERIFY_SLOTS=0` не ставить). lq.sh сам готовит
+шейдер воды к `--desktop` и убивает CLI, повисший после `[crash]` (skill `lecodes`, «Очередь»).
 
 ## О проекте
 

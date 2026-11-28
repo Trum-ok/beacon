@@ -119,21 +119,24 @@ changed_flows() {
   done | sort -u
 }
 
-# Убить процесс со всеми потомками (lecodes → node → chisel): сначала дети, потом он сам.
-kill_tree() {
-  local c
-  for c in $(pgrep -P "$1"); do kill_tree "$c"; done
-  kill "$1" 2>/dev/null
-}
-
-# watchdog <pid> <лог> — фоном: через $LIMIT с процесс ещё жив → причина в <лог>.timeout (не в сам
-# лог: процесс пишет в него со своей позиции и затёр бы строку), дерево убито.
-# Pid сторожа — в $wd_pid; после `wait` процесса сторожа снять: kill_tree $wd_pid.
+# watchdog <pid> <лог> — фоном: процесс жив через $LIMIT с или через FATAL_GRACE с после фатальной
+# строки в логе ($LECODES_FATAL, slot.sh: CLI после неё сам не выходит) → причина в <лог>.timeout
+# (не в сам лог: процесс пишет в него со своей позиции и затёр бы строку), дерево убито (kill_tree —
+# slot.sh). Pid сторожа — в $wd_pid; после `wait` процесса сторожа снять: kill_tree $wd_pid.
 watchdog() {
-  ( sleep "$LIMIT"
-    kill -0 "$1" 2>/dev/null || exit 0
-    echo "✗ нет результата за $LIMIT с (VERIFY_TIMEOUT) — завис, процесс убит" > "$2.timeout"
-    kill_tree "$1" ) &
+  ( t=0; fatal_at=""
+    while kill -0 "$1" 2>/dev/null; do
+      if [ -z "$fatal_at" ] && grep -qE "$LECODES_FATAL" "$2" 2>/dev/null; then fatal_at=$t; fi
+      if [ -n "$fatal_at" ] && [ $((t - fatal_at)) -ge "$FATAL_GRACE" ]; then
+        echo "✗ фатальная ошибка lecodes выше, а CLI не вышел за $FATAL_GRACE с — процесс убит" > "$2.timeout"
+        kill_tree "$1"; exit 0
+      fi
+      if [ "$t" -ge "$LIMIT" ]; then
+        echo "✗ нет результата за $LIMIT с (VERIFY_TIMEOUT) — завис, процесс убит" > "$2.timeout"
+        kill_tree "$1"; exit 0
+      fi
+      sleep 1; t=$((t + 1))
+    done ) &
   wd_pid=$!
 }
 

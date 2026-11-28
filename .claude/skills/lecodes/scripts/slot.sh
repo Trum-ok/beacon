@@ -47,3 +47,20 @@ slot_owners() {
 }
 
 slot_release() { [ -n "$slot" ] && rm -f "$slot"; slot=""; }
+
+# Убить процесс со всеми потомками (lecodes → node → __backend-worker / нативный хост): сначала
+# дети, потом он сам.
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1"); do kill_tree "$c"; done
+  kill "$1" 2>/dev/null
+}
+
+# Фатальная строка в выводе lecodes. CLI 2.14.8 после такой ошибки (хост упал, нет PNG, таймаут
+# нативного рендера) печатает «✗ …» и НЕ выходит: reportError ставит только process.exitCode, а
+# локальный бэкенд (__backend-worker + порт) держит event loop — процесс висит на 0% CPU и держит
+# слот очереди всех сессий. Увидели строку, а процесс жив ещё FATAL_GRACE с → убивать.
+# shellcheck disable=SC2034  # используют verify.sh и lq.sh
+LECODES_FATAL='\[crash\] SIG|✗ The (renderer|native render|desktop host|server host|bake host)'
+# shellcheck disable=SC2034
+FATAL_GRACE=5

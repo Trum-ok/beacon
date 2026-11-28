@@ -32,9 +32,12 @@ description: 3D на LeCodes: Scene (небо, туман, IBL, свет, тен
   (сцена-стенд). `--out-dir shots` — куда писать скриншоты шагов. `CREATOR_PERF=1 … --logs` → строка
   `[perf]`: fps, cpu tick, update, gpu ms, visible.
 - **Свой `.mat` (вода `assets/shaders/water.mat`) + `--desktop` на Mac → segfault** («not built for desktop»):
-  CLI собирает metal только мобильным. Перед своим `render --desktop` —
-  `bash .claude/skills/lecodes-3d/scripts/desktop-shaders.sh` (пересобирает `_metal.filamat` с `-p all`,
-  только локально); `verify.sh --3d` зовёт его сам. Телефоны и публикацию не касается.
+  CLI собирает metal только мобильным. Обход — `scripts/desktop-shaders.sh` (пересобирает
+  `_metal.filamat` с `-p all`, только локально); **его зовут сами `lq.sh … render --desktop` и
+  `verify.sh --3d`** — руками не нужно. Падает снова, если звать хост мимо них или после правки
+  `water.mat` (новый хеш — новый `.filamat`, патч не переносится) — следующий запуск через lq.sh
+  пересоберёт. Телефоны и публикацию не касается. Если в выводе всё же `[crash] SIGSEGV` — CLI после
+  этого висит (`--script`), lq.sh его убивает через 5 с (skill `lecodes`, «Очередь»).
 - Логику — `[evt]`-логами + `expect.log` в headless; Locomotion / ноги — `--sim`; картинку —
   `--desktop` / `verify.sh --3d`.
 
