@@ -14,9 +14,9 @@ env:
   LECODES_CLI_VERSION: 2.14.8
   LECODES_YES: "1"
   NO_COLOR: "1"
-  # Хост и matc ни типам, ни headless-тестам не нужны — `lecodes update` их пропускает.
+  # Хост ни типам, ни headless-тестам не нужен — `lecodes update` его пропускает. matc не пиним:
+  # `update` компилирует шейдеры проекта (assets/shaders/*.mat), с /bin/false шаг падает.
   LECODES_DESKTOP_EXE: /bin/false
-  LECODES_MATC: /bin/false
 
 concurrency:
   group: ci-${{ github.ref }}

@@ -11,7 +11,8 @@
 set -u
 ls assets/shaders/*.mat >/dev/null 2>&1 || exit 0
 [ "$(uname)" = Darwin ] || exit 0
-matc=$(ls -d "$HOME"/.lecodes/matc/matc-*/matc 2>/dev/null | tail -1)
+matc=""
+for m in "$HOME"/.lecodes/matc/matc-*/matc; do [ -e "$m" ] && matc=$m; done # последний по glob
 if [ ! -x "$matc" ]; then echo "… нет matc в ~/.lecodes/matc — render --desktop с .mat может упасть"; exit 0; fi
 log=$(lecodes shaders compile 2>&1) || { echo "$log" | tail -20; echo "✗ lecodes shaders compile"; exit 2; }
 n=0

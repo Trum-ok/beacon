@@ -85,13 +85,16 @@ done
 cp "$TMP/sfx/wind.wav" "$TMP/sfx/rain.wav" "$OUT/"
 fi
 
+# первый исходник <путь>_src.* или пусто (glob, не ls — SC2012)
+first_src() { local f; for f in "$1"_src.*; do [ -e "$f" ] && { echo "$f"; return 0; }; done; return 0; }
+
 if want live; then
 # --- Живые записи поверх синтеза: _raw/audio/<src>_src.* (freesound, ссылки — ASSETS.md) → MP3 ---
 # Нет исходника — остаётся синтез из блока sfx. Каждый: с отступа OFF (с), длиной до DUR, в конце
 # фейд FADE с (по умолчанию 0,3); громкость −18 LUFS (баланс — catalog.ts). EXTRA — доп. фильтр до нормализации.
 live() { # out src OFF DUR [EXTRA] [FADE]
   local src
-  src=$(ls "$RAW/$2"_src.* 2>/dev/null | head -1 || true)
+  src=$(first_src "$RAW/$2")
   [ -n "$src" ] || { echo "… нет $RAW/$2_src.* → $1 остаётся синтезом"; return 0; }
   local extra=${5:-anull} fade=${6:-0.3}
   ffmpeg -hide_banner -loglevel error -y -ss "$3" -t "$4" -i "$src" -filter_complex "\
@@ -115,7 +118,7 @@ if want music; then
 # без него — заглушка из gen_sfx.py (шкатулка / дрон).
 music() { # id громкость-LUFS
   local src
-  src=$(ls "$RAW/$1"_src.* 2>/dev/null | head -1 || true)
+  src=$(first_src "$RAW/$1")
   if [ -z "$src" ]; then
     echo "… нет $RAW/$1_src.* → заглушка gen_sfx.py"
     [ -d "$TMP/sfx" ] || python3 -I "$RAW/gen_sfx.py" "$TMP/sfx" >/dev/null
