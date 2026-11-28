@@ -50,11 +50,12 @@ const BOAT = {
   /** с — всплеск крушения: вспышка и кольца пены в точке удара; сколько показана скала после удара. */
   splash: 3.6,
   rockReveal: 4,
-  /** Брызги удара: капель, м/с вверх и вбок, с — сколько летят. */
-  drops: 12,
-  dropUp: 7,
-  dropOut: 3.2,
-  dropLife: 1.3,
+  /** Брызги удара: капель, м/с вверх и вбок, с — сколько летят. Мелкие и короткие: в первые кадры
+   *  главное — лодка у скалы и шлюпка, а не белая клякса под bloom (#141). */
+  drops: 8,
+  dropUp: 5,
+  dropOut: 2.6,
+  dropLife: 0.8,
   /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) — один на всём заливе: дальний
    *  корабль мельче ближнего, как велит перспектива. Различим он огнями: фонарь и ореол к дальнему краю
    *  крупнее — ×(1 + farLight) (корпус не растёт). */
@@ -99,7 +100,8 @@ const LOOK = {
   flags: ["#ff5a4a", "#ffd23c", "#4ad0ff", "#7dff8a", "#ff7ad9"],
   /** Шлюпка — приглушённо-оранжевая, без огонька и свечения: фон, а не цель для луча. */
   lifeboat: "#c07a52",
-  splash: "#fff3d8",
+  /** Брызги и искра удара — пена, не белый свет: под bloom чисто-белое расплывается в кляксу. */
+  splash: "#c9d6e2",
   /** Сигнал: тёплый горячий огонь, мигает с мягким ореолом-сферой. */
   lanternSignal: "#ffe6a8",
   glowSignal: "#ffc87050",
@@ -107,9 +109,11 @@ const LOOK = {
   ring: "#ffd58a",
   /** Луч-«вспых» над сигналом: тёплый белый, прозрачность — по текстуре (ядро у фонаря, к верху тает). */
   flare: "#fff0c8e0",
-  /** Паруса шхуны: светлое полотно с лёгким своим светом — силуэт на тёмной воде и вне луча. */
-  sail: "#f4ead2",
-  sailGlow: "#3a3428",
+  /** Паруса шхуны: тёплое кремовое полотно с лёгким своим светом — силуэт на тёмной воде и вне луча.
+   *  Не белое: под прожектором белое уходит в пересвет, а в дождь под синими пеленами — в серую кляксу;
+   *  тёплый тон держится против синего (#141). */
+  sail: "#f4d9a0",
+  sailGlow: "#8a6430",
   /** Вспышка в ответ на тап (цвет; прозрачность — по ходу вспышки). */
   flash: "#ffe9a8",
 }
@@ -588,7 +592,7 @@ const lifeRig = (mats: Record<string, Material>, row: Kit, oar: Kit): Life => {
 const splashRig = (mats: Record<string, Material>, ringTex: Texture): Splash => {
   const flash = Mesh.sphere({
     name: "wreck-flash",
-    radius: 0.5,
+    radius: 0.35,
     material: Material.unlit({ color: LOOK.splash + "00", transparent: true }),
     castShadows: false,
   })
@@ -601,7 +605,7 @@ const splashRig = (mats: Record<string, Material>, ringTex: Texture): Splash => 
       castShadows: false,
     })
   const drops = Array.from({ length: BOAT.drops }, () =>
-    Mesh.sphere({ name: "wreck-drop", radius: 0.28, material: mats.drop, castShadows: false }),
+    Mesh.sphere({ name: "wreck-drop", radius: 0.13, material: mats.drop, castShadows: false }),
   )
   const fx: Splash = { flash, ring: foam(), ring2: foam(), drops }
   hideSplash(fx)
@@ -1365,16 +1369,17 @@ export class Ships extends System<"ships"> {
       if (b.splash) {
         const fx = b.splash
         const k = Math.min(1, b.sunk / BOAT.splash)
-        fx.flash.scale = 0.8 + 2.6 * Math.min(1, k * 6)
-        tint(fx.flash.material, LOOK.splash, 200 * Math.max(0, 1 - k * 3))
+        // искра — доли секунды (k·10 ≈ 0,36 с), не шар на полэкрана
+        fx.flash.scale = 0.8 + 1.4 * Math.min(1, k * 10)
+        tint(fx.flash.material, LOOK.splash, 150 * Math.max(0, 1 - k * 6))
         // кольца — над пятном луча и гребнем волны; внешнее уходит за край пятна, на тёмную воду
         const sy = waveAt(fx.at.x, fx.at.z, t, wind, wp).y + 0.3
         fx.ring.position = v3(fx.at.x, sy, fx.at.z)
         fx.ring2.position = v3(fx.at.x, sy + 0.02, fx.at.z)
         fx.ring.scale = 3 + 19 * Math.sqrt(k)
-        tint(fx.ring.material, "#ffffff", 255 * (1 - k))
+        tint(fx.ring.material, "#ffffff", 190 * (1 - k))
         fx.ring2.scale = 2 + 7 * k
-        tint(fx.ring2.material, "#ffffff", 240 * (1 - k * k))
+        tint(fx.ring2.material, "#ffffff", 170 * (1 - k * k))
         // капли: веер по кругу, каждая своя высота; падают и прячутся под воду
         const s = b.sunk
         const drops = fx.drops
