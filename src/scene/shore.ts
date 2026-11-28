@@ -3,6 +3,7 @@
 // подложка воды не нужны. Пролёт снаружи включает их (`shore(scene).show(true)`), а на каждом кадре
 // пролёта `follow(at)` прячет башню и показывает раму фонарной комнаты, когда камера внутри.
 import { LAMP } from "../core/controls"
+import { bush, broadleaf, Facets, type FloraCells, hash2, palettePixels, spruce } from "./flora"
 import { setFov, showLantern } from "./world"
 
 export type V3 = [number, number, number]
@@ -47,6 +48,22 @@ const HEADLAND = {
   rockScale: [2.2, 4.2] as [number, number],
   rockAt: 0.97,
 }
+
+/** Зелень на плато острова (`flora.ts`): кандидаты по кольцу `ring` (доля радиуса), не ближе `keep` м
+ *  к башне и не на тропе (полоса |x| < `path` в сторону залива); доля деревьев, размеры, м. Цвет —
+ *  цвет травы острова × палитра-множитель (растения темнее и зеленее травы — ночью и на рассвете). */
+const GREEN = {
+  tries: 160,
+  max: 46,
+  ring: [0.2, 0.62] as [number, number],
+  keep: 6.5,
+  path: 3,
+  trees: 0.3,
+  h: [4.5, 7.5] as [number, number],
+  bush: [0.8, 1.5] as [number, number],
+  cells: [[128, 170, 150], [112, 156, 138], [140, 182, 160], [96, 130, 120], [200, 150, 140], [150, 196, 150], [134, 182, 138]],
+}
+const GREEN_CELLS: FloraCells = { needle: [0, 1, 2, 3], trunk: 4, leaf: [5, 6, 6], bush: [5, 6] }
 
 /** Детерминированный шум 0…1 (форма острова одна на все ночи). */
 const hash = (i: number, j: number): number => {
@@ -100,6 +117,34 @@ const islandGeometry = (): { grass: Geometry; rock: Geometry } => {
   return { grass: geo(parts.grass), rock: geo(parts.rock) }
 }
 
+/** Зелень на плато: высота плато по доле радиуса (без бугров) — растения утоплены на `sink`. */
+const greenGeometry = (): Geometry => {
+  const H = HEADLAND
+  const G = GREEN
+  const f = new Facets(G.cells.length)
+  const plateau = [H.plateau + 0.8, H.plateau, H.plateau - 0.3, H.plateau - 0.6, H.brow + 0.6]
+  let placed = 0
+  for (let k = 0; k < G.tries && placed < G.max; k++) {
+    const a = hash2(k, 1, 41) * Math.PI * 2
+    const t = G.ring[0] + (G.ring[1] - G.ring[0]) * hash2(k, 2, 41)
+    const x = H.at[0] + Math.sin(a) * t * H.radius[0]
+    const z = H.at[2] + Math.cos(a) * t * H.radius[1]
+    if (Math.hypot(x - LAMP.x, z - LAMP.z) < G.keep) continue
+    if (Math.abs(x - LAMP.x) < G.path && z < LAMP.z) continue
+    const s = t * H.rings
+    const i = Math.min(plateau.length - 2, Math.floor(s))
+    const y = plateau[i] + (plateau[i + 1] - plateau[i]) * (s - i) - 0.5
+    const seed = 7000 + k
+    if (hash2(k, 3, 41) < G.trees) {
+      const h = G.h[0] + (G.h[1] - G.h[0]) * hash2(k, 4, 41)
+      if (hash2(k, 5, 41) < 0.5) spruce(f, x, y, z, h, GREEN_CELLS, seed)
+      else broadleaf(f, x, y, z, h * 0.9, GREEN_CELLS, seed)
+    } else bush(f, x, y + 0.3, z, G.bush[0] + (G.bush[1] - G.bush[0]) * hash2(k, 6, 41), GREEN_CELLS, seed)
+    placed++
+  }
+  return f.geometry()
+}
+
 export type Shore = {
   /** Показать / спрятать берег (башню, мыс, подложку воды). */
   show(v: boolean): void
@@ -128,6 +173,15 @@ export const shore = (scene: Scene): Shore => {
     material: Material.lit({ color: HEADLAND.rockNight, roughness: 1 }),
     castShadows: false,
   })
+  const green = Mesh.from(greenGeometry(), {
+    name: "shore-green",
+    material: Material.lit({
+      color: HEADLAND.color,
+      map: Texture.fromPixels(GREEN.cells.length * 4, 4, palettePixels(GREEN.cells)),
+      roughness: 1,
+    }),
+    castShadows: false,
+  })
   // глыбы по урезу — копии `rock_cluster` из пака (их цвета — палитра пака)
   const rocks: Model[] = []
   const rocksLoaded = Model.load(asset("../../assets/models/rock_cluster.glb")).then((m) => {
@@ -153,7 +207,7 @@ export const shore = (scene: Scene): Shore => {
     material: Material.lit({ color: SEA.night, roughness: SEA.roughness }),
     castShadows: false,
   })
-  scene.add(sea, headland, cliff)
+  scene.add(sea, headland, cliff, green)
   let on = false
   let towerOn = false
   // две башни: ночная — копия модели в одном приглушённом материале, дневная — в родных цветах GLB
@@ -163,6 +217,7 @@ export const shore = (scene: Scene): Shore => {
   const apply = (): void => {
     headland.visible = on
     cliff.visible = on
+    green.visible = on
     for (const r of rocks) r.visible = on
     sea.visible = on
     if (tower) tower.visible = on && towerOn && day
@@ -201,6 +256,7 @@ export const shore = (scene: Scene): Shore => {
     },
     paint(h, s, d = false) {
       headland.material.color = h
+      green.material.color = h
       cliff.material.color = d ? HEADLAND.rockDay : HEADLAND.rockNight
       sea.material.color = s
       day = d

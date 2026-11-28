@@ -3,9 +3,13 @@
 // Это не скалы-препятствия (`bay.ts`): те видны только в луче и стоят внутри `BAY`, берега — далеко
 // за ним, по краям кадра. В тумане тонут (туман сцены по высоте + огни гаснут сами), вспышка молнии
 // прореживает туман и высвечивает их силуэтом на белёсом небе, на рассвете — тёплые в дымке.
-// Дёшево для телефона: оба мыса — одна сетка (плоские грани, без теней), огни — одна `InstancedMesh`.
+// Земля — пятнами: несколько оттенков травы, светлый камень на обрывах (палитра-текстура, `flora.ts`);
+// по гребням — ельник с редкими лиственными деревьями: силуэт мыса на небе — зубчатый лес, не гладкий холм.
+// Дёшево для телефона: мыс с лесом — одна сетка (плоские грани, без теней, цвет — клетка палитры по UV,
+// весь вид — один `color` материала поверх неё), огни — одна `InstancedMesh`.
 // Форма — по фиксированной хеш-функции, без `Math.random`: кадр тот же на любом сиде.
 import { flash, nightTime, phase, stage, weather } from "../core/state"
+import { bush, broadleaf, Facets, type FloraCells, hash2, noise2, palettePixels, spruce } from "./flora"
 import { nearShore } from "./nearshore"
 import { ATMOS } from "./world"
 
@@ -27,7 +31,45 @@ const CAPES = [
 const COVES = { amp: 14, calm: 0.25, from: 0.08, to: 0.28 }
 
 /** Сетка мыса: шагов вдоль берега и поперёк (от воды вглубь). */
-const GRID = { along: 30, across: 7 }
+const GRID = { along: 56, across: 12 }
+
+/** Мелкий рельеф (м) — бугры и уступы поверх гребня: больше граней, склон читается фактурой. */
+const BUMPS = { amp: 3.2, along: 55, across: 22 }
+
+/** Палитра-множитель поверх цвета мыса (0…255; цвет материала = цвет этапа × `bright`): трава пятнами
+ *  (3 оттенка), камень обрывов светлее, хвоя и листва темнее и зеленее, ствол. Крутые грани (нормаль
+ *  `ny` < `steep`) — камень; пятна травы — шум с размером `patch` м. */
+const PAINT = {
+  bright: 1.35,
+  cells: [
+    [176, 194, 184], [190, 206, 196], [158, 176, 170], // трава
+    [232, 228, 240], [208, 206, 222], // камень
+    [104, 146, 136], [92, 132, 124], [118, 158, 146], [80, 112, 108], // хвоя (последний — донышко)
+    [152, 116, 124], // ствол
+    [126, 164, 132], [110, 148, 120], // листва
+  ] as Rgb[],
+  grass: [0, 1, 2],
+  rock: [3, 4],
+  steep: 0.72,
+  patch: 34,
+}
+const TREE_CELLS: FloraCells = { needle: [5, 6, 7, 8], trunk: 9, leaf: [10, 11, 11], bush: [10, 11] }
+
+/** Лес на мысах: сколько деревьев на мыс (кандидатов — `tries`), где (доля пути `u`, доля вглубь `v`),
+ *  рощами по шуму (`clump` — порог), высота, м; доля лиственных и кустов; у деревни (`village`: дальше
+ *  `u`, ближе `v`) — без леса, там огни. */
+const FOREST = {
+  perCape: 230,
+  tries: 1400,
+  u: [0.02, 0.87] as [number, number],
+  v: [0.15, 0.6] as [number, number],
+  clump: 0.4,
+  h: [6.5, 12] as [number, number],
+  leafy: 0.18,
+  bushes: 0.15,
+  village: { u: 0.77, v: 0.24 },
+  sink: 0.8,
+}
 
 /** Цвет силуэта: ночь — тёмно-синий (темнее тумана и неба), рассвет — тёплый сиреневый в дымке. */
 const LOOK = {
@@ -96,47 +138,57 @@ const capePoint = (c: Cape, u: number, v: number): V3 => {
   const rise = smooth(v / 0.3)
   const hills = 0.75 + 0.5 * noise(u * 9, v * 4, c.seed + 1)
   const tipFade = 1 - smooth((u - 0.9) / 0.1)
-  const y = -2 + (ridge * hills + 2) * rise * tipFade
+  const bumps = (noise(u * BUMPS.along, v * BUMPS.across, c.seed + 5) - 0.5) * BUMPS.amp * rise
+  const y = -2 + (ridge * hills + 2) * rise * tipFade + bumps * tipFade
   return [x, v === 0 ? -2 : y, z]
 }
 
-/** Сетка обоих мысов — плоские грани (вершины на грань: low-poly, как пак). */
-const coastGeometry = (): Geometry => {
-  const pos: number[] = []
-  const nrm: number[] = []
-  const tri = (a: V3, b: V3, c: V3): void => {
+/** Сетка мыса `c` с лесом: плоские грани (вершины на грань: low-poly, как пак), цвет — клетка палитры. */
+const capeGeometry = (c: Cape): Geometry => {
+  const f = new Facets(PAINT.cells.length)
+  const paint = (a: V3, b: V3, d: V3): number => {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2]
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
-    // грань — лицом вверх (обход для обеих сторон разный)
-    if (ny < 0) {
-      ;[b, c] = [c, b]
-      nx = -nx, ny = -ny, nz = -nz
-    }
-    const m = Math.hypot(nx, ny, nz) || 1
-    for (const p of [a, b, c]) {
-      pos.push(p[0], p[1], p[2])
-      nrm.push(nx / m, ny / m, nz / m)
-    }
+    const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2]
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
+    const up = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1)
+    const cx = (a[0] + b[0] + d[0]) / 3, cz = (a[2] + b[2] + d[2]) / 3
+    if (up < PAINT.steep) return PAINT.rock[hash2(Math.round(cx), Math.round(cz), 2) < 0.5 ? 0 : 1]
+    // пятна: крупный шум + немного разброса по граням
+    const n = noise2(cx / PAINT.patch, cz / PAINT.patch, c.seed + 9) + (hash2(Math.round(cx * 3), Math.round(cz * 3), 4) - 0.5) * 0.35
+    return PAINT.grass[n < 0.4 ? 2 : n < 0.62 ? 0 : 1]
   }
-  for (const c of CAPES) {
-    const P: V3[][] = []
-    for (let i = 0; i <= GRID.along; i++) {
-      const row: V3[] = []
-      for (let j = 0; j <= GRID.across; j++) row.push(capePoint(c, i / GRID.along, j / GRID.across))
-      P.push(row)
-    }
-    for (let i = 0; i < GRID.along; i++)
-      for (let j = 0; j < GRID.across; j++) {
-        const a = P[i][j], b = P[i + 1][j], d = P[i][j + 1], e = P[i + 1][j + 1]
-        if ((i + j) % 2) (tri(a, b, e), tri(a, e, d))
-        else (tri(a, b, d), tri(b, e, d))
-      }
+  const P: V3[][] = []
+  for (let i = 0; i <= GRID.along; i++) {
+    const row: V3[] = []
+    for (let j = 0; j <= GRID.across; j++) row.push(capePoint(c, i / GRID.along, j / GRID.across))
+    P.push(row)
   }
-  const n = pos.length / 3
-  const idx = new Uint16Array(n)
-  for (let i = 0; i < n; i++) idx[i] = i
-  return new Geometry(new Float32Array(pos), new Float32Array(nrm), idx, new Float32Array(n * 2))
+  for (let i = 0; i < GRID.along; i++)
+    for (let j = 0; j < GRID.across; j++) {
+      const a = P[i][j], b = P[i + 1][j], d = P[i][j + 1], e = P[i + 1][j + 1]
+      if ((i + j) % 2) (f.tri(a, b, e, paint(a, b, e)), f.tri(a, e, d, paint(a, e, d)))
+      else (f.tri(a, b, d, paint(a, b, d)), f.tri(b, e, d, paint(b, e, d)))
+    }
+  // лес: кандидаты по хешу, принимаются в рощах (шум выше порога), у деревни — пусто
+  const F = FOREST
+  let placed = 0
+  for (let k = 0; k < F.tries && placed < F.perCape; k++) {
+    const u = F.u[0] + (F.u[1] - F.u[0]) * hash2(k, c.seed, 21)
+    const v = F.v[0] + (F.v[1] - F.v[0]) * hash2(k, c.seed, 22)
+    if (u > F.village.u && v < F.village.v) continue
+    // гуще у гребня (v ≈ 0,3), реже вглубь
+    const edge = 1 - Math.abs(v - 0.3) * 1.2
+    if (noise2(u * 26, v * 9, c.seed + 13) * edge < F.clump * 0.75) continue
+    const p = capePoint(c, u, v)
+    const r = hash2(k, c.seed, 23)
+    const h = F.h[0] + (F.h[1] - F.h[0]) * hash2(k, c.seed, 24)
+    const s = c.seed * 1000 + k
+    if (r < F.bushes) bush(f, p[0], p[1], p[2], h * 0.28, TREE_CELLS, s)
+    else if (r < F.bushes + F.leafy) broadleaf(f, p[0], p[1] - F.sink, p[2], h * 0.85, TREE_CELLS, s)
+    else spruce(f, p[0], p[1] - F.sink, p[2], h, TREE_CELLS, s)
+    placed++
+  }
+  return f.geometry()
 }
 
 const hex = (c: readonly number[]): string =>
@@ -150,8 +202,10 @@ export const coast = (scene: Scene): void => {
   if (made) return
   made = true
   nearShore(scene)
-  const land = Material.lit({ color: hex(LOOK.night), roughness: LOOK.roughness })
-  const mesh = Mesh.from(coastGeometry(), { name: "coast", material: land, castShadows: false })
+  const palette = Texture.fromPixels(PAINT.cells.length * 4, 4, palettePixels(PAINT.cells))
+  const land = Material.lit({ color: hex(LOOK.night.map((v) => v * PAINT.bright)), map: palette, roughness: LOOK.roughness })
+  // по сетке на мыс: каждая со своим лесом укладывается в Uint16-индексы
+  const capes = CAPES.map((c, i) => Mesh.from(capeGeometry(c), { name: i ? "coast-right" : "coast-left", material: land, castShadows: false }))
 
   const glow = Material.lit({ color: "#000000", emissive: LIGHTS.glow })
   const lights = new InstancedMesh(Geometry.sphere({ radius: 0.5, widthSegments: 6, heightSegments: 4 }), LIGHTS.at.length, {
@@ -164,7 +218,7 @@ export const coast = (scene: Scene): void => {
     lights.setAt(i, { position: [p[0], p[1] + up, p[2]], scale: LIGHTS.size * (0.8 + 0.4 * hash(i, 7, 1)) })
   })
   lights.commit()
-  scene.add(mesh, lights)
+  scene.add(...capes, lights)
 
   // `set('emissive', [..])` берёт ЛИНЕЙНЫЙ цвет, а опция — оттенок в sRGB × множитель: перевести раз
   const peak = Math.max(...LIGHTS.glow)
@@ -185,7 +239,7 @@ export const coast = (scene: Scene): void => {
     const tint = ATMOS[stage.value].fog
     const col = LOOK.night.map((c, i) => {
       const base = c + (LOOK.dawn[i] - c) * dawn
-      return (base + (tint[i] - base) * sink) * (1 - LOOK.flashDark * fl)
+      return (base + (tint[i] - base) * sink) * (1 - LOOK.flashDark * fl) * PAINT.bright
     })
     const key = hex(col)
     if (key !== landKey) {

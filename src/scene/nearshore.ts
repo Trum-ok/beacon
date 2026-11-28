@@ -3,10 +3,13 @@
 // |x| ≤ `SHORE.flatTo`, дальше загибается к морю и уходит под ближние концы мысов (`coast.ts`): кадр —
 // замкнутая бухта. Пена по урезу — лента, гуще с ветром (удары волны о берег — `bay.ts`, прибой).
 // Видна и ночью (сказочно-синяя), на рассвете — тёплая, как остров маяка (`shore.ts`) в финале.
-// Дёшево для телефона: берег и тропа — одна сетка (цвета — палитра-текстура по UV), фонарики —
+// Трава — пятнами в три оттенка; за деревней и по краям — рощи елей и лиственных, по берегу кусты
+// (`flora.ts`): с лодки вступления и с пролёта рассвета деревня стоит в зелени, а не на голой плите.
+// Дёшево для телефона: берег, тропа и растения — одна сетка (цвета — палитра-текстура по UV), фонарики —
 // три `InstancedMesh` (столбы, огни, пятна света), пена — одна лента. Без теней.
-import { HARBOR, SHORE } from "../core/controls"
+import { HARBOR, SHORE, VILLAGE } from "../core/controls"
 import { nightTime, phase, weather } from "../core/state"
+import { bush, broadleaf, Facets, type FloraCells, hash2, noise2, palettePixels as paint, spruce } from "./flora"
 
 type V3 = [number, number, number]
 
@@ -43,17 +46,55 @@ const BANK = { toe: 1.4, toeY: -1.4, brow: 0.7, browJitter: 0.35, quayIn: 1, rim
 /** Причал гавани по x (`bay.ts`: ширина `HARBOR.width + 8` от `HARBOR.x`). */
 const QUAY = { from: HARBOR.x - (HARBOR.width + 8) / 2, to: HARBOR.x + (HARBOR.width + 8) / 2 }
 
-/** Палитра: трава, камень откоса, тропа — ночь сказочно-синяя (откос светлее: урез читается
- *  контуром), рассвет — тёплый (трава как у острова маяка в финале). */
+/** Палитра: трава (3 оттенка пятнами), камень откоса, тропа, хвоя (последний — донышко ярусов), ствол,
+ *  листва, куст — ночь сказочно-синяя (откос светлее: урез читается контуром, растения темнее травы),
+ *  рассвет — тёплый (трава как у острова маяка в финале). */
 const LOOK = {
-  night: ["#4d5d8a", "#8e93b4", "#a49cae"],
-  dawn: ["#5f7a4a", "#8a8072", "#b39a74"],
+  night: [
+    "#4d5d8a", "#56679a", "#45547c", "#8e93b4", "#a49cae",
+    "#2d4262", "#34496a", "#273a56", "#1f2e46", "#3c3242",
+    "#3a5878", "#33506e", "#3d5a7c", "#355272",
+  ],
+  dawn: [
+    "#5f7a4a", "#6a8552", "#557044", "#8a8072", "#b39a74",
+    "#3f5c3e", "#476644", "#375237", "#2c412c", "#5e4a3c",
+    "#5f8048", "#557540", "#577a46", "#4e6c3e",
+  ],
   /** Рассвет на ночи — с этой секунды за столько с (как огни на мысах, `coast.ts`). */
   dawnFrom: 156,
   dawnTime: 8,
 }
 
 /** Тропа от подножия маяка к причалу (x ≈ `VILLAGE.path` → к x ≈ 3): ключи сплайна, ширина, над землёй. */
+/** Клетки палитры `LOOK`: трава, камень, тропа; растения. */
+const CELL = { grass: [0, 1, 2], stone: 3, path: 4 }
+const FLORA: FloraCells = { needle: [5, 6, 7, 8], trunk: 9, leaf: [10, 11, 11], bush: [12, 13] }
+
+/** Пятна травы — шум с размером `patch` м и разбросом по граням. */
+const PATCH = { size: 7, jitter: 0.3 }
+
+/** Растения на берегу: кандидаты по хешу в полосе от уреза (`from` м на берег) до `toZ`, по |x| до
+ *  `BEND.width` − `edge`. Не ставим: на дома (`VILLAGE` + `margin`), на тропу (± `path` м), на причал,
+ *  под остров маяка (эллипс `island`, там свой берег — `shore.ts`). У воды (до `bankZ` м от уреза) —
+ *  только кусты; дальше рощи по шуму (`clump`), высота деревьев, м. Деревья — только дальше `treeX` по |x|:
+ *  камера фонарной комнаты смотрит на деревню сверху через эту полосу, ель перед домами закрыла бы их. */
+const GROVE = {
+  tries: 900,
+  max: 150,
+  from: 1.6,
+  toZ: -3,
+  edge: 4,
+  margin: 0.8,
+  path: 1.9,
+  island: { x: 0, z: 10, rx: 27, rz: 23 },
+  bankZ: 4.5,
+  clump: 0.42,
+  treeX: 34,
+  h: [4.5, 8.5] as [number, number],
+  leafy: 0.4,
+  bush: [0.7, 1.4] as [number, number],
+}
+
 const PATH = {
   keys: [[0, 0, -6.5], [0, 0, -11], [0.6, 0, -15], [2, 0, -18.6], [3.2, 0, -21.6]] as V3[],
   steps: 16,
@@ -103,27 +144,20 @@ const columns = (): number[] => {
   return [...xs].sort((a, b) => a - b)
 }
 
-/** Сетка берега и тропы: плоские грани, цвет — клетка палитры (`u`): 0 трава, 1 камень, 2 тропа. */
+/** Сетка берега, тропы и растений: плоские грани, цвет — клетка палитры `LOOK`. */
 const landGeometry = (): Geometry => {
-  const pos: number[] = []
-  const nrm: number[] = []
-  const uv: number[] = []
+  const f = new Facets(LOOK.night.length)
   const tri = (a: V3, b: V3, c: V3, cell?: number | null): void => {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2]
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
-    if (ny < 0) {
-      ;[b, c] = [c, b]
-      nx = -nx, ny = -ny, nz = -nz
+    if (cell == null) {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2]
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
+      const up = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1)
+      const cx = (a[0] + b[0] + c[0]) / 3, cz = (a[2] + b[2] + c[2]) / 3
+      const n = noise2(cx / PATCH.size, cz / PATCH.size, 17) + (hash2(Math.round(cx), Math.round(cz), 3) - 0.5) * PATCH.jitter
+      cell = up > 0.6 ? CELL.grass[n < 0.38 ? 2 : n < 0.64 ? 0 : 1] : CELL.stone
     }
-    const m = Math.hypot(nx, ny, nz)
-    if (m < 1e-6) return
-    const k = cell ?? (ny / m > 0.6 ? 0 : 1)
-    for (const p of [a, b, c]) {
-      pos.push(p[0], p[1], p[2])
-      nrm.push(nx / m, ny / m, nz / m)
-      uv.push((k + 0.5) / 3, 0.5)
-    }
+    f.tri(a, b, c, cell)
   }
   const H = SHORE.height
   const xs = columns()
@@ -146,7 +180,7 @@ const landGeometry = (): Geometry => {
     for (let j = 0; j + 1 < cols[i].length; j++) {
       const a = cols[i][j], b = cols[i + 1][j], c = cols[i][j + 1], d = cols[i + 1][j + 1]
       // ряд 2 → 3 — каменная кромка набережной
-      const cell = j === 2 ? 1 : null
+      const cell = j === 2 ? CELL.stone : null
       if ((i + j) % 2) (tri(a, b, d, cell), tri(a, d, c, cell))
       else (tri(a, b, c, cell), tri(b, d, c, cell))
     }
@@ -162,13 +196,47 @@ const landGeometry = (): Geometry => {
   }
   for (let i = 0; i + 1 < P.length; i++) {
     const a = side(i, -1), b = side(i, 1), c = side(i + 1, -1), d = side(i + 1, 1)
-    tri(a, b, d, 2)
-    tri(a, d, c, 2)
+    tri(a, b, d, CELL.path)
+    tri(a, d, c, CELL.path)
   }
-  const n = pos.length / 3
-  const idx = new Uint16Array(n)
-  for (let i = 0; i < n; i++) idx[i] = i
-  return new Geometry(new Float32Array(pos), new Float32Array(nrm), idx, new Float32Array(uv))
+  grove(f, P)
+  return f.geometry()
+}
+
+/** Рощи и кусты на берегу (см. `GROVE`); `P` — точки тропы. */
+const grove = (f: Facets, P: V3[]): void => {
+  const G = GROVE
+  const H = SHORE.height
+  const inBox = (x: number, z: number, xs: [number, number], zs: [number, number], m: number): boolean =>
+    x > xs[0] - m && x < xs[1] + m && z > zs[0] - m && z < zs[1] + m
+  const nearPath = (x: number, z: number): boolean => P.some((p) => Math.hypot(p[0] - x, p[2] - z) < G.path)
+  let placed = 0
+  for (let k = 0; k < G.tries && placed < G.max; k++) {
+    const x = (hash2(k, 1, 31) * 2 - 1) * (BEND.width - G.edge)
+    const z0 = shoreZ(x) + BANK.brow + G.from
+    const z = z0 + (G.toZ - z0) * hash2(k, 2, 31)
+    if (z >= G.toZ || z < z0) continue
+    const m = G.margin
+    if (inBox(x, z, VILLAGE.left, VILLAGE.z, m) || inBox(x, z, VILLAGE.right, VILLAGE.z, m)) continue
+    if (x > QUAY.from - 1 && x < QUAY.to + 1 && z < VILLAGE.z[1]) continue
+    if (nearPath(x, z)) continue
+    const I = G.island
+    if (((x - I.x) / I.rx) ** 2 + ((z - I.z) / I.rz) ** 2 < 1) continue
+    const r = hash2(k, 3, 31)
+    const s = 5000 + k
+    // у воды — кусты; глубже — рощи по шуму, между ними редкие кусты
+    const bank = z - shoreZ(x) < G.bankZ || Math.abs(x) < G.treeX
+    const grove = noise2(x / 9, z / 6, 23) > G.clump
+    if (bank || !grove) {
+      if (r < 0.55) continue
+      bush(f, x, H, z, G.bush[0] + (G.bush[1] - G.bush[0]) * hash2(k, 4, 31), FLORA, s)
+    } else {
+      const h = G.h[0] + (G.h[1] - G.h[0]) * hash2(k, 5, 31)
+      if (r < G.leafy) broadleaf(f, x, H, z, h, FLORA, s)
+      else spruce(f, x, H, z, h * 1.1, FLORA, s)
+    }
+    placed++
+  }
 }
 
 /** Лента пены вдоль уреза: поперёк — от берега к морю, альфа по `v` симметрична (направление v на хосте не важно). */
@@ -228,20 +296,12 @@ const poolTexture = (): Texture => {
   return Texture.fromPixels(N, N, px)
 }
 
-/** Палитра 3 клетки × 4 px по `t` 0 (ночь) … 1 (рассвет). */
-const palettePixels = (t: number): Uint8Array => {
-  const px = new Uint8Array(12 * 4 * 4)
-  for (let c = 0; c < 3; c++) {
-    const a = rgb(LOOK.night[c]), b = rgb(LOOK.dawn[c])
-    for (let y = 0; y < 4; y++)
-      for (let x = 0; x < 4; x++) {
-        const k = (y * 12 + c * 4 + x) * 4
-        for (let i = 0; i < 3; i++) px[k + i] = Math.round(a[i] + (b[i] - a[i]) * t)
-        px[k + 3] = 255
-      }
-  }
-  return px
-}
+/** Палитра `LOOK` по `t` 0 (ночь) … 1 (рассвет). */
+const palettePixels = (t: number): Uint8Array =>
+  paint(LOOK.night.map((h, c) => {
+    const a = rgb(h), b = rgb(LOOK.dawn[c])
+    return a.map((v, i) => v + (b[i] - v) * t)
+  }))
 
 let made = false
 
@@ -250,7 +310,8 @@ let made = false
 export const nearShore = (scene: Scene): void => {
   if (made) return
   made = true
-  const palette = Texture.fromPixels(12, 4, palettePixels(0))
+  const W = LOOK.night.length * 4
+  const palette = Texture.fromPixels(W, 4, palettePixels(0))
   const land = Mesh.from(landGeometry(), {
     name: "near-shore",
     material: Material.lit({ map: palette, roughness: 1 }),
@@ -299,7 +360,7 @@ export const nearShore = (scene: Scene): void => {
     if (k === dawnKey) return
     dawnKey = k
     const d = k / 24
-    palette.update(0, 0, 12, 4, palettePixels(d))
+    palette.update(0, 0, W, 4, palettePixels(d))
     const g = 1 - (1 - L.dawn) * d
     glow.set("emissive", linear.map((c) => c * g))
     poolMat.color = L.poolColor + Math.round(L.poolAlpha * g).toString(16).padStart(2, "0")
