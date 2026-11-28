@@ -30,7 +30,7 @@ const BOATS: BoatSpot[] = [
   { model: "fishing", x: HARBOR.x - MOLE_HALF - MOLE_W - 1.6, z: HARBOR.z + 3.1, yaw: 176, scale: 1, moored: true, heel: 0 },
   { model: "fishing", x: HARBOR.x + MOLE_HALF + MOLE_W + 1.05, z: HARBOR.z + 5.4, yaw: 186, scale: 1, moored: true, heel: 0 },
   { model: "row", x: HARBOR.x + HARBOR.width / 2 + 5.4, z: SHORE.z + 0.9, yaw: 72, scale: 1.5, moored: false, heel: 16 },
-  { model: "fishing", x: HARBOR.x - HARBOR.width / 2 - 10, z: SHORE.z + 0.7, yaw: -74, scale: 0.9, moored: false, heel: -14 },
+  { model: "fishing", x: HARBOR.x - HARBOR.width / 2 - 10, z: SHORE.z + 0.3, yaw: -82, scale: 0.9, moored: false, heel: -14 },
 ]
 
 /** Пришвартованные — темнее и холоднее кораблей игрока, без ходовых огней; на мачте тусклый фонарь. */
