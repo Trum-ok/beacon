@@ -195,14 +195,57 @@ const routeMap = (log: LogEntry[], lostIdx: number | null, wrecked: boolean, key
   return c
 }
 
-/** Детский рисунок: волны, полосатый маяк с лучами, кораблик под парусом, солнце. */
+/** Высота детского рисунка: небо (`KID_SKY`) над сценой 360×92 — рисунок заполняет лист стопки. */
+const KID_H = 140
+const KID_SKY = KID_H - 92
+
+/** Детский рисунок: волны, полосатый маяк с лучами, кораблик под парусом; в небе солнце, облако, чайки. */
 const kidDrawing = (key: string): Canvas => {
   const w = 360
-  const h = 92
-  const c = new Canvas(w, h, { pixelRatio: 2 })
+  const c = new Canvas(w, KID_H, { pixelRatio: 2 })
   const j = (n: number) => ((hash(key + n) % 100) / 100 - 0.5) * 3 // дрожь руки
   c.lineCap = "round"
   c.lineJoin = "round"
+  // небо: солнце с лучиками, облако, чайки
+  const sx = w - 34
+  const sy = 30
+  c.strokeStyle = C.amber
+  c.fillStyle = "rgba(242,184,75,0.35)"
+  c.lineWidth = 3
+  c.beginPath()
+  c.arc(sx, sy, 15, 0, Math.PI * 2)
+  c.fill()
+  c.stroke()
+  c.lineWidth = 2.5
+  c.beginPath()
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4 + j(20 + k) * 0.05
+    c.moveTo(sx + 20 * Math.cos(a), sy + 20 * Math.sin(a))
+    c.lineTo(sx + 27 * Math.cos(a), sy + 27 * Math.sin(a))
+  }
+  c.stroke()
+  const cx = 150 + j(30) * 8
+  c.strokeStyle = "#8aa6cf"
+  c.fillStyle = "#ffffff"
+  c.lineWidth = 2.5
+  c.beginPath()
+  c.arc(cx, 30, 10, Math.PI * 0.5, Math.PI * 1.5)
+  c.arc(cx + 14, 22, 13, Math.PI, Math.PI * 2)
+  c.arc(cx + 32, 26, 10, Math.PI * 1.2, Math.PI * 0.5)
+  c.closePath()
+  c.fill()
+  c.stroke()
+  c.strokeStyle = "#5a4632"
+  c.lineWidth = 2
+  for (const [gx, gy] of [[40, 22], [64, 34]] as const) {
+    c.beginPath()
+    c.moveTo(gx, gy + j(gx))
+    c.quadraticCurveTo(gx + 5, gy - 6, gx + 10, gy)
+    c.quadraticCurveTo(gx + 15, gy - 6, gx + 20, gy)
+    c.stroke()
+  }
+  // сцена — под небом
+  c.translate(0, KID_SKY)
   const wave = (y: number, alpha: number) => {
     c.globalAlpha = alpha
     c.strokeStyle = "#3d6fb5"
@@ -289,16 +332,11 @@ const kidDrawing = (key: string): Canvas => {
     c.lineTo(bx + dx, 64)
     c.stroke()
   }
-  // чайка и солнце
+  // чайка у мачты
   c.beginPath()
   c.moveTo(bx + 44, 18)
   c.quadraticCurveTo(bx + 48, 13, bx + 52, 18)
   c.quadraticCurveTo(bx + 56, 13, bx + 60, 18)
-  c.stroke()
-  c.strokeStyle = C.amber
-  c.lineWidth = 3
-  c.beginPath()
-  c.arc(w - 26, 18, 11, 0, Math.PI * 2)
   c.stroke()
   wave(78, 0.8)
   wave(88, 0.55)
@@ -372,12 +410,12 @@ export const noteSheet = (n: Note, form: NoteForm, r: NightReport | null): UINod
 
   if (form === "kid") {
     return UIColumn(
-      UIImage(kidDrawing(`${n.ship}.${seed}`)).style({ width: "100%", aspectRatio: 360 / 92 }),
+      UIImage(kidDrawing(`${n.ship}.${seed}`)).style({ width: "100%", aspectRatio: 360 / KID_H, flexShrink: 1, minHeight: 0 }),
       UIText(`${pick(KID_LINES, `kidl.${seed}`)} — ${pick(KIDS, `kidn.${n.ship}.${seed}`)}, юнга`).style({
         fontFamily: FONT, fontSize: 19, fontWeight: W.medium, color: INK_BLUE, mt: 4,
       }),
       UIText(`${firstSentences(n.text, 70)} — капитан «${n.ship}»`).style({ fontFamily: FONT, fontSize: 15, color: "#6a5a46", mt: 4 }),
-    ).style({ alignSelf: "stretch", bgColor: "#f6f0de", px: 12, pt: 8, pb: 10, boxShadow: SHADOW })
+    ).style({ alignSelf: "stretch", justifyContent: "center", bgColor: "#f6f0de", px: 12, pt: 8, pb: 10, boxShadow: SHADOW })
   }
 
   // судовой журнал
