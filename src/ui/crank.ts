@@ -5,8 +5,8 @@
 // Облик «Шпиль» (тема «Лоция», #131): барабан кабестана у правого нижнего края под большой палец —
 // тёмно-синий диск в тонкой кремовой обводке, короткие зубья наружу; завод — янтарная дуга внутри
 // барабана (доля `lamp`); ручка — линия из центра с кружком на конце, за краем барабана, идёт за пальцем.
-// Завод — храповик: заводит поворот в любую сторону; направление — куда пошёл палец, обратный ход не
-// заводит, но больше `REVERSE` подряд — переключает направление (дрожь при касании его не запирает).
+// Завод — храповик только по часовой (как бежит точка-подсказка): ход против часовой не заводит, ручка
+// на нём стоит.
 // Касание рукояти забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` скрыта.
 // Подсказка (точка бежит по кругу вокруг барабана) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
@@ -35,9 +35,6 @@ const KNOB_R = 9
 const ORBIT = 116
 /** px — ближе к центру угол пальца шумит, такие сдвиги не считаем. */
 const MIN_R = 6
-/** рад (~30°) — столько обратного хода подряд переключают храповик на другое направление: в любую
- *  сторону заводит, а покачивание туда-обратно — нет. */
-const REVERSE = 0.5
 const TAU = Math.PI * 2
 
 /** Тёмная заливка барабана и «прорезь» зубьев — сказочно-синий лоции чуть светлее `C.navy`. */
@@ -254,9 +251,6 @@ export const mountCrank = (scene: Scene): void => {
       const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - MID
       const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - BOTTOM - MID
       let prev: number | null = null
-      let dir = 0
-      /** рад — обратный ход подряд; дольше `REVERSE` — палец крутит в другую сторону, храповик переключается. */
-      let back = 0
       const step = (x: number, y: number): void => {
         const dx = x - cx
         const dy = y - cy
@@ -264,27 +258,21 @@ export const mountCrank = (scene: Scene): void => {
           prev = null
           return
         }
+        // экран: y вниз, поэтому рост угла `atan2` — ход по часовой
         const a = Math.atan2(dy, dx)
-        setArm((a * 180) / Math.PI + 90)
         if (prev === null) {
           prev = a
           return
         }
         const d = wrapPi(a - prev)
         prev = a
-        if (dir === 0 && Math.abs(d) > 0.05) dir = Math.sign(d)
-        if (dir === 0) return
-        if (Math.sign(d) !== dir) {
-          // дрожь при касании или смена руки не запирают направление: уверенный обратный ход — новое направление
-          back += Math.abs(d)
-          if (back < REVERSE) return
-          dir = -dir
-          back = 0
-        } else back = 0
+        // храповик: против часовой ручка стоит и не заводит
+        if (d <= 0) return
+        setArm((a * 180) / Math.PI + 90)
         touched()
         cranked()
-        lamp.value = Math.min(1, lamp.value + (Math.abs(d) / TAU) * CRANK.perTurn)
-        turned += Math.abs(d)
+        lamp.value = Math.min(1, lamp.value + (d / TAU) * CRANK.perTurn)
+        turned += d
         while (turned >= TAU) {
           turned -= TAU
           bus.emit("crank", lamp.value)
