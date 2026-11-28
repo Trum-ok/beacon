@@ -1,17 +1,18 @@
-// Горизонт и небо (#135): залив в большом мире. За игровой зоной, у самого горизонта, медленно ползут
-// огни неигровых судов (без корпусов — только ходовые огни, мельче и дальше кораблей игрока), на кончике
+// Горизонт и небо (#135): залив в большом мире. За игровой зоной, у самого горизонта, медленно проплывают
+// неигровые кораблики — маленькие низкополигональные силуэты без огней (`far-boats.ts`), на кончике
 // правого мыса вращает огонь соседний маяк. Небо: звёзды в тихий вечер мерцают и гаснут в тумане и
 // дожде; облака — низкополигональные гряды по кругу горизонта, край со стороны луны светлее; в дождь и
 // шторм из-за горизонта поднимаются тяжёлые гряды и бегут по ветру быстрее, молния подсвечивает их
-// изнутри. Рассвет — звёзды тают, облака розово-тёплые, огни судов гаснут.
-// Всё — декорация: дёшево для телефона (звёзды и огни — `InstancedMesh`, облака — четыре сетки с одной
+// изнутри. Рассвет — звёзды тают, облака розово-тёплые, паруса корабликов теплеют.
+// Всё — декорация: дёшево для телефона (звёзды — `InstancedMesh`, кораблики — по 4 сетки, облака — четыре сетки с одной
 // текстурой-градиентом на слой, без теней). Облака и звёзды — дальше `cutoff` тумана сцены (свой цвет
-// по этапу), огни судов и маяк — в тумане сцены и гаснут сами (как огни деревни в `coast.ts`).
+// по этапу), кораблики и маяк — в тумане сцены, тонут в нём сами (как огни деревни в `coast.ts`).
 // Форма неба — фиксированная (тот же кадр на любом сиде), суда — по сиду ночи.
 import { clock } from "../core/clock"
 import { bus, evt, type Stage } from "../core/events"
 import { flash, nightTime, phase, stage, weather } from "../core/state"
 import { rng } from "./bay"
+import { farBoat, farBoatMaterials, type FarBoatMats } from "./far-boats"
 import { ATMOS, CAMERA, MOON_AT, hex } from "./world"
 
 type Rgb = [number, number, number]
@@ -103,21 +104,19 @@ const MOON_SPREAD = 38
  *  `gain` — удар средней силы (`flash` ~0,6) уже светит облака почти во всю силу (#137). */
 const CLOUD_FLASH = { color: [214, 222, 255] as Rgb, spread: 28, base: 0.35, az: [-40, 40], gain: 1.6 }
 
-/** Дальние суда: сколько, где (z, м — далеко за `BAY.far` −80, между мысами и дальше), ход вдоль
- *  горизонта по X (м) и скорость (м/с; за пределами X — за мысом, переходит на другую сторону). Огни:
- *  белый на мачте, тёплый у рубки (смещение по X, высота, м), размер; яркость — HDR под bloom. Мигают:
- *  раз в `blinkGap` с одно судно трижды гасит топовый огонь. */
+/** Дальние суда — маленькие низкополигональные силуэты (`far-boats.ts`), без огней: сколько, где (z, м —
+ *  далеко за `BAY.far` −80, между мысами и дальше), ход вдоль горизонта по X (м) и скорость (м/с; за
+ *  пределами X — за мысом, переходит на другую сторону), длина корпуса (м), качка (амплитуда, °; период, с).
+ *  Цвет: корпус и паруса ночью / на рассвете; в тумане тонут в его оттенке, на вспышке — чёрные. */
 const VESSELS = {
   count: 3,
-  z: [-350, -470],
-  x: [-260, 260],
+  z: [-310, -420],
+  x: [-230, 230],
   speed: [0.6, 1.3],
-  mast: { y: 9, size: 4.5 },
-  cabin: { dx: 5, y: 4, size: 3.6 },
-  white: [8, 8.2, 9] as Rgb,
-  warm: [10, 4.6, 1.3] as Rgb,
-  blinkGap: [9, 18],
-  blinkTime: 1.6,
+  length: [21, 28],
+  rock: { deg: 3, period: [3.5, 5.5] },
+  hull: { night: [26, 34, 62] as Rgb, dawn: [70, 58, 72] as Rgb },
+  sail: { night: [118, 130, 172] as Rgb, dawn: [236, 206, 196] as Rgb },
 }
 
 /** Соседний маяк на дальнем конце правого мыса (`coast.ts`: zTip −310, xTip 84; у самого кончика суша
@@ -138,7 +137,7 @@ const NEIGHBOR = {
 }
 
 /** Огни гаснут в тумане (как в `coast.ts`): с какой плотности, до какой и насколько; на рассвете (с
- *  `dawnFrom` с ночи за `dawnTime` с) — огни судов гаснут совсем, маяк — до `dawnLamp`. */
+ *  `dawnFrom` с ночи за `dawnTime` с) — маяк до `dawnLamp`, кораблики переходят в рассветные цвета. */
 const DIM = { fogFrom: 0.3, fogTo: 0.65, fogDim: 0.95, dawnFrom: 156, dawnTime: 8, dawnLamp: 0.12 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
@@ -178,7 +177,7 @@ type Layer = {
   shown: number
 }
 
-type Vessel = { x0: number; z: number; v: number; dir: number; blinkAt: number; blinkEnd: number }
+type Vessel = { x0: number; z: number; v: number; dir: number; len: number; ph: number; per: number; node: Node }
 
 /** Скретч для сеттеров (SDK копирует компоненты сразу). */
 const P: V3 = [0, 0, 0]
@@ -208,12 +207,9 @@ export class Horizon extends System<"horizon"> {
   private lastFlash = 0
   // суда
   private vessels: Vessel[] = []
-  private vesselRng: () => number = rng(3)
-  private whites!: InstancedMesh
-  private warms!: InstancedMesh
-  private whiteMat!: Material
-  private warmMat!: Material
-  private lightKey = -1
+  private boats: Node[] = []
+  private boatMats!: FarBoatMats
+  private boatKey = ""
   // соседний маяк
   private lamp!: Material
   private lampGlow!: Mesh
@@ -391,34 +387,27 @@ export class Horizon extends System<"horizon"> {
   // ——— суда ———
 
   private buildVessels(): void {
-    const geo = Geometry.sphere({ radius: 0.5, widthSegments: 6, heightSegments: 4 })
-    this.whites = new InstancedMesh(geo, VESSELS.count, { name: "horizon-mast-lights", castShadows: false })
-    this.warms = new InstancedMesh(geo, VESSELS.count, { name: "horizon-cabin-lights", castShadows: false })
-    this.whiteMat = Material.lit({ color: "#000000", emissive: VESSELS.white })
-    this.warmMat = Material.lit({ color: "#000000", emissive: VESSELS.warm })
-    this.whites.material = this.whiteMat
-    this.warms.material = this.warmMat
-    this.scene.add(this.whites, this.warms)
+    this.boatMats = farBoatMaterials()
+    for (let i = 0; i < VESSELS.count; i++) {
+      // парусник, пароходик, парусник — вид по номеру, курс и место — по сиду
+      const node = farBoat("horizon-boat", i % 2 === 0 ? "sail" : "steam", this.boatMats)
+      this.boats.push(node)
+      this.scene.add(node)
+    }
   }
 
   private placeVessels(): void {
     const [x0, x1] = VESSELS.x
     const span = x1 - x0
-    for (let i = 0; i < this.vessels.length; i++) {
-      const v = this.vessels[i]
+    for (const v of this.vessels) {
+      // за краем X — за мысом: переходит на другую сторону
       const x = x0 + ((((v.x0 - x0 + v.dir * v.v * this.t) % span) + span) % span)
-      const blinking = this.t >= v.blinkAt && this.t < v.blinkEnd
-      const off = blinking && Math.floor(((this.t - v.blinkAt) / VESSELS.blinkTime) * 6) % 2 === 0
-      // топ — над рубкой, тёплый огонь — к корме (по ходу судна позади)
-      this.whites.setAt(i, { position: at(x, VESSELS.mast.y, v.z), scale: off ? 0 : VESSELS.mast.size })
-      this.warms.setAt(i, { position: at(x - v.dir * VESSELS.cabin.dx, VESSELS.cabin.y, v.z), scale: VESSELS.cabin.size })
-      if (this.t >= v.blinkEnd) {
-        v.blinkAt = this.t + range(this.vesselRng, VESSELS.blinkGap) * this.vessels.length
-        v.blinkEnd = v.blinkAt + VESSELS.blinkTime
-      }
+      const roll = VESSELS.rock.deg * Math.sin((this.t / v.per) * Math.PI * 2 + v.ph)
+      const pitch = 0.5 * VESSELS.rock.deg * Math.sin((this.t / v.per) * Math.PI * 1.3 + v.ph * 2)
+      v.node.position = at(x, 0, v.z)
+      // нос — по +X модели; идёт влево — разворот на 180°
+      v.node.eulerAngles = at(roll, v.dir > 0 ? 0 : 180, pitch)
     }
-    this.whites.commit()
-    this.warms.commit()
   }
 
   // ——— соседний маяк ———
@@ -463,15 +452,16 @@ export class Horizon extends System<"horizon"> {
 
   private reset(seed: number): void {
     const r = rng(seed * 4813 + 29)
-    this.vesselRng = rng(seed * 2711 + 3)
     this.flashRng = rng(seed * 977 + 41)
     this.vessels = []
     for (let i = 0; i < VESSELS.count; i++) {
-      // по рядам z, чтобы огни не сливались
+      // по рядам z, чтобы силуэты не сливались
       const z = lerp(VESSELS.z[0], VESSELS.z[1], (i + r() * 0.6) / VESSELS.count)
       const x0 = lerp(-120, 120, (i + r()) / VESSELS.count)
-      const blinkAt = range(r, VESSELS.blinkGap) * (i + 1)
-      this.vessels.push({ x0, z, v: range(r, VESSELS.speed), dir: r() < 0.5 ? -1 : 1, blinkAt, blinkEnd: blinkAt + VESSELS.blinkTime })
+      const len = range(r, VESSELS.length)
+      const node = this.boats[i]
+      node.scale = at(len, len, len)
+      this.vessels.push({ x0, z, v: range(r, VESSELS.speed), dir: r() < 0.5 ? -1 : 1, len, ph: r() * Math.PI * 2, per: range(r, VESSELS.rock.period), node })
     }
     this.t = 0
     this.acc = 0
@@ -527,18 +517,9 @@ export class Horizon extends System<"horizon"> {
     if (fl > 0 || this.lastFlash > 0 || this.steps % TEX_EVERY === 0) this.paintClouds(fl)
     this.lastFlash = fl
 
-    // огни судов и маяка: гаснут в тумане, на вспышке тонут в её свете, на рассвете гаснут
+    // огонь маяка гаснет в тумане, на вспышке тонет в её свете
     const fogDim = 1 - DIM.fogDim * smooth((w.fog - DIM.fogFrom) / (DIM.fogTo - DIM.fogFrom))
     this.placeVessels()
-    const k = Math.round(fogDim * (1 - dawn) * (1 - fl) * 50) / 50
-    if (k !== this.lightKey) {
-      this.lightKey = k
-      this.whiteMat.set("emissive", linear(VESSELS.white).map((c) => c * k))
-      this.warmMat.set("emissive", linear(VESSELS.warm).map((c) => c * k))
-      const vis = k > 0.01
-      this.whites.visible = vis
-      this.warms.visible = vis
-    }
 
     // соседний маяк: луч вращается, вспышка — когда смотрит на нас
     const [nx, , nz] = NEIGHBOR.at
@@ -571,6 +552,16 @@ export class Horizon extends System<"horizon"> {
     if (key !== this.towerKey) {
       this.towerKey = key
       this.tower.color = key
+    }
+    // кораблики — так же: ночь → рассвет, в тумане тонут, на вспышке — чёрные силуэты
+    const paint = (look: { night: Rgb; dawn: Rgb }): string =>
+      hex(look.night.map((c, i) => lerp(lerp(c, look.dawn[i], dawn), tint[i], sink) * (1 - 0.85 * Math.round(fl * 10) / 10)))
+    const hull = paint(VESSELS.hull)
+    const sail = paint(VESSELS.sail)
+    if (hull + sail !== this.boatKey) {
+      this.boatKey = hull + sail
+      this.boatMats.hull.color = hull
+      this.boatMats.sail.color = sail
     }
   }
 }

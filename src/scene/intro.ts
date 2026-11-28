@@ -24,6 +24,7 @@ import { loadStep, loading, phase, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { GATE, foamTexture, kit, modelParts } from "./bay"
 import { beamOverride } from "./beam"
+import { farBoat, farBoatMaterials, type FarBoatKind } from "./far-boats"
 import { GULLS, heldPerch } from "./gulls"
 import { HERO_BOAT, heroBoat, heroFlap, heroFold, heroGull, type HeroGull } from "./hero"
 import { BOAT_LOOK } from "./ships"
@@ -73,19 +74,17 @@ const ROCK = { at: [-3.4, 0, -62.5] as V3, r: 1.8, reveal: 10 }
  *  даёт блики луча на гранях, едва заметное свечение (`glow`) держит силуэт вне пятна. */
 const ROCK_LOOK = { dark: [22, 28, 40], lit: [52, 62, 80], roughness: 0.42, glow: "#0c1018" }
 
-/** Огни у горизонта по курсу пролога (#139): огни судов и соседнего маяка залива (`horizon.ts`) стоят за
- *  спиной камеры пролога — она смотрит с моря на маяк, — поэтому свои: тёплые и белые точки за островом
- *  (x, y, z, м; `warm` — тёплый) с ядром под bloom (`core` м, HDR-оттенок) и мягким ореолом (`halo` м,
- *  альфа); маяк-сосед — ореол, вспыхивающий раз в `period` с. Только снаружи, до входа в комнату. */
+/** У горизонта по курсу пролога (#139): кораблики и соседний маяк залива (`horizon.ts`) стоят за спиной
+ *  камеры пролога — она смотрит с моря на маяк, — поэтому свои. Кораблики — низкополигональные силуэты
+ *  без огней (`far-boats.ts`): x, z, м, вид, длина, м, ход по X, м/с (знак — курс). Маяк-сосед — ядро под
+ *  bloom (`core` м, HDR-оттенок `warm`) с ореолом, вспыхивающим раз в `period` с. Только снаружи, до
+ *  входа в комнату. */
 const FAR_LIGHTS = {
-  ships: [
-    [-240, 8, 420, 1], [-80, 10, 520, 0], [-50, 6, 500, 1], [150, 7, 400, 1], [290, 9, 480, 0],
-  ] as [number, number, number, number][],
-  core: 9,
-  halo: 85,
-  haloAlpha: 0.9,
+  boats: [
+    [-230, 430, "sail", 34, 4], [-60, 510, "steam", 38, -3], [170, 410, "sail", 30, -5], [300, 480, "steam", 36, 3.5],
+  ] as [number, number, FarBoatKind, number, number][],
+  rock: { deg: 3, period: 4.2 },
   warm: [24, 11, 3] as V3,
-  white: [18, 18.5, 20] as V3,
   beacon: { at: [-400, 16, 380] as V3, core: 9, halo: [60, 170], period: 6, pulse: 0.12 },
 }
 
@@ -230,7 +229,7 @@ export class Intro extends System<"intro"> {
   private stone!: Material
   private stoneQ = -1
   private far!: Node
-  private halos: Mesh[] = []
+  private farBoats: Node[] = []
   private beaconCore!: Mesh
   private beaconHalo!: Mesh
   private beaconQ = -1
@@ -323,25 +322,19 @@ export class Intro extends System<"intro"> {
     // чайка на топе мачты — детальная (`hero.ts`): крупный план, у стайки над заливом риг проще
     this.gull = heroGull("intro-gull")
 
-    // огни у горизонта по курсу: ядро под bloom + ореол лицом к камере
+    // у горизонта по курсу: кораблики-силуэты и маяк-сосед (ядро под bloom + ореол лицом к камере)
     this.far = new Node()
     this.far.name = "intro-far-lights"
     const halo = glowTexture()
     const F = FAR_LIGHTS
-    for (const [x, y, z, warm] of F.ships) {
-      const core = Mesh.sphere({ name: "intro-far-light", radius: F.core / 2, widthSegments: 6, heightSegments: 4, position: [x, y, z], castShadows: false })
-      core.material = Material.lit({ color: "#000000", emissive: warm ? F.warm : F.white })
-      const h = Mesh.plane({
-        name: "intro-far-halo",
-        normal: [0, 0, 1],
-        position: [x, y, z],
-        scale: [F.halo, F.halo, 1],
-        material: Material.unlit({ color: (warm ? "#ffc070" : "#e6ecff") + Math.round(255 * F.haloAlpha).toString(16), map: halo, transparent: true, depthWrite: false }),
-        castShadows: false,
-        receiveShadows: false,
-      })
-      this.far.add(core, h)
-      this.halos.push(h)
+    const boatMats = farBoatMaterials()
+    for (const [x, z, kind, len, v] of F.boats) {
+      const b = farBoat("intro-far-boat", kind, boatMats)
+      b.position = [x, 0, z]
+      b.scale = [len, len, len]
+      b.eulerAngles = [0, v > 0 ? 0 : 180, 0]
+      this.far.add(b)
+      this.farBoats.push(b)
     }
     const B = F.beacon
     this.beaconCore = Mesh.sphere({ name: "intro-far-beacon", radius: B.core / 2, widthSegments: 6, heightSegments: 4, position: B.at, castShadows: false })
@@ -355,7 +348,6 @@ export class Intro extends System<"intro"> {
       receiveShadows: false,
     })
     this.far.add(this.beaconCore, this.beaconHalo)
-    this.halos.push(this.beaconHalo)
 
     this.scene.add(this.boat, this.halo, this.rock, this.foam, this.gull.node, this.far, this.glow, this.flash)
     this.gullPath = GULL_PATH(this.mastWorld(BEAT.gull))
@@ -697,12 +689,20 @@ export class Intro extends System<"intro"> {
     }
   }
 
-  /** Огни у горизонта: ореолы лицом к камере, маяк-сосед вспыхивает раз в `period` с; в комнате скрыты. */
+  /** У горизонта: кораблики идут своим курсом и качаются, ореол маяка-соседа лицом к камере, вспыхивает
+   *  раз в `period` с; в комнате всё скрыто. */
   private farLights(ms: number, cam: Camera, inside: boolean): void {
     if (this.far.visible === inside) this.far.visible = !inside
     if (inside) return
     const p = cam.position
-    for (const h of this.halos) h.lookAt([p.x, p.y, p.z], "z")
+    this.beaconHalo.lookAt([p.x, p.y, p.z], "z")
+    const s = ms / 1000
+    const R = FAR_LIGHTS.rock
+    FAR_LIGHTS.boats.forEach(([x, z, , , v], i) => {
+      const b = this.farBoats[i]
+      b.position = [x + v * s, 0, z]
+      b.eulerAngles = [R.deg * Math.sin((s / R.period) * Math.PI * 2 + i * 1.7), v > 0 ? 0 : 180, 0]
+    })
     const B = FAR_LIGHTS.beacon
     const ph = ((ms / 1000 / B.period) % 1) - 0.5
     const pulse = Math.exp(-((ph / B.pulse) ** 2))
