@@ -37,7 +37,7 @@ export const CATALOG = {
   /** Корабль попал в луч: короткий тёплый гудок. */
   "horn-near": { src: asset("../../assets/audio/horn-near.mp3"), volume: 0.75, voices: 3 },
   /** Потерянный зовёт: гудок вдали, с эхом. */
-  "horn-far": { src: asset("../../assets/audio/horn-far.mp3"), volume: 0.7 },
+  "horn-far": { src: asset("../../assets/audio/horn-far.mp3"), volume: 0.55 },
   /** Корабль идёт на скалу: «ду-ду, ду-ду». */
   "horn-warn": { src: asset("../../assets/audio/horn-warn.mp3"), volume: 0.45 },
   /** Корабль в гавани: колокол «динь-дилинь». */

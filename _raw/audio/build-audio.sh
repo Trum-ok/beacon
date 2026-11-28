@@ -41,23 +41,27 @@ norm() { # in out rate
 # затухает (равная мощность, qsin), смесь ставится в начало, дальше [S+X, S+L). Конец цикла
 # переходит в начало без шва: последний сэмпл = orig[S+L-ε], первый ≈ orig[S+L].
 xfade_loop() { # in out S L X rate
-  local S=$3 L=$4 X=$5
+  local S=$3 L=$4 X=$5 SL SX
+  SL=$(python3 -I -c "print($S + $L)")  # дробные S, L
+  SX=$(python3 -I -c "print($S + $X)")
   ffmpeg -hide_banner -loglevel error -y -i "$1" -filter_complex "\
 [0:a]aformat=channel_layouts=mono,asplit=3[h][b][t];\
 [h]atrim=start=$S:duration=$X,asetpts=PTS-STARTPTS,afade=t=in:d=$X:curve=qsin[hf];\
-[t]atrim=start=$((S + L)):duration=$X,asetpts=PTS-STARTPTS,afade=t=out:d=$X:curve=qsin[tf];\
+[t]atrim=start=$SL:duration=$X,asetpts=PTS-STARTPTS,afade=t=out:d=$X:curve=qsin[tf];\
 [hf][tf]amix=inputs=2:normalize=0:duration=longest[xf];\
-[b]atrim=start=$((S + X)):end=$((S + L)),asetpts=PTS-STARTPTS[body];\
+[b]atrim=start=$SX:end=$SL,asetpts=PTS-STARTPTS[body];\
 [xf][body]concat=n=2:v=0:a=1[o]" -map "[o]" -ar "$6" -c:a pcm_s16le "$2"
 }
 
 if want beach; then
 # --- Море: ambient-sea → assets/audio/beach.wav ---
 if [ -f "$RAW/beach_src.wav" ]; then
-  # Исходник 1:40, не цикл. S=10 — пропустить вступление; L=40 — длина цикла; X=4 — кроссфейд.
+  # Исходник 1:40, не цикл. S, L подобраны по огибающей (#102): голова [S, S+X) и хвост [S+L, S+L+X)
+  # совпадают по уровню и ритму волн (≈2,4 dB) — иначе на стыке громкий прибой уходит в тихий
+  # (было S=10 L=40: хвост на ~4 dB громче головы, слышен «переход»). X=6 — длинный кроссфейд.
   # Если на стыке слышна «двойная волна» — сдвинуть S или L на 1–3 с и пересобрать.
   norm "$RAW/beach_src.wav" "$TMP/beach.wav" 48000
-  xfade_loop "$TMP/beach.wav" "$OUT/beach.wav" 10 40 4 32000
+  xfade_loop "$TMP/beach.wav" "$OUT/beach.wav" 43 42.25 6 32000
 else
   echo "… нет $RAW/beach_src.wav → заглушка (бурый шум с волнами раз в 8 с)"
   ffmpeg -hide_banner -loglevel error -y -filter_complex "\
@@ -84,23 +88,24 @@ fi
 if want live; then
 # --- Живые записи поверх синтеза: _raw/audio/<src>_src.* (freesound, ссылки — ASSETS.md) → MP3 ---
 # Нет исходника — остаётся синтез из блока sfx. Каждый: с отступа OFF (с), длиной до DUR, в конце
-# фейд 0,3 с; громкость −18 LUFS (баланс — catalog.ts). EXTRA — доп. фильтр до нормализации.
-live() { # out src OFF DUR [EXTRA]
+# фейд FADE с (по умолчанию 0,3); громкость −18 LUFS (баланс — catalog.ts). EXTRA — доп. фильтр до нормализации.
+live() { # out src OFF DUR [EXTRA] [FADE]
   local src
   src=$(ls "$RAW/$2"_src.* 2>/dev/null | head -1 || true)
   [ -n "$src" ] || { echo "… нет $RAW/$2_src.* → $1 остаётся синтезом"; return 0; }
-  local extra=${5:-anull}
+  local extra=${5:-anull} fade=${6:-0.3}
   ffmpeg -hide_banner -loglevel error -y -ss "$3" -t "$4" -i "$src" -filter_complex "\
-[0:a]aformat=channel_layouts=mono,$extra,afade=t=in:d=0.01,afade=t=out:st=$(python3 -I -c "print(max(0,$4-0.3))"):d=0.3,\
+[0:a]aformat=channel_layouts=mono,$extra,afade=t=in:d=0.01,afade=t=out:st=$(python3 -I -c "print(max(0,$4-$fade))"):d=$fade,\
 loudnorm=I=-18:TP=-2:LRA=11[o]" -map "[o]" -ar 22050 -c:a libmp3lame -b:a 64k "$OUT/$1.mp3"
   echo "✓ $1 ← $src"
 }
 # колокол: удар и второй тише через 0,45 с — «динь-дилинь»
 live bell bell 0 3 "asplit[a][b];[b]adelay=450,volume=0.55[d];[a][d]amix=inputs=2:normalize=0:duration=longest"
-live thunder thunder 0 6
-live horn-near horn "${HORN_OFF:-0}" 2.2
-live horn-far hornfar 0 5
-live wreck wreck 0 3
+# точки реза — по огибающей исходника (dBFS по окнам 0,1–0,5 с)
+live thunder thunder 5.3 6.5 anull 1.5            # основной раскат 5,3–11 с, хвост в фейд
+live horn-near horn 0.4 2.4 anull 0.7             # гудок стартует на 0,45 с; первые 2 с из 4, мягкий конец
+live horn-far hornfar 0 5.4 "lowpass=f=2200" 0.8   # туманный горн целиком, глуше — «вдали»
+live wreck wreck 0 3 anull 0.5                    # удар и треск, к 2,5 с стихает
 fi
 
 if want music; then
