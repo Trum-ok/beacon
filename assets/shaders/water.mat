@@ -8,8 +8,11 @@ material {
     name : water,
     shadingModel : unlit,
     parameters : [
-        { type : float4, name : wave },      // @vec amp (м), ta, tb, k — waveFrame + WAVE.k
-        { type : float4, name : shape },     // @vec A, B, KZ, normalGain — WAVE_SHAPE и WATER.normalGain
+        { type : float4, name : wave },      // @vec фазы четырёх волн 0…2π — waveFrame().ph
+        { type : float4, name : shape },     // @vec amp (м), normalGain, —, —
+        { type : float4, name : wkx },       // @vec волновой вектор по x, 1/м — WAVE_SHAPE.kx
+        { type : float4, name : wkz },       // @vec волновой вектор по z, 1/м — WAVE_SHAPE.kz
+        { type : float4, name : wa },        // @vec доли амплитуды — WAVE_SHAPE.A (сумма 1)
         { type : float4, name : fade },      // @vec LAMP.z, fullTo, zeroAt, время волны (с)
         { type : float4, name : beam },      // @vec пятно x, z, радиус (м), яркость 0…1
         { type : float4, name : moon },      // @vec луна x, y, z (м), видимость 0…1
@@ -27,6 +30,24 @@ fragment {
         return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
     }
 
+    // хеш без sin (стабилен на мобильных GPU) и value-noise 0…1 — пятна ряби, пены, изгиб гребней
+    highp float hash12(highp vec2 p) {
+        highp vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+    }
+
+    highp float vnoise(highp vec2 p) {
+        highp vec2 i = floor(p);
+        highp vec2 f = fract(p);
+        highp vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash12(i);
+        float b = hash12(i + vec2(1.0, 0.0));
+        float c = hash12(i + vec2(0.0, 1.0));
+        float d = hash12(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec3 Pw = getWorldPosition();
@@ -39,27 +60,56 @@ fragment {
         // метров на пиксель: мелкая рябь гаснет там, где её частота выше пикселя (без мерцания вдали)
         float fp = max(length(fwidth(xz)), 1e-4);
 
-        vec4 W = materialParams.wave;
+        highp vec4 W = materialParams.wave;
         vec4 S = materialParams.shape;
         vec4 Fd = materialParams.fade;
         vec4 M = materialParams.misc;
         float wind = M.x;
         float t = Fd.w;
 
-        // волна core/wave.ts: y = amp·g·(A·sin(x·k + ta) + B·sin(z·k·KZ + tb))
+        // волна core/wave.ts: y = amp·g·Σ A[i]·sin(kx[i]·x + kz[i]·z + ph[i]) — четыре волны веером
         float d = abs(P.z - Fd.x);
         float g = 1.0 - clamp((d - Fd.y) / max(Fd.z - Fd.y, 1.0), 0.0, 1.0);
-        float a = xz.x * W.w + W.y;
-        float b = xz.y * W.w * S.z + W.z;
-        float hN = (S.x * sin(a) + S.y * sin(b)) / (S.x + S.y);
-        vec2 grad = W.x * g * S.w * vec2(S.x * W.w * cos(a), S.y * W.w * S.z * cos(b));
+        highp vec4 KX = materialParams.wkx;
+        highp vec4 KZ = materialParams.wkz;
+        vec4 WA = materialParams.wa;
+        highp vec4 ph4 = KX * xz.x + KZ * xz.y + W;
+        vec4 s4 = sin(ph4);
+        vec4 c4 = cos(ph4);
+        // вдали, где волна мельче пикселя, её нормаль гаснет (как у ряби)
+        vec4 fw = clamp(1.6 - fp * sqrt(KX * KX + KZ * KZ) * 0.7, 0.0, 1.0);
+        float hN = dot(WA, s4);
+        vec4 ac = WA * fw * c4;
+        vec2 grad = S.x * g * S.y * vec2(dot(ac, KX), dot(ac, KZ));
+
+        // пятна: крупный медленный шум (повёрнут к осям, плывёт по ветру) — где «кошачьи лапы» ряби,
+        // где почти гладь; им же гнём гребни ряби (domain warp) — период и решётка не читаются
+        highp vec2 q = vec2(dot(xz, vec2(0.0176, 0.0133)), dot(xz, vec2(-0.0133, 0.0176)));
+        q += vec2(0.021, 0.013) * t * (0.4 + wind);
+        float n1 = vnoise(q);
+        float n2 = vnoise(q * 2.37 + vec2(5.2, 1.7));
+        float pm = smoothstep(0.3, 0.72, 0.65 * n1 + 0.35 * n2);
+        // в шторм пятна сливаются: гладь остаётся только редкими полосами
+        pm = mix(pm, 0.55 + 0.45 * pm, wind * wind);
+        // под пятном луча гладь не нужна: золотым бликам нужна рябь
+        vec4 B = materialParams.beam;
+        float bd = length(xz - B.xy) / max(B.z, 0.1);
+        pm = max(pm, 0.9 * exp(-bd * bd * 0.12) * step(0.01, B.w));
+        float dawn = materialParams.dawn;
+        // рассвет: море стихает — гладь шире, рябь только редкими пятнами
+        pm *= mix(1.0, 0.55, dawn);
+        highp vec2 wq = xz + vec2(sin(dot(xz, vec2(0.071, 0.043)) + t * 0.21),
+                                  sin(dot(xz, vec2(-0.052, 0.083)) - t * 0.17)) * 2.2
+                           + vec2(n2 - 0.5, n1 - 0.5) * 7.0;
 
         // рябь: пять бегущих по ветру волн разных направлений; круче в шторм и под дождём
-        // рассвет (`dawn` → 1): море стихает — рябь и большая волна втрое мельче по нормалям
-        float dawn = materialParams.dawn;
-        grad *= mix(1.0, 0.35, dawn);
+        // рассвет (`dawn` → 1): море стихает — рябь втрое, большая волна впятеро мельче по нормалям
+        grad *= mix(1.0, 0.2, dawn);
         float steep = (mix(0.05, 0.11, wind) + 0.03 * M.w) * mix(1.0, 0.3, dawn);
         float sp = 0.8 + 0.9 * wind;
+        // длинная рябь — почти везде, короткая — в основном в пятнах
+        float mLo = mix(0.65, 1.2, pm);
+        float mHi = mix(0.22, 1.4, pm);
         float h = 0.0;
         vec2 rg = vec2(0.0);
         vec2 dr[5];
@@ -74,8 +124,8 @@ fragment {
         am[0] = 1.0; am[1] = 0.7; am[2] = 0.5; am[3] = 0.34; am[4] = 0.22;
         for (int i = 0; i < 5; i++) {
             float fade = clamp(1.6 - fp * fr[i] * 0.7, 0.0, 1.0);
-            float ph = dot(dr[i], xz) * fr[i] - t * sp * sqrt(fr[i]) * 1.7 + float(i) * 1.7;
-            float ai = am[i] * fade;
+            highp float ph = dot(dr[i], wq) * fr[i] - t * sp * sqrt(fr[i]) * 1.7 + float(i) * 1.7;
+            float ai = am[i] * fade * (i < 2 ? mLo : mHi);
             h += ai * sin(ph);
             rg += dr[i] * (fr[i] * ai * cos(ph));
         }
@@ -125,12 +175,10 @@ fragment {
         vec3 moonC = toLinear(materialParams.moonTint);
         col += moonC * Mo.w * (spec * 1.4 + path * (0.06 + 0.94 * glint) * 0.45);
 
-        // пена: только на самых высоких гребнях большой волны и пятнами (медленная маска из двух косых
-        // синусов) — крупные редкие барашки, а не ровная сыпь; в пятне луча её нет, на вспышке тише
-        vec4 B = materialParams.beam;
-        float bd = length(xz - B.xy) / max(B.z, 0.1);
-        float patches = sin(dot(xz, vec2(0.11, 0.05)) + t * 0.23) * sin(dot(xz, vec2(-0.04, 0.09)) - t * 0.17 + 1.3);
-        float foam = smoothstep(0.62, 0.92, hN + 0.12 * crest) * smoothstep(0.05, 0.45, patches);
+        // пена: только на самых высоких гребнях большой волны и пятнами (тот же шум, другая смесь
+        // октав) — крупные редкие барашки, а не ровная сыпь; в пятне луча её нет, на вспышке тише
+        float patches = 0.35 * n1 + 0.65 * n2;
+        float foam = smoothstep(0.62, 0.92, hN + 0.12 * crest) * smoothstep(0.48, 0.7, patches);
         foam *= smoothstep(0.4, 0.95, wind) * g;
         foam *= mix(1.0, smoothstep(1.0, 2.2, bd), step(0.01, B.w));
         foam *= 1.0 - 0.75 * M.y;

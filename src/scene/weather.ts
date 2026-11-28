@@ -2,11 +2,11 @@
 // плавно к `ATMOS[этап]`), волна (вода — сетка, которую двигает волна `core/wave.ts`), дождь (частицы: плотные у
 // камеры и в луче, редкие над заливом) и вспышка молнии на весь залив (лунный свет и окружение вверх,
 // засветка неба и кадра, зигзаг молнии у горизонта, туман редеет и светлеет — `fogOptions`).
-import { BAY, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
+import { BAY, LAMP, beamBright, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
 import { flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
-import { WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
+import { newWaveFrame, WAVE_N, WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
 import { ATMOS, type Atmos, CAMERA, MOON_AT, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
@@ -231,19 +231,22 @@ export class Weather extends System<"weather"> {
   private base!: Float32Array // x, z, вес волны на вершину
   /** Сетка воды — одна на всю жизнь: буферы правим на месте и отдаём `setGeometry`. */
   private geo!: Geometry
-  /** На вершину: sin и cos(x·k) и множитель наклона по x (с поправкой на шаг сетки). */
-  private sx!: Float32Array
-  private cx!: Float32Array
-  private fx!: Float32Array
-  /** На ряд: z·k·KZ, множитель наклона по z, вес волны; `waveRows` — сколько ближних рядов вообще качается. */
-  private rz!: Float32Array
-  private fz!: Float32Array
+  /** На вершину × волну (`WAVE_N` подряд): sin и cos(k·p) и вес волны A·фильтр шага сетки. */
+  private ws!: Float32Array
+  private wc!: Float32Array
+  private wa!: Float32Array
+  /** На ряд: вес волны (гаснет к горизонту); `waveRows` — сколько ближних рядов вообще качается. */
   private rg!: Float32Array
   private waveRows = 0
-  private wf: WaveFrame = { amp: 0, ta: 0, tb: 0 }
+  private wf: WaveFrame = newWaveFrame()
+  /** sin и cos фаз волн текущего кадра. */
+  private frS = [0, 0, 0, 0]
+  private frC = [0, 0, 0, 0]
   /** Шейдер моря (`assets/shaders/water.mat`), пока не загрузился или не собрался — null (вода на `Material.lit`). */
   private sea: Material | null = null
   private seaLit = 1
+  /** Фазы волн для шейдера, свёрнутые в 0…2π (без аллокаций в кадре). */
+  private seaPh = [0, 0, 0, 0]
   /** Рассвет моря 0…1: рябь мельче, отражение ровнее (`dawn` в water.mat). */
   private seaDawn = 0
   private near!: Particles
@@ -610,7 +613,9 @@ export class Weather extends System<"weather"> {
     Material.load(asset("../../assets/shaders/water.mat")).then(
       (m) => {
         this.sea = m
-        m.set("shape", [WAVE_SHAPE.A, WAVE_SHAPE.B, WAVE_SHAPE.KZ, SEA.normalGain])
+        m.set("wkx", WAVE_SHAPE.kx)
+        m.set("wkz", WAVE_SHAPE.kz)
+        m.set("wa", WAVE_SHAPE.A)
         this.water.material = m
         this.seaColors()
         this.seaWave(waveTime())
@@ -639,7 +644,10 @@ export class Weather extends System<"weather"> {
     if (!m) return
     const f = this.wf
     const tau = Math.PI * 2
-    m.set("wave", [f.amp, ((f.ta % tau) + tau) % tau, ((f.tb % tau) + tau) % tau, WAVE.k])
+    const ph = this.seaPh
+    for (let i = 0; i < WAVE_N; i++) ph[i] = ((f.ph[i] % tau) + tau) % tau
+    m.set("wave", ph)
+    m.set("shape", [f.amp, SEA.normalGain, 0, 0])
     m.set("fade", [LAMP.z, WATER.fullTo, WATER.zeroAt, t])
   }
 
@@ -662,43 +670,42 @@ export class Weather extends System<"weather"> {
     m.set("dawn", this.seaDawn)
   }
 
-  /** Постоянное для волны на сетке: синусы по x, вес и фаза по z на ряд, множители наклона. Наклон —
-   *  производная синуса × sin(k·h)/(k·h), где h — полшага сетки: та же крутизна, что давала разность
-   *  соседей (на редких дальних рядах волна сглаживается, а не рябит). */
+  /** Постоянное для волны на сетке: на вершину и волну — sin и cos(k·p) и вес A × фильтр шага. Фильтр:
+   *  волна, на длину которой у сетки здесь меньше ~5 шагов, плавно гаснет (к ~2 шагам — ноль) — на редких
+   *  дальних рядах короткие волны не дают ступенек и муара, остаются длинные. */
   private prepareWave(): void {
     const R = WATER.rows
     const C = WATER.cols
     const n = (R + 1) * (C + 1)
     const B = this.base
-    const k = WAVE.k
-    const kz = k * WAVE_SHAPE.KZ
-    const sinc = (v: number): number => (Math.abs(v) < 1e-6 ? 1 : Math.sin(v) / v)
-    this.sx = new Float32Array(n)
-    this.cx = new Float32Array(n)
-    this.fx = new Float32Array(n)
-    this.rz = new Float32Array(R + 1)
-    this.fz = new Float32Array(R + 1)
+    const S = WAVE_SHAPE
+    this.ws = new Float32Array(n * WAVE_N)
+    this.wc = new Float32Array(n * WAVE_N)
+    this.wa = new Float32Array(n * WAVE_N)
     this.rg = new Float32Array(R + 1)
     this.waveRows = 0
     for (let r = 0; r <= R; r++) {
       const i0 = r * (C + 1)
-      const z = B[i0 * 3 + 1]
       const zu = B[Math.max(0, r - 1) * (C + 1) * 3 + 1]
       const zd = B[Math.min(R, r + 1) * (C + 1) * 3 + 1]
-      const hz = (zd - zu) / (Math.min(R, r + 1) - Math.max(0, r - 1)) || 1
-      this.rz[r] = z * kz
-      this.fz[r] = WAVE_SHAPE.B * kz * sinc(kz * hz)
+      const hz = Math.abs(zd - zu) / (Math.min(R, r + 1) - Math.max(0, r - 1)) || 1
       this.rg[r] = B[i0 * 3 + 2]
       if (this.rg[r] > 0) this.waveRows = r + 1
       for (let c = 0; c <= C; c++) {
         const i = i0 + c
         const x = B[i * 3]
+        const z = B[i * 3 + 1]
         const xl = B[(i0 + Math.max(0, c - 1)) * 3]
         const xr = B[(i0 + Math.min(C, c + 1)) * 3]
-        const hx = (xr - xl) / (Math.min(C, c + 1) - Math.max(0, c - 1)) || 1
-        this.sx[i] = Math.sin(x * k)
-        this.cx[i] = Math.cos(x * k)
-        this.fx[i] = WAVE_SHAPE.A * k * sinc(k * hx)
+        const hx = Math.abs(xr - xl) / (Math.min(C, c + 1) - Math.max(0, c - 1)) || 1
+        for (let w = 0; w < WAVE_N; w++) {
+          const j = i * WAVE_N + w
+          const p = S.kx[w] * x + S.kz[w] * z
+          const kh = Math.abs(S.kx[w]) * hx + Math.abs(S.kz[w]) * hz
+          this.ws[j] = Math.sin(p)
+          this.wc[j] = Math.cos(p)
+          this.wa[j] = S.A[w] * Math.max(0, Math.min(1, (0.9 * Math.PI - kh) / (0.5 * Math.PI)))
+        }
       }
     }
   }
@@ -710,23 +717,35 @@ export class Weather extends System<"weather"> {
     const P = this.pos
     const N = this.nrm
     const f = waveFrame(t, wind, this.wf)
-    const st = Math.sin(f.ta)
-    const ct = Math.cos(f.ta)
+    const S = WAVE_SHAPE
+    const fs = this.frS
+    const fc = this.frC
+    for (let w = 0; w < WAVE_N; w++) {
+      fs[w] = Math.sin(f.ph[w])
+      fc[w] = Math.cos(f.ph[w])
+    }
     const gain = WATER.normalGain * f.amp
     for (let r = 0; r < this.waveRows; r++) {
       const g = this.rg[r]
-      const bz = this.rz[r] + f.tb
-      const yb = Math.sin(bz) * WAVE_SHAPE.B
-      // n = (−dy/dx, 1, −dy/dz) × normalGain
-      const nz = -gain * g * this.fz[r] * Math.cos(bz)
       const i0 = r * (C + 1)
       for (let c = 0; c <= C; c++) {
         const i = i0 + c
-        // sin/cos(x·k + ta) — через сумму углов: sin и cos x·k посчитаны заранее
-        const sa = this.sx[i] * ct + this.cx[i] * st
-        const ca = this.cx[i] * ct - this.sx[i] * st
-        P[i * 3 + 1] = f.amp * (sa * WAVE_SHAPE.A + yb) * g
-        const nx = -gain * g * this.fx[i] * ca
+        // sin/cos(k·p + ph) — через сумму углов: sin и cos k·p посчитаны заранее
+        let y = 0
+        let dx = 0
+        let dz = 0
+        for (let w = 0; w < WAVE_N; w++) {
+          const j = i * WAVE_N + w
+          const a = this.wa[j]
+          y += a * (this.ws[j] * fc[w] + this.wc[j] * fs[w])
+          const ca = a * (this.wc[j] * fc[w] - this.ws[j] * fs[w])
+          dx += ca * S.kx[w]
+          dz += ca * S.kz[w]
+        }
+        P[i * 3 + 1] = f.amp * y * g
+        // n = (−dy/dx, 1, −dy/dz) × normalGain
+        const nx = -gain * g * dx
+        const nz = -gain * g * dz
         const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz)
         N[i * 3] = nx * inv
         N[i * 3 + 1] = inv
