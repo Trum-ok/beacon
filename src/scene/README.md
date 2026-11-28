@@ -57,15 +57,19 @@
   один на сцену (создаётся скрытым): башня `shore-tower` (`lighthouse.glb`, фонарная комната вокруг
   `LAMP`; прячется, когда камера ближе `TOWER.hideWithin`), мыс `shore-headland` и подложка воды
   `shore-sea` (плоскость чуть ниже зыби: сетка `weather.ts` — только z < −2, а пролёт смотрит и за маяк);
-  `show(v)`, `follow(at)` — на кадре пролёта прячет башню изнутри и показывает раму фонарной комнаты ближе
-  `LANTERN_WITHIN`, `paint(мыс, вода)` — цвета берега. `fly(cam, path, k)` — камера на сплайне
+  `show(v)`, `follow(at, inside?)` — на кадре пролёта прячет башню изнутри и показывает раму фонарной комнаты ближе
+  `LANTERN_WITHIN` (или по `inside`, если задан — смена разом), `paint(мыс, вода)` — цвета берега. `fly(cam, path, k)` — камера на сплайне
   Catmull-Rom по ключам `Key` (`at`, `look`, `fov`) при k ∈ 0…1.
 - `intro.ts` — system `Intro` (после `Clock`): вступление на `phase` = `intro` — проезд камеры ~4,4 с
   (`Timeline` со свободным значением 0…1 → `fly` по ключам `PATH`): с воды на маяк, вдоль берега,
   мимо фонарной комнаты снаружи и внутрь — садится ровно на план `CAMERA`, потом `endIntro("end")`
   (`core/night.ts`) → `start`. Снаружи — берег `shore.ts` (ночные цвета). После проезда берег скрыт,
   ночью кадр прежний. Если `phase` ушла из `intro` раньше (касание — `ui/start.ts`, сценарий
-  ввода), проезд обрывается и камера встаёт на план. Лог `[evt] intro play ms=…`, `[evt] intro end|skip`.
+  ввода), проезд обрывается и камера встаёт на план. Вход — через свет фонаря (`FLASH`): у стекла кадр
+  заливает тёплым светом (квад `intro-flash` перед камерой, без глубины), под полным светом башня разом
+  сменяется рамой комнаты (`follow(at, inside)`, без пролёта сквозь стены модели), свет гаснет внутри.
+  Первый кадр показывает раму и квад, чтобы их загрузка в GPU прошла над заливом, а не в миг входа.
+  Лог `[evt] intro play ms=…`, `[evt] intro enter ms=…`, `[evt] intro end|skip`.
   На повторе («Ещё ночь») проезда нет.
 - `finale.ts` — system `Finale` (после `Intro`): пролёт рассвета. На событие `dawn` камера за `DURATION`
   (~8 с, `Timeline({ clock: "game" })` — кадр в кадр в тестах и на видео) по ключам `PATH` вылетает из
@@ -226,7 +230,7 @@
 `finale` — ночь ×30 до рассвета: `finale fly` и счёт сразу, через ~8 с `finale land`, журнал и
 «Ещё ночь» (кадры `finale-fly`, `finale-landscape` — пейзаж смотреть `lecodes render --desktop --script
 tests/finale.flow.json --width 844 --height 390 --frames 1`), «Ещё ночь» → `finale off` и новая ночь;
-`intro` — проезд (`intro play`, середина без фразы) → `intro end` → старт → касание → `night`;
+`intro` — проезд (`intro play`, середина без фразы) → вход под светом (`intro enter`, кадр `intro-enter.png`) → `intro end` → старт → касание → `night`;
 рассвет → «Ещё ночь» без проезда (кадры `intro-0/mid/start.png` — `lecodes render --desktop --script
 tests/intro.flow.json --width 844 --height 390 --frames 1`); `intro-skip` — касание `intro` пропускает
 (`intro skip`) → старт → ночь;

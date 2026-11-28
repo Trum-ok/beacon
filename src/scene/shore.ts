@@ -27,8 +27,9 @@ const HEADLAND = { at: [0, -2, 10] as V3, scale: [26, 7, 22] as V3, color: "#2c3
 export type Shore = {
   /** Показать / спрятать берег (башню, мыс, подложку воды). */
   show(v: boolean): void
-  /** Камера пролёта в `at`: башня скрыта изнутри, рама фонарной комнаты — только внутри. */
-  follow(at: V3): void
+  /** Камера пролёта в `at`: башня скрыта изнутри, рама фонарной комнаты — только внутри. `inside` —
+   *  решить «внутри» самому (вступление меняет башню на раму разом, под вспышкой), иначе — по расстоянию. */
+  follow(at: V3, inside?: boolean): void
   /** Цвета берега (мыс, подложка воды) — ночь синяя, рассвет тёплый. */
   paint(headland: string, sea: string): void
 }
@@ -78,11 +79,11 @@ export const shore = (scene: Scene): Shore => {
       apply()
       if (!v) showLantern(true)
     },
-    follow(at) {
+    follow(at, inside) {
       const d = Math.hypot(at[0] - LAMP.x, at[2] - LAMP.z)
-      towerOn = d > TOWER.hideWithin
+      towerOn = inside === undefined ? d > TOWER.hideWithin : !inside
       apply()
-      showLantern(d < LANTERN_WITHIN)
+      showLantern(inside === undefined ? d < LANTERN_WITHIN : inside)
     },
     paint(h, s) {
       headland.material.color = h
