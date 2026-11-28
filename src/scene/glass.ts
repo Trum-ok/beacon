@@ -10,7 +10,7 @@
 import { Clock, clock } from "../core/clock"
 import { GLASS, LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { glass, phase, weather } from "../core/state"
+import { glass, phase, stage, weather } from "../core/state"
 import { rng } from "./bay"
 import { WINDOW_DEPTH } from "./world"
 
@@ -28,17 +28,20 @@ const TW = 512
 const TH = 256
 
 const LOOK = {
-  /** Мах: за сколько с «тряпка» проходит окно, её ширина (м) и яркость (0…1). */
+  /** Мах: за сколько с «тряпка» проходит окно, её ширина (м) и яркость (0…1) — на залитом стекле; на
+   *  чистом — `wipeDry` от неё. Тусклая: в 2 м от камеры полоса во всю высоту окна, у боковых граней
+   *  (под углом) растягивается на треть кадра — ярче читалась бы засветом, а не тряпкой. */
   wipeTime: 0.45,
-  wipeWidth: 0.7,
-  wipeAlpha: 0.6,
+  wipeWidth: 0.55,
+  wipeAlpha: 0.26,
+  wipeDry: 0.35,
   /** 1/с — как быстро протёртая полоса затягивается: без дождя / ещё × `weather.rain`. */
   refill: 0.15,
   refillRain: 0.85,
   /** Свежие капли (второй слой) — период «дыхания», с. */
   dropsPeriod: 3.2,
-  /** На рассвете стекло высыхает, 1/с. */
-  dry: 0.5,
+  /** На рассвете (этап `dawn`, ещё ночь) и после неё стекло высыхает, 1/с: от полного — за ~3 с. */
+  dry: 0.33,
 }
 
 type P2 = [number, number]
@@ -298,6 +301,10 @@ export class Glass extends System<"glass"> {
       this.hint.hide() // протёр — подсказка сделала своё
       this.set(glass.value - GLASS.perWipe)
     })
+    // рассвет: дождь кончился — стекло сохнет, «протри» уже не к месту
+    bus.on("stage", (s) => {
+      if (s === "dawn") this.hint.hide()
+    })
   }
 
   /** Записать `glass` и события на переходах (wet ≥ `wetFrom`, clear < `clearBelow`). */
@@ -308,7 +315,7 @@ export class Glass extends System<"glass"> {
       this.state = "wet"
       evt("glass", "wet", "v=" + g.toFixed(2))
       bus.emit("glass", "wet")
-      this.hint.show()
+      if (stage.value !== "dawn") this.hint.show()
     } else if (this.state === "wet" && g < GLASS.clearBelow) {
       this.state = "clear"
       evt("glass", "clear", "v=" + g.toFixed(2))
@@ -320,7 +327,7 @@ export class Glass extends System<"glass"> {
     const dt = clock.dt
     const ph = phase.value
     const w = weather.value
-    if (ph === "night") {
+    if (ph === "night" && stage.value !== "dawn") {
       const boost = 1 + (GLASS.stormBoost - 1) * Math.max(0, Math.min(1, w.wind))
       this.set(glass.value + dt * GLASS.fillRate * w.rain * boost)
     } else if (ph !== "paused" && glass.value > 0) this.set(glass.value - dt * LOOK.dry)
@@ -340,7 +347,8 @@ export class Glass extends System<"glass"> {
         this.rag.eulerAngles = [0, (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI, 0]
         this.rag.scale = [this.dir * LOOK.wipeWidth, 1, 1]
         const fade = Math.sin(Math.PI * Math.min(1, this.sweep))
-        this.rag.material.color = "#ffffff" + hex2(255 * LOOK.wipeAlpha * (0.35 + fade * 0.65))
+        const wet = LOOK.wipeDry + (1 - LOOK.wipeDry) * Math.min(1, glass.value * 1.5)
+        this.rag.material.color = "#ffffff" + hex2(255 * LOOK.wipeAlpha * wet * (0.35 + fade * 0.65))
       }
     }
     const ragOn = this.sweep >= 0 && ph === "night"

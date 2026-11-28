@@ -67,7 +67,11 @@ const BOAT = {
   /** Сигнал (просит ответа, #89): мигает чаще, огонь ярче, ореол крупнее — его видно на всём заливе. */
   signalHz: 2.6,
   signalOn: 0.55,
-  signalGlow: 3.2,
+  /** Мягкий ореол сигнала, м в осях лодки (× масштаб модели); на каждой вспышке огня раздувается и опадает. */
+  signalHalo: 5.2,
+  /** Луч-«вспых» вверх от фонаря сигнала (м в осях лодки — с масштабом модели 2–6 м над мачтой), ширина. */
+  flareH: 3.2,
+  flareW: 0.9,
   /** с — вспышка в ответ: всплеск у точки тапа, луч от окна, кольцо на воде; отклик корабля «понял». */
   flash: 0.5,
   ack: 0.9,
@@ -91,7 +95,10 @@ const LOOK = {
   splash: "#fff3d8",
   /** Сигнал: белый-горячий огонь с крупным тёплым ореолом. */
   lanternSignal: "#fff4c8",
-  glowSignal: "#ffc4605a",
+  /** Мягкий ореол сигнала (плоскость к камере): прозрачность — по текстуре. */
+  halo: "#ffffffff",
+  /** Луч-«вспых» над сигналом: тёплый белый, прозрачность — по текстуре (ядро у фонаря, к верху тает). */
+  flare: "#fff0c8e0",
   /** Паруса шхуны: светлое полотно с лёгким своим светом — силуэт на тёмной воде и вне луча. */
   sail: "#f4ead2",
   sailGlow: "#3a3428",
@@ -229,9 +236,9 @@ const HANDLING = {
 } satisfies Record<ShipKind, { speed: number; drift: number; turnRate: number; accel: number; current: number; memory: number; hitRadius: number; warnRadius: number }>
 
 /** Что уже записано в узлы лодки (пишем только при перемене); `NaN` / `""` — ещё ничего. */
-type Seen = { on: number; glow: number; look: string; wake: number; scale: number; ls: number; gs: number }
+type Seen = { on: number; glow: number; look: string; wake: number; scale: number; ls: number; gs: number; flare: number }
 /** Узлы лодки из пула: модель, фонарь с ореолом, флажок, след (свой материал — альфа по ходу). */
-type Rig = { kind: ShipKind; node: Node; lantern: Mesh; glow: Mesh; flag: Mesh; wake: Mesh; seen: Seen }
+type Rig = { kind: ShipKind; node: Node; lantern: Mesh; glow: Mesh; halo: Mesh; flare: Mesh; flag: Mesh; wake: Mesh; seen: Seen }
 /** Шлюпка из пула: корпус, огонёк и вёсла (вёсла досаживаются, когда загрузится модель). */
 type Life = { node: Node; oars: Node[] }
 /** Всплеск крушения из пула: искра, два кольца пены (у каждого свой материал) и капли. */
@@ -241,7 +248,59 @@ type Splash = { flash: Mesh; ring: Mesh; ring2: Mesh; drops: Mesh[] }
  *  уходящий + тонущие), шлюпок и всплесков одновременно. Не хватило — пул дорастает посреди ночи. */
 const POOL = { boats: 10, schooners: 2, lifeboats: 3, splashes: 3 }
 
-const unseen = (): Seen => ({ on: NaN, glow: NaN, look: "", wake: NaN, scale: NaN, ls: NaN, gs: NaN })
+const unseen = (): Seen => ({ on: NaN, glow: NaN, look: "", wake: NaN, scale: NaN, ls: NaN, gs: NaN, flare: NaN })
+
+/** Луч-«вспых» сигнала: две скрещённые вертикальные плоскости (видно с любого курса лодки, без поворота
+ *  к камере), низ — у фонаря. u — поперёк, v — вверх (0 у фонаря). */
+const flareGeometry = (): Geometry => {
+  const w = BOAT.flareW / 2, h = BOAT.flareH
+  return new Geometry(
+    new Float32Array([-w, 0, 0, w, 0, 0, w, h, 0, -w, h, 0, 0, 0, -w, 0, 0, w, 0, h, w, 0, h, -w]),
+    new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]),
+    new Uint16Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+    new Float32Array([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1]),
+  )
+}
+
+/** Текстура луча: яркое узкое ядро и мягкий ореол поперёк, к верху тает; у самого фонаря — светлое пятно. */
+const flareTexture = (): Texture => {
+  const W = 32, H = 64
+  const px = new Uint8Array(W * H * 4)
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const u = (i + 0.5) / W - 0.5
+      const v = 1 - (j + 0.5) / H // на desktop v = 0 — последний ряд данных: ряд 0 — верх луча
+      const core = Math.exp(-Math.pow(u / 0.06, 2))
+      const soft = 0.45 * Math.exp(-Math.pow(u / 0.2, 2))
+      const up = Math.pow(1 - v, 1.6)
+      const base = Math.exp(-Math.pow(v / 0.08, 2)) * Math.exp(-Math.pow(u / 0.3, 2))
+      const k = (j * W + i) * 4
+      px[k] = 255
+      px[k + 1] = 244
+      px[k + 2] = 214
+      // крайние ряды пустые: текстура повторяется, яркий низ иначе просвечивал полоской над лучом
+      const edge = j === 0 || j === H - 1 ? 0 : 1
+      px[k + 3] = Math.round(255 * edge * Math.min(1, (core + soft) * up + 0.6 * base))
+    }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Ореол сигнала: мягкое тёплое пятно с ярким центром (плоскость к камере) — вместо жёсткого диска сферы. */
+const haloTexture = (): Texture => {
+  const N = 64
+  const px = new Uint8Array(N * N * 4)
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const d = Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2
+      const a = d >= 1 ? 0 : 0.75 * Math.pow(1 - d, 2) + 0.45 * Math.exp(-Math.pow(d / 0.18, 2))
+      const k = (j * N + i) * 4
+      px[k] = 255
+      px[k + 1] = 214
+      px[k + 2] = 140
+      px[k + 3] = Math.round(255 * Math.min(1, a))
+    }
+  return Texture.fromPixels(N, N, px)
+}
 
 type Boat = {
   info: ShipInfo
@@ -329,6 +388,8 @@ const wrap = (a: number): number => {
   return a
 }
 
+let flareGeo: Geometry | null = null
+
 /** Корабль для пула: лодка — модель пака (досаживается, когда загрузится), шхуна — свои меши корпуса и
  *  парусов (`schoonerGeometry`, общие на все шхуны); фонарь с ореолом на мачте, флажок (в гавани) и пена
  *  следом за кормой (в луче). Нос — по +z. Скрыт, пока не взят. Пулы лодок и шхун — раздельные. */
@@ -348,6 +409,16 @@ const boatRig = (
   const lr = cargo ? 1.3 : 1
   const lantern = Mesh.sphere({ name: "ship-lantern", radius: 0.2 * lr, position: at, material: mats.lanternLost, castShadows: false })
   const glow = Mesh.sphere({ name: "ship-glow", radius: 0.36 * lr, position: at, material: mats.glowLost, castShadows: false })
+  const flare = Mesh.from(flareGeo ??= flareGeometry(), {
+    name: "ship-flare",
+    material: mats.flare,
+    castShadows: false,
+  })
+  flare.position = at
+  flare.visible = false
+  const halo = Mesh.plane({ name: "ship-halo", normal: [0, 0, 1], material: mats.halo, castShadows: false })
+  halo.position = at
+  halo.visible = false
   const flag = Mesh.box({
     name: "ship-flag",
     position: cargo ? SCH.flag : RIG.flag,
@@ -365,7 +436,7 @@ const boatRig = (
     castShadows: false,
   })
   wake.visible = false
-  node.add(lantern, glow, flag, wake)
+  node.add(lantern, glow, halo, flare, flag, wake)
   if (cargo) {
     const g = schooner()
     node.add(
@@ -379,7 +450,7 @@ const boatRig = (
       for (const part of modelParts(m)) part.setMaterial(mats.hull)
       node.add(m)
     })
-  return { kind, node, lantern, glow, flag, wake, seen: unseen() }
+  return { kind, node, lantern, glow, halo, flare, flag, wake, seen: unseen() }
 }
 
 /** Шлюпка для пула: огонёк, корпус `rowboat.glb` и вёсла по бортам (гребут — `draw`). Скрыта. */
@@ -498,7 +569,8 @@ export class Ships extends System<"ships"> {
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),
       lanternSignal: Material.unlit({ color: LOOK.lanternSignal }),
-      glowSignal: Material.unlit({ color: LOOK.glowSignal, transparent: true }),
+      halo: Material.unlit({ color: LOOK.halo, map: haloTexture(), transparent: true, doubleSided: true }),
+      flare: Material.unlit({ color: LOOK.flare, map: flareTexture(), transparent: true, doubleSided: true }),
     }
     LOOK.flags.forEach((c, i) => (this.mats["flag" + i] = Material.unlit({ color: c })))
     this.boatKit = kit(Model.load(asset("../../assets/models/fishing_boat.glb")))
@@ -599,6 +671,8 @@ export class Ships extends System<"ships"> {
     r.node.visible = false
     r.flag.visible = false
     r.wake.visible = false
+    r.flare.visible = false
+    r.halo.visible = false
     this.freeRigs[r.kind].push(r)
     b.rig = null
   }
@@ -1118,21 +1192,38 @@ export class Ships extends System<"ships"> {
             : true
     if (+on !== seen.on) r.lantern.visible = Boolean((seen.on = +on))
     // в гавани — без ореола: у причала огни стоят тесно и сливались бы в пятно
-    const glowOn = on && st !== "docked"
+    // у сигнала вместо сферы — мягкий ореол-плоскость (`halo`): край сферы читался жёстким кружком
+    const glowOn = on && st !== "docked" && !sig
     if (+glowOn !== seen.glow) r.glow.visible = Boolean((seen.glow = +glowOn))
     const look = st === "docked" ? "docked" : steady ? "lit" : sig ? "signal" : "lost"
     if (look !== seen.look) {
       seen.look = look
       r.lantern.material = steady ? this.mats.lanternLit : sig ? this.mats.lanternSignal : this.mats.lanternLost
-      r.glow.material = steady ? this.mats.glowLit : sig ? this.mats.glowSignal : this.mats.glowLost
+      r.glow.material = steady ? this.mats.glowLit : this.mats.glowLost
       r.flag.visible = look === "docked"
     }
-    // сигнал — крупный пульсирующий ореол; ответил — огонь вспыхивает и ровно горит («понял»)
+    // сигнал — крупный ореол, раздувается на каждой вспышке огня и опадает, над мачтой — луч-«вспых»
+    // (горит вместе с огнём); ответил — огонь вспыхивает и ровно горит («понял»)
     const ackK = b.ack / BOAT.ack
-    const gs = sig ? BOAT.signalGlow * (0.85 + 0.15 * Math.sin(this.t * 16)) : 1 + 2.6 * ackK
-    const ls = sig ? 1.6 : 1 + 1.2 * ackK
+    const ph = sig ? ((this.t * BOAT.signalHz) % 1) / BOAT.signalOn : 1
+    const puff = sig && ph < 1 ? Math.sin(Math.PI * Math.sqrt(ph)) : 0
+    const gs = 1 + 2.6 * ackK
+    const ls = sig ? 1.7 + 0.5 * puff : 1 + 1.2 * ackK
     if (gs !== seen.gs) r.glow.scale = seen.gs = gs
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
+    const flareOn = sig && on
+    if (+flareOn !== seen.flare) {
+      seen.flare = +flareOn
+      r.flare.visible = flareOn
+      r.halo.visible = flareOn
+    }
+    if (flareOn) r.flare.scale = [1, 0.75 + 0.5 * puff, 1]
+    if (flareOn) {
+      // ореол — плоскостью к камере (она неподвижна, смотрит к −z): снимаем курс лодки
+      const hs = BOAT.signalHalo * (0.8 + 0.4 * puff)
+      r.halo.scale = [hs, hs, 1]
+      r.halo.eulerAngles = [0, -deg(b.h), 0]
+    }
     // пена следом — только у идущего в луче; гуще на ходу
     const wakeOn = st === "lit" && b.speed > 0.8
     if (+wakeOn !== seen.wake) r.wake.visible = Boolean((seen.wake = +wakeOn))
