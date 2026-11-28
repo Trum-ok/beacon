@@ -1,0 +1,20 @@
+{
+  "name": "dawn-notes",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
+    { "frames": 900, "expect": { "log": "[evt] ship 1 docked" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 420, "expect": { "log": "[evt] dawn saved=" } },
+    { "expect": { "log": "[ai] dawn notes=4 source=fallback" } },
+    { "frames": 540, "expect": { "log": "[evt] finale land", "node": "dawn-note-0", "text": "НОЧЬ У ЗАЛИВА" }, "screenshot": "dawn-notes-1.png" },
+    { "tap": "dawn-more", "expect": { "node": "dawn-note-0", "text": "И ЕЩЁ 2 ЗАПИСКИ" }, "screenshot": "dawn-notes-2.png" },
+    { "expect": { "node": "dawn-note-0", "text": ", юнга" } },
+    { "tap": "dawn-more", "expect": { "node": "dawn-note-0", "text": "И ЕЩЁ 1 ЗАПИСКА" }, "screenshot": "dawn-notes-3.png" },
+    { "tap": "dawn-more", "expect": { "node": "dawn-note-0", "text": "К ПЕРВЫМ ЗАПИСКАМ" }, "screenshot": "dawn-notes-4.png" }
+  ]
+}

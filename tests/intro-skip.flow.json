@@ -3,7 +3,11 @@
   "width": 844,
   "height": 390,
   "steps": [
-    { "frames": 20, "expect": { "log": "[evt] intro play", "node": "intro" } },
+    { "frames": 1, "expect": { "log": "[evt] intro loading", "node": "loading", "text": "со звуком лучше" }, "screenshot": "loading-steps.png" },
+    { "frames": 20, "expect": { "log": "[evt] intro ready", "node": "light" } },
+    { "frames": 60, "screenshot": "loading-ready.png" },
+    { "tap": "light", "expect": { "log": "[evt] intro play", "node": "intro" } },
+    { "frames": 120, "expect": { "text": "ПР Б 14С" }, "screenshot": "intro-sign.png" },
     { "tap": "intro", "expect": { "log": "[evt] intro skip", "node": "start", "text": "Держи телефон перед собой — ты светишь" } },
     { "frames": 40, "expect": { "node": "start" }, "screenshot": "intro-skip.png" },
     { "tap": "start", "expect": { "log": "[evt] night", "notNode": "start" } }

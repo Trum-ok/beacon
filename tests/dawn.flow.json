@@ -4,12 +4,13 @@
   "height": 390,
   "clients": { "keeper": {} },
   "steps": [
+    { "client": "keeper", "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "client": "keeper", "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "client": "keeper", "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "client": "keeper", "frames": 1, "timeout": 12000, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
     { "client": "keeper", "expect": { "log": "[ai] dawn source=fallback reason=unavailable" } },
-    { "client": "keeper", "expect": { "log": "source=fallback", "node": "dawn-log", "text": "Журнал смотрителя" }, "screenshot": "dawn-fallback.png" },
+    { "client": "keeper", "expect": { "log": "source=fallback", "node": "dawn-log", "text": "ЖУРНАЛ СМОТРИТЕЛЯ" }, "screenshot": "dawn-fallback.png" },
 
     { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper",
       "args": [{ "seed": 0, "ships": [
@@ -67,9 +68,9 @@
     { "call": "src/ai/dawn.server.ts#writeDawn", "as": "keeper", "args": [{ "seed": 3 }], "expect": { "error": { "status": 400 } } },
 
     { "client": "keeper", "tap": "again", "expect": { "log": "[evt] night" } },
-    { "client": "keeper", "frames": 2, "expect": { "notText": "Журнал смотрителя" } },
+    { "client": "keeper", "frames": 2, "expect": { "notText": "ЖУРНАЛ СМОТРИТЕЛЯ" } },
     { "client": "keeper", "offline": true },
     { "client": "keeper", "expect": { "log": "[ai] dawn client-fallback:" }, "timeout": 15000 },
-    { "client": "keeper", "expect": { "node": "dawn-log", "text": "Журнал смотрителя" } }
+    { "client": "keeper", "expect": { "node": "dawn-log", "text": "ЖУРНАЛ СМОТРИТЕЛЯ" } }
   ]
 }

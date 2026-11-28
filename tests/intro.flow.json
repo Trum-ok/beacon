@@ -4,8 +4,9 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] intro loading" } },
-    { "frames": 1, "expect": { "log": "warm", "notNode": "loading" } },
-    { "frames": 1, "expect": { "log": "[evt] intro play ms=14000", "node": "intro", "notNode": "start" } },
+    { "frames": 1, "expect": { "log": "warm", "node": "light" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play ms=14000", "node": "intro", "notNode": "start" } },
+    { "frames": 1, "expect": { "notNode": "loading" } },
     { "frames": 150, "expect": { "notText": "Держи телефон перед собой — ты светишь" }, "screenshot": "intro-dark.png" },
     { "expect": { "log": "[evt] intro lamp" } },
     { "frames": 60, "screenshot": "intro-sweep.png" },

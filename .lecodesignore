@@ -10,3 +10,4 @@ tests/.shots/
 .DS_Store
 .git
 tools/
+store/

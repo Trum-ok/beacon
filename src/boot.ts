@@ -14,6 +14,7 @@ import { installTorch } from "./device/torch"
 import { Bay } from "./scene/bay"
 import { Beam } from "./scene/beam"
 import { Finale } from "./scene/finale"
+import { Flare, flareMark } from "./scene/flare"
 import { Glass } from "./scene/glass"
 import { Gulls } from "./scene/gulls"
 import { HarborLife } from "./scene/harbor-life"
@@ -29,8 +30,10 @@ import { createWorld, Framing } from "./scene/world"
 import { mountCoach } from "./ui/coach"
 import { mountCrank } from "./ui/crank"
 import { mountDawn } from "./ui/dawn"
+import { mountFlare } from "./ui/flare"
 import { mountHud } from "./ui/hud"
 import { mountStart } from "./ui/start"
+import "./ui/theme" // тема «Лоция»: шрифт Yanone для всего UI (#131)
 
 export const boot = (): void => {
   // Приложение горизонтальное: телефон держат боком. Desktop и headless вызов игнорируют —
@@ -47,6 +50,7 @@ export const boot = (): void => {
     .system(Input) // наклон / палец / сценарий → `spot`
     .system(Bay) // скалы по сиду и гавань
     .system(Ships) // корабли идут к пятну → `fleet`
+    .system(Flare) // сигнальная ракета крушения → `flareMark`
     .system(Village) // деревня на берегу: окна по спасённым, отклик на луч, дым, рассвет
     .system(HarborLife) // лодки у берега, флаг и сети по ветру, огни фарватера
     .system(Horizon) // дальние огни на горизонте, звёзды, облака
@@ -65,6 +69,7 @@ export const boot = (): void => {
   installDawnNotes() // рассвет → записки ИИ или фоллбэк → `dawnNotes`
   installLifecycle() // pause / resume → ночь встаёт / «продолжить»
   mountHud(scene)
+  mountFlare(scene, flareMark) // подпись у звезды ракеты крушения
   mountCoach(scene) // немые подсказки первой ночи → `coach`
   mountCrank(scene)
   mountDawn(scene)

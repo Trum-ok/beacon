@@ -1,37 +1,72 @@
-// Вступление и экран старта. Пока камера едет к фонарной комнате (`phase` = `intro`) — название «Маяк»
-// проявляется внизу, касание в любом месте пропускает проезд (`intro` → `endIntro("skip")`). Потом —
-// одна фраза «Держи телефон перед собой — ты светишь» поверх плана ночи; касание → `startNight()`.
+// Загрузка, вступление и экран старта — в теме «Лоция» (#131).
+// Загрузка (`loading`): слева знак МАЯК с тёмным фонарём и шкала по реальным шагам (`loadStep`, пишет
+// `scene/intro.ts`), справа — телефон в руках и «Держи телефон перед собой и наклоняй». Готово — в «А»
+// зажигается фонарь с лучами, вместо шкалы «▷ коснись, чтобы зажечь» (`light`): касание снимает `loading`
+// (пролог начинается, звук разблокирован). Вступление (`intro`): знак «Луч» внизу слева, подпись огня,
+// касание — пропуск (`endIntro("skip")`). Старт (`start`): одна фраза поверх плана ночи; касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
-import { best, loading, phase, portrait } from "../core/state"
+import { best, loadStep, loading, phase, portrait } from "../core/state"
+import { MayakSign } from "./sign"
+import { C, FONT, ICON, Shaded, SIZE, TEXT, TRACK, W, caps } from "./theme"
 
-const title = font("lora", { weights: [700], italic: true })
-const body = font("nunito")
+// Без плашек и ореолов: радиальный градиент desktop-хост рисует прямоугольником. Подписи держат тень
+// текста (`Shaded` темы) и линейные градиенты во всю ширину кадра.
 
-const GOLD = "#ffe3a8"
+/** Тёплое свечение за знаком на загрузке: вложенные эллипсы вместо радиального градиента — гаснет к краям
+ *  мелкими ступенями, без видимой рамки на любом хосте. */
+const GLOW = SvgSource(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="190" viewBox="0 0 300 190"><g fill="#f2b84b">` +
+    Array.from({ length: 16 }, (_, i) => {
+      const k = 1 - i / 16
+      return `<ellipse cx="150" cy="95" rx="${(150 * k).toFixed(1)}" ry="${(95 * k).toFixed(1)}" fill-opacity="0.02"/>`
+    }).join("") +
+    `</g></svg>`,
+)
 
-/** Виджеты вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
+/** Фраза шага загрузки по доле `loadStep`: модели берега → шейдеры → пробный кадр. */
+const stepPhrase = (k: number): string =>
+  k < 0.5 ? "ставим корабли на рейд…" : k < 0.8 ? "протираем линзу…" : "подливаем масла в лампу…"
+
+/** Делений на шкале загрузки. */
+const TICKS = 12
+
+/** Телефон в руках со стрелками наклона — геометрия из макета «Лоция» (300×220). */
+const PHONE = SvgSource(
+  // width/height в разметке обязательны: без них растеризатор берёт 300×150 и режет картинку
+  `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="220" viewBox="0 0 300 220">` +
+    `<g fill="none" stroke="${C.paper}" stroke-linecap="round" stroke-linejoin="round">` +
+    `<rect x="70" y="60" width="160" height="88" rx="14" stroke-width="2.4" fill="rgba(9,22,46,0.6)" transform="rotate(-8 150 104)"/>` +
+    `<path d="M100 98 q50 -30 100 0" stroke="${C.amber}" stroke-width="2" transform="rotate(-8 150 104)"/>` +
+    `<circle cx="176" cy="92" r="9" fill="rgba(242,184,75,0.35)" stroke="${C.amber}" stroke-width="1.6" transform="rotate(-8 150 104)"/>` +
+    `<path d="M58 150 q-14 -40 14 -66 M242 136 q16 -40 -12 -66" stroke-width="2.2" stroke-opacity="0.7"/>` +
+    `<path d="M40 40 a120 120 0 0 1 60 -24 M96 10 l6 6 -8 3" stroke="${C.amber}" stroke-width="1.8"/>` +
+    `<path d="M260 40 a120 120 0 0 0 -60 -24 M204 10 l-6 6 8 3" stroke="${C.amber}" stroke-width="1.8"/>` +
+    `</g></svg>`,
+)
+
+/** Виджеты загрузки, вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
 export const mountStart = (scene: Scene): void => {
-  // ── вступление: название и тихая подсказка, касание — пропуск ──
-  const name = UIText("Маяк").style({
-    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 40, color: GOLD,
+  // ── вступление: знак «Луч» внизу слева, подпись огня, касание — пропуск ──
+  const light = UIRow(
+    Shaded(caps("Пр Б 14с"), { ...TEXT.label, fontSize: SIZE.caption, color: C.amber, letterSpacing: TRACK.wide }).box,
+    Shaded(caps(" · Ночь у залива"), { ...TEXT.label, fontSize: SIZE.caption, letterSpacing: TRACK.wide }).box,
+  ).style({ mt: 2 })
+  // без плашки: знак держит нижний градиент кадра, подписи — своя тень
+  const plate = UIColumn(MayakSign({ size: SIZE.sign, lit: true }), light).style({
+    alignItems: "flex-start", opacity: 0,
   })
-  // пропуск — плашкой в тон HUD (тёмно-синяя, тёплый текст), но тише заголовка
-  const skip = UIText("коснись, чтобы пропустить").style({
-    fontFamily: body, fontSize: 16, fontWeight: 700, color: "#fff1d0",
-    bgColor: "rgba(10,20,44,0.62)", px: 12, py: 5, borderRadius: 14, mt: 6,
-  })
-  // мягкая тёмная вуаль под названием: «Маяк» не тонет в ярком пятне луча и огнях залива
-  const plate = UIColumn(name, skip).style({
-    alignItems: "flex-start", px: 16, pt: 4, pb: 12, ml: -16, borderRadius: 26, opacity: 0,
-    bgColor: "rgba(8,16,40,0.34)", boxShadow: "0 0 48px 24px rgba(8,16,40,0.34)",
-  })
-  const intro = UIButton(plate)
+  const skip = Shaded("коснись, чтобы пропустить", { ...TEXT.caption, color: C.paper }, { opacity: 0 }).box
+  const intro = UIButton(
+    plate,
+    UIBox().style({ flex: 1 }),
+    UIColumn(skip).style({ alignItems: "flex-end", mb: 8 }),
+  )
     .named("intro")
     .style({
-      flex: 1, flexDirection: "column", alignItems: "flex-start", justifyContent: "flex-end",
-      pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)", pb: "max(comfort-bottom, 28px)",
-      // низ кадра чуть темнее — подложка под вуаль, сцена над горизонтом не тронута
-      bgGradient: "linear-gradient(to top, rgba(6,12,32,0.45), rgba(6,12,32,0) 45%)",
+      flex: 1, flexDirection: "row", alignItems: "flex-end",
+      pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)", pb: "max(comfort-bottom, 22px)",
+      // низ кадра чуть темнее — подложка под знак, сцена над горизонтом не тронута
+      bgGradient: "linear-gradient(to top, rgba(6,12,32,0.6), rgba(6,12,32,0.3) 25%, rgba(6,12,32,0) 50%)",
     })
     .onClick(() => endIntro("skip"))
   scene.widgets.append(
@@ -44,32 +79,79 @@ export const mountStart = (scene: Scene): void => {
   // подпись музыки (CC BY, ASSETS.md) — мелко в углу, пока звучит тема вступления
   const credit = UIText("музыка: «Gymnopedie No 1» — Kevin MacLeod (incompetech.com), CC BY 4.0")
     .named("music-credit")
-    .style({ fontFamily: body, fontSize: 11, fontWeight: 600, color: "#c6d3ee", opacity: 0 })
+    .style({ ...TEXT.caption, opacity: 0 })
   scene.widgets.append(
     UIWidget(credit).style({
-      right: "max(comfort-right, 24px)", bottom: "max(comfort-bottom, 14px)",
+      right: "max(comfort-right, 48px)", bottom: "max(comfort-bottom, 6px)",
       display: () => (phase.value === "intro" ? "flex" : "none"),
     }),
   )
-  // ── загрузка: пока сцена греется (`loading`), поверх — «Маяк» и дышащий огонёк; потом тает ──
-  const glow = UIBox().style({
-    width: 14, height: 14, borderRadius: 7, bgColor: GOLD, mt: 22, opacity: 0.6,
-    boxShadow: "0 0 18px 6px rgba(255,214,140,0.55)",
+
+  // ── загрузка: знак и шкала по шагам слева, телефон в руках справа; готово — «коснись, чтобы зажечь» ──
+  const ready = computed(() => loadStep.value >= 1)
+  const ticks = Array.from({ length: TICKS }, (_, i) =>
+    UIBox().style({
+      flex: 1, height: 6,
+      bgColor: () => ((i + 1) / TICKS <= loadStep.value + 1e-6 ? C.amber : "rgba(242,184,75,0.22)"),
+    }),
+  )
+  const bar = UIRow(...ticks).style({ gap: 3, alignSelf: "stretch", mt: 14 })
+  const phrase = UIText(() => stepPhrase(loadStep.value)).style({
+    ...TEXT.caption, fontSize: SIZE.body, textAlign: "center", alignSelf: "stretch", mt: 10,
   })
-  const pulse = glow.animateTo({ opacity: 1, transform: "scale(1.25)", duration: 700, easing: "inOutSine", loop: true })
-  const wait = UIText("зажигаем фонарь…").style({
-    fontFamily: body, fontSize: 15, fontWeight: 600, color: "#c6d3ee", mt: 14, opacity: 0.85,
+  const progress = UIColumn(bar, phrase).style({ alignSelf: "stretch", display: () => (ready.value ? "none" : "flex") })
+  const cta = UIRow(
+    UIImage(ICON.play).style({ objectFit: "fill", width: 16, height: 16, tintColor: C.amber, mr: 8 }),
+    UIText(caps("коснись, чтобы зажечь")).style({ ...TEXT.label, fontSize: SIZE.body }),
+  )
+    .named("light")
+    .style({
+      alignSelf: "stretch", justifyContent: "center", alignItems: "center", mt: 12, py: 8,
+      borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.faint, opacity: 0,
+      display: () => (ready.value ? "flex" : "none"),
+    })
+  const glow = UIImage(GLOW).style({
+    position: "absolute", left: -40, top: -70, width: 300, height: 190, opacity: 0, objectFit: "fill",
   })
-  const veil = UIColumn(
-    UIText("Маяк").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 48, color: GOLD }),
-    glow,
-    wait,
+  const left = UIColumn(glow, MayakSign({ size: 80, lit: () => ready.value }), progress, cta).style({
+    alignItems: "flex-start",
+  })
+  const phone = UIImage(PHONE).style({ objectFit: "fill", width: 280, height: 205 })
+  const sway = phone.animateTo({
+    transform: ["rotate(-4deg)", "rotate(4deg)"], duration: 1400, easing: "inOutSine", loop: true,
+  })
+  const right = UIColumn(
+    phone,
+    UIText("Держи телефон перед собой и наклоняй — луч пойдёт следом").style({
+      ...TEXT.body, fontSize: SIZE.label, textAlign: "center", maxWidth: 320, mt: -22, // низ рисунка телефона пустой
+    }),
+    UIRow(
+      UIImage(ICON.sound).style({ objectFit: "fill", width: 16, height: 16, tintColor: C.muted, mr: 6 }),
+      UIText("со звуком лучше").style({ ...TEXT.caption }),
+    ).style({ alignItems: "center", mt: 4 }),
+  ).style({ alignItems: "center" })
+  const sea = UIBox().style({
+    position: "absolute", left: 0, right: 0, bottom: 0, height: 70,
+    bgGradient: "linear-gradient(to bottom, #21406f, #0d1c3c)", borderTopWidth: 1, borderColor: C.faint,
+  })
+  const veil = UIButton(
+    sea,
+    left,
+    right,
   )
     .named("loading")
     .style({
-      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center",
-      // тот же «сказочно-синий», что ночь: светлее к горизонту — переход в проезд без вспышки
-      bgGradient: "linear-gradient(to bottom, #0b1838, #1d3566 70%, #3a5a8c)",
+      flex: 1,
+      flexDirection: () => (portrait.value ? "column" : "row"),
+      alignItems: "center", justifyContent: () => (portrait.value ? "center" : "space-between"),
+      pl: () => (portrait.value ? "max(comfort-left, 28px)" : "max(comfort-left, 70px)"), pr: () => (portrait.value ? "max(comfort-right, 28px)" : "max(comfort-right, 60px)"), pb: 40,
+      gap: () => (portrait.value ? 48 : 0),
+      bgGradient: "linear-gradient(to bottom, #0b1838, #16295a 80%)",
+    })
+    .onClick(() => {
+      if (!ready.value || !loading.value) return
+      // касание «зажечь» — жест, разрешающий звук на iOS и в вебе: `audio/cues.ts` ловит `loading` = false
+      loading.value = false
     })
   const veiled = signal(true)
   scene.widgets.append(
@@ -80,47 +162,59 @@ export const mountStart = (scene: Scene): void => {
       pointerEvents: () => (loading.value ? "all" : "none"),
     }),
   )
-  // сцена готова — вуаль тает, название вступления проявляется, пока камера летит над заливом
+  // загрузка кончилась — фонарь «А» зажигается (лучи — в `MayakSign`), свечение и «коснись» проявляются
+  let lit = false
+  effect(() => {
+    if (!ready.value || lit) return
+    lit = true
+    void glow.animateTo({ opacity: 1, duration: 900, easing: "outCubic" })
+    void cta.animateTo({ opacity: 1, duration: 500, delay: 400, easing: "outCubic" })
+  })
+  // зажгли — вуаль тает, знак вступления проявляется, пока камера летит над заливом
   let revealed = false
   effect(() => {
     if (loading.value || revealed) return
     revealed = true
     void veil.animateTo({ opacity: 0, duration: 450, easing: "outCubic" }).finished.then(() => {
       veiled.value = false
-      pulse.cancel() // бесконечный пульс не крутится под скрытой вуалью
+      sway.cancel() // бесконечное покачивание не крутится под скрытой вуалью
     })
     Timeline()
-      .add(plate, { opacity: [0, 0, 1], duration: 1600, easing: "outCubic" })
-      .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" }, { at: 0 })
-      .add(skip, { opacity: [0, 0.92], duration: 600 }, { at: 1200 })
+      .add(plate, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
+      .add(skip, { opacity: [0, 0.9], duration: 600 }, { at: 1200 })
       .add(credit, { opacity: [0, 0.6], duration: 600 }, { at: 1400 })
       .play()
   })
 
   // ── старт: одна фраза поверх плана ночи ──
-  const phrase = UIText("Держи телефон перед собой — ты светишь").style({
-    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: () => (portrait.value ? 26 : 30), color: "#f6f1e4",
-    textAlign: "center", maxWidth: 720,
-  })
-  const hint = UIText("коснись, чтобы зажечь фонарь").style({
-    fontFamily: body, fontSize: 17, fontWeight: 600, color: GOLD, mt: 16, opacity: 0.9, textAlign: "center",
-  })
+  const startPhrase = Shaded("Держи телефон перед собой — ты светишь", {
+    fontFamily: FONT, fontWeight: W.medium, fontSize: () => (portrait.value ? 28 : 34), color: C.paper,
+    letterSpacing: TRACK.tight, textAlign: "center",
+  }, { maxWidth: 720 }).box
+  const hint = UIRow(
+    UIImage(ICON.play).style({ objectFit: "fill", width: 14, height: 14, tintColor: C.amber, mr: 8 }),
+    Shaded(caps("коснись, чтобы начать ночь"), { ...TEXT.label, fontSize: SIZE.body, color: C.amber }).box,
+  ).style({ alignItems: "center", mt: 14, opacity: 0 })
   // в портрете (предпросмотр, веб) залив режется по бокам — просим повернуть; на телефоне ориентацию держит `app`
-  const turn = UIText("поверни телефон боком — залив откроется целиком").named("start-turn").style({
-    fontFamily: body, fontSize: 14, fontWeight: 600, color: "#c6d3ee", mt: 12, textAlign: "center",
-    display: () => (portrait.value ? "flex" : "none"),
+  const turn = Shaded("поверни телефон боком — залив откроется целиком", { ...TEXT.caption, textAlign: "center" }, {
+    mt: 12, display: () => (portrait.value ? "flex" : "none"),
   })
-  const record = UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({
-    fontFamily: body, fontSize: 14, color: "#c6d3ee", mt: 6, textAlign: "center",
+  turn.label.named("start-turn")
+  const record = Shaded(() => (best.value > 0 ? caps(`лучшая ночь · спасено ${best.value}`) : ""), {
+    ...TEXT.label, fontSize: SIZE.caption, color: C.muted, textAlign: "center",
+  }, { mt: 8, display: () => (best.value > 0 ? "flex" : "none") })
+  // без плашки: фраза читается над светлым горизонтом на своей тени и виньетке кадра
+  const words = UIColumn(startPhrase, hint, turn.box, record.box).style({
+    alignItems: "center", px: 70, py: 44,
   })
-  const tap = UIButton(phrase, hint, turn, record)
+  const tap = UIButton(words)
     .named("start")
     .style({
       flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center",
       pl: () => (portrait.value ? "max(comfort-left, 28px)" : "max(comfort-left, 48px)"),
       pr: () => (portrait.value ? "max(comfort-right, 28px)" : "max(comfort-right, 48px)"),
       // лёгкая виньетка: центр — залив под фразой, края темнее
-      bgGradient: "radial-gradient(circle at 50% 45%, rgba(10,20,48,0.38), rgba(6,12,32,0.7))",
+      bgGradient: "radial-gradient(circle at 50% 45%, rgba(10,20,48,0.3), rgba(6,12,32,0.62))",
     })
     .onClick(() => startNight())
 
@@ -130,14 +224,14 @@ export const mountStart = (scene: Scene): void => {
       display: () => (phase.value === "start" ? "flex" : "none"),
     }),
   )
-  // фраза проявляется, когда камера встала на план; подсказка — следом и мягко дышит
+  // фраза проявляется, когда камера встала на план; подсказка — следом
   let shown = false
   effect(() => {
     if (phase.value !== "start" || shown) return
     shown = true
     Timeline()
-      .add(phrase, { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"], duration: 700, easing: "outCubic" })
-      .add(hint, { opacity: [0, 0.9], duration: 500 }, { at: 450 })
+      .add(startPhrase, { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"], duration: 700, easing: "outCubic" })
+      .add(hint, { opacity: [0, 1], duration: 500 }, { at: 450 })
       .play()
   })
 }

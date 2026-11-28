@@ -1,7 +1,6 @@
 # Font attribution & notices
 
-Fonts vendored from the font registry via `font(...)`. Keep this file in your repo / product.
+Fonts shipped with the app. Keep this file in your repo / product.
 
-- **Comfortaa** — OFL-1.1 — https://fonts.google.com/specimen/Comfortaa
-- **Lora** — OFL-1.1 — https://fonts.google.com/specimen/Lora
-- **Nunito** — OFL-1.1 — https://fonts.google.com/specimen/Nunito
+- **Yanone Kaffeesatz** (300, 400, 500, 700) — Jan Gerner (Yanone) — OFL-1.1 —
+  https://fonts.google.com/specimen/Yanone+Kaffeesatz — `assets/fonts/yanone-*.ttf`, project files via `font("./…")`

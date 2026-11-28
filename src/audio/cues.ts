@@ -6,7 +6,7 @@
 // часам после вспышки (дальше молния — позже гром): тот же сид → тот же кадр, и в видео тоже.
 import { clock } from "../core/clock"
 import { bus } from "../core/events"
-import { nightTime, weather } from "../core/state"
+import { loading, nightTime, weather } from "../core/state"
 import { sound } from "./player"
 
 /** Баланс фона: море = base + wind × ветер; слои ветра и дождя — их доля × сила погоды. */
@@ -38,6 +38,12 @@ export const installCues = (): void => {
 
   sound.loop("ambient-sea", { volume: MIX.seaBase })
   sound.loop("music-theme", { volume: MUSIC.intro, fade: MUSIC.introFade })
+
+  // «коснись, чтобы зажечь» на загрузке (`ui/start.ts`) снимает `loading` в обработчике касания — это
+  // жест, разрешающий звук: море и тема вступления звучат с первого кадра пролога
+  effect(() => {
+    if (!loading.value) sound.unlock()
+  })
 
   // фон ночи от погоды (на рассвете погоду не слушаем — там свой спад)
   effect(() => {

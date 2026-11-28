@@ -5,6 +5,7 @@
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
     { "frames": 1, "expect": { "log": "[evt] torch unsupported" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "Digit5", "ms": 16, "expect": { "log": "[evt] night 7" } },

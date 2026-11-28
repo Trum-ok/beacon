@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 60, "expect": { "node": "crank" }, "screenshot": "crank-intro.png" },

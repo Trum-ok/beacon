@@ -1,30 +1,36 @@
-// HUD ночи: кнопка паузы и «в гавани N» ненавязчиво в углу, название этапа мягко всплывает при смене;
-// меню паузы: «Продолжить» → `continueNight()` → `recenter`, «Новая ночь» → `startNight()`.
+// HUD ночи в стиле «Лоция» (#131): без плашек, текст на мягкой тени. Сверху — «Курс ночи»: кораблик идёт по
+// пунктирной дуге от вечера (луна, слева) к рассвету (справа), за ним янтарный след, точки — смена этапа.
+// Слева — пауза в тонком кружке и «⚓ N», справа — погода словом и минуты до рассвета. Название этапа
+// ведёт себя как сама погода («погода в надписях»). Меню паузы: «Продолжить» → `continueNight()` → `recenter`,
+// «Новая ночь» → `startNight()`.
 import { bus, type Stage } from "../core/events"
-import { continueNight, pauseNight, startNight, STAGES } from "../core/night"
-import { docked, fleet, flash, nightTime, phase, stage } from "../core/state"
-
-const title = font("lora", { weights: [700], italic: true })
-const body = font("nunito")
+import { continueNight, NIGHT_LENGTH, pauseNight, startNight, STAGES } from "../core/night"
+import { docked, flash, nightTime, phase, stage } from "../core/state"
+import { C, caps, FONT, ICON, SHADE, Shaded, SIZE, TEXT, TRACK, W } from "./theme"
 
 /** Боковой отступ от края: вырез в горизонтали (`comfort-*`), но не меньше 48 px — под большим пальцем. */
 const SIDE_L = "max(comfort-left, 48px)"
 const SIDE_R = "max(comfort-right, 48px)"
-/** Длина дорожки ночи в плашке «до рассвета», px. */
-const TRACK = 116
+// Без плашек и ореолов: радиальный градиент desktop-хост рисует тёмным прямоугольником. Подписи держат
+// тень текста (`Shaded` / `shadeCopies` темы) и общий верхний градиент (`scrim`).
 
 /** Что всплывает при смене этапа: название и одна строка — какая сила пришла. */
 const STAGE_CARD: Record<Stage, [string, string]> = {
-  calm: ["Тихий вечер", ""],
+  calm: ["Тихо", "вечер, залив спокоен"],
   fog: ["Туман", "скалы видны, только пока на них светишь"],
   rain: ["Дождь", "течение сносит тех, кто без света"],
   storm: ["Шторм", "молния на миг покажет весь залив"],
-  dawn: ["Светает", "ещё немного — и утро"],
+  dawn: ["Рассвет", "ещё немного — и утро"],
 }
 
-/** Карточка этапа и плашка крушения, с часов ночи: появляется за `fadeIn`, держится `hold` / `wreckHold`
- *  на полной яркости, гаснет за `fadeOut`. */
-const CARD = { fadeIn: 0.4, hold: 3.6, wreckHold: 3.4, fadeOut: 0.6 }
+/** Погода словом в правом верху и в меню паузы (прописными вразрядку) и её иконка. */
+const WEATHER: Record<Stage, string> = { calm: "тихо", fog: "туман", rain: "дождь", storm: "шторм", dawn: "рассвет" }
+const STAGE_ICON: Record<Stage, SvgSource> = {
+  calm: ICON.calm, fog: ICON.fog, rain: ICON.rain, storm: ICON.storm, dawn: ICON.dawn,
+}
+
+/** Карточка этапа, с часов ночи: появляется за `fadeIn`, держится `hold` на полной яркости, гаснет за `fadeOut`. */
+const CARD = { fadeIn: 0.4, hold: 3.6, fadeOut: 0.6 }
 
 /** Прозрачность по возрасту `age` (с часов ночи): 0 → 1 → держится `hold` → 0; ступенями по 0,05. */
 const fadeK = (age: number, hold: number): number => {
@@ -33,27 +39,171 @@ const fadeK = (age: number, hold: number): number => {
   return Math.round(Math.min(1, k) * 20) / 20
 }
 
-/** Погода сейчас — постоянно в плашке ночи: короткое имя и цвет отрезка дорожки. */
-const WEATHER_BADGE: Record<Stage, [string, string]> = {
-  calm: ["Тихо", "#ffe3a8"],
-  fog: ["Туман", "#c9d6ee"],
-  rain: ["Дождь", "#8fc3ff"],
-  storm: ["Шторм", "#c7a6ff"],
-  dawn: ["Светает", "#ffc59a"],
+const TAU = Math.PI * 2
+const f2 = (v: number): string => v.toFixed(2)
+
+// ——— «Курс ночи»: дуга от вечера к рассвету ———
+
+/** Дуга — квадратичная кривая в боксе `ARC.w × ARC.h`: концы `(0, y0)` и `(w, y0)`, вершина — контрольная
+ *  точка `(w/2, yc)`; x идёт по дуге равномерно, поэтому след — тот же путь, обрезанный по ширине. */
+const ARC = { w: 420, h: 64, y0: 50, yc: -14 }
+const arcY = (t: number): number => ARC.y0 * (1 - t) * (1 - t) + 2 * ARC.yc * (1 - t) * t + ARC.y0 * t * t
+/** Наклон кораблика по касательной, градусы. */
+const arcDeg = (t: number): number => (Math.atan2(2 * (ARC.yc - ARC.y0) * (1 - 2 * t), ARC.w) * 180) / Math.PI
+const arcPath = `M0 ${ARC.y0}Q${ARC.w / 2} ${ARC.yc} ${ARC.w} ${ARC.y0}`
+const svg = (w: number, h: number, body: string, vb = `0 0 ${w} ${h}`): SvgSource =>
+  SvgSource(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${vb}">${body}</svg>`)
+const ARC_DASH = svg(ARC.w, ARC.h,
+  `<path d="${arcPath}" fill="none" stroke="#eee4cb" stroke-opacity=".5" stroke-width="1.4" stroke-dasharray="2 5" stroke-linecap="round"/>`)
+const ARC_TRAIL = svg(ARC.w, ARC.h,
+  `<path d="${arcPath}" fill="none" stroke="#f2b84b" stroke-width="2" stroke-linecap="round"/>`)
+/** Кораблик под парусом с янтарным ореолом и бурунчиком за кормой; центр картинки — точка на дуге. */
+const SHIP = svg(60, 40,
+  `<ellipse cx="0" cy="0" rx="20" ry="14" fill="#f2b84b" fill-opacity=".16"/>` +
+    `<path d="M-22 5h6M-26 1h7" stroke="#eee4cb" stroke-opacity=".55" stroke-width="1.3" stroke-linecap="round"/>` +
+    `<g transform="translate(0 -2)"><path d="M-10 3h20l-4 5h-12z" fill="#f2b84b" stroke="#1a2b52" stroke-width=".8"/>` +
+    `<path d="M0 3v-14" stroke="#eee4cb" stroke-width="1.4"/><path d="M0.8 -10l8 11h-8z" fill="#eee4cb"/>` +
+    `<path d="M-0.8 -8l-6 9h6z" fill="#eee4cb" fill-opacity=".8"/><circle cx="0" cy="-12.5" r="1.6" fill="#f2b84b"/></g>`,
+  "-30 -20 60 40")
+
+// ——— «Погода в надписях» ———
+
+const circles = (fill: string, op: number, cs: number[][]): string =>
+  `<g fill="${fill}" opacity="${op}">${cs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g>`
+/** Облачка тумана поверх слова — круглые, тремя кучками. */
+const FOG_BIG = svg(300, 100,
+  circles("#e2e8f1", 0.78, [[26, 76.7, 13], [41.1, 66.3, 18.7], [61.9, 69.9, 16.1], [76.7, 77.7, 10.9], [50.7, 79.8, 15.1], [65, 80.8, 11.7]]) +
+    circles("#d6deea", 0.72, [[176, 83.6, 10], [187.6, 75.6, 14.4], [203.6, 78.4, 12.4], [215, 84.4, 8.4], [195, 86, 11.6], [206, 86.8, 9]]) +
+    circles("#dfe5ef", 0.6, [[250, 32.2, 6], [257, 27.4, 8.6], [266.6, 29, 7.4], [273.4, 32.6, 5], [261.4, 33.6, 7], [268, 34.1, 5.4]]))
+const FOG_SMALL = svg(80, 50,
+  circles("#d6deea", 0.7, [[24, 30.9, 8], [33.3, 24.5, 11.5], [46.1, 26.7, 9.9], [55.2, 31.5, 6.7], [39.2, 32.8, 9.3], [48, 33.4, 7.2]]))
+/** Капли дождя — два слоя тайлов: ближний ярче и мельче шагом, дальний бледнее. */
+const drops = (w: number, h: number, op: number, sw: number, ps: number[][]): SvgSource =>
+  SvgSource(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` + `<g stroke="#d6e4f7" stroke-opacity="${op}" stroke-width="${sw}" stroke-linecap="round" fill="none">` +
+    ps.map(([x, y, l]) => `<path d="M${x} ${y}l-1.6 ${l}"/>`).join("") + `</g></svg>`)
+const RAIN_NEAR = drops(40, 60, 0.85, 1.3, [[3.8, 8, 12.3], [12.1, 23.4, 10.8], [22.1, 22.3, 9.2], [34.6, 4.8, 9.5], [30, 40, 9]])
+const RAIN_FAR = drops(56, 84, 0.5, 1, [[8.4, 54.9, 9.6], [24.6, 42.2, 13.7], [47.6, 27.4, 13.9], [36, 6, 10]])
+/** Молния за словом. */
+const BOLT = svg(30, 64,
+  `<path d="M19 0L5 30h9L7 64l20-40h-9l7-24z" fill="#ffffff"/>` +
+    `<path d="M12 40l-8 8M16 18l9-6" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>`)
+/** Солнце рассвета: диск и два венца лучей (длинные / короткие) — «дышат» в противофазе. */
+const rays = (n: number, r0: number, r1: number, sw: number, off: number): SvgSource => {
+  let p = ""
+  for (let i = 0; i < n; i++) {
+    const a = (TAU * i) / n + off
+    const c = Math.cos(a), s = Math.sin(a)
+    p += `<path d="M${f2(r0 * c)} ${f2(r0 * s)}L${f2(r1 * c)} ${f2(r1 * s)}"/>`
+  }
+  return svg(104, 104, `<g stroke="#f2b84b" stroke-linecap="round" stroke-width="${sw}">${p}</g>`, "-52 -52 104 104")
+}
+const RAYS_A = rays(12, 24, 50, 2.4, 0)
+const RAYS_B = rays(12, 24, 35, 1.5, Math.PI / 12)
+const SUN_DISK = svg(104, 104, `<circle cx="0" cy="0" r="18" fill="#f2b84b" fill-opacity=".85"/>`, "-52 -52 104 104")
+
+/** Молния в слове шторма: своя редкая (раз в 5 с по часам ночи) или настоящая вспышка `flash`, 0…1. */
+const strike = (t: number): number => {
+  const p = t % 5
+  const own = p > 3.05 && p < 3.2 ? 1 : p > 3.2 && p < 3.3 ? 0.3 : p > 4.25 && p < 4.35 ? 0.8 : 0
+  return Math.max(own, Math.min(1, flash.value * 2))
+}
+
+/** Слово-погода: `text` — буквы, `st` — какой этап рисовать, `size` — кегль; `big` — карточка (облачко
+ *  поменьше, молния и солнце видны только у неё). Ритм — от часов ночи (`nightTime`), без
+ *  `animateTo({ loop })`: бесконечная анимация у скрытого виджета стопорит flow, а ночь по сиду и сценарию
+ *  идёт кадр в кадр. На паузе часы стоят — стоит и погода. */
+const weatherWord = (text: () => string, st: () => Stage, size: number, big: boolean, style: object): { box: UIBox; label: UIText } => {
+  const t = () => nightTime.value
+  const on = (s: Stage) => () => (st() === s ? "flex" : "none")
+  const color = () => {
+    const s = st()
+    if (s === "storm") return strike(t()) > 0.5 ? "#ffffff" : "rgba(225,226,236,0.85)"
+    if (s === "rain") return "#dfe8f4"
+    if (s === "fog") return "rgba(236,234,228,0.95)"
+    if (s === "dawn") return C.amber
+    return C.paper
+  }
+  // тихо — слово чуть покачивается (без отражения: перевёрнутые буквы ложились на корабли и читались глюком)
+  const bob = () => (st() === "calm" ? `translateY(${f2(size * 0.04 * Math.sin((TAU * t()) / 4))}px)` : "translateY(0px)")
+  const label = UIText(text).style({ ...style, fontSize: size, color, transform: bob })
+  // тень текста — тёмные копии со сдвигом, качаются вместе со словом
+  const shade = [[-1, 1], [1, 1], [0, 2], [0, -1]].map(([x, y]) =>
+    UIText(text).style({
+      ...style, fontSize: size, color: SHADE, position: "absolute", left: x, right: -x, top: y, bottom: -y, transform: bob,
+    }),
+  )
+  const abs = { position: "absolute" as const }
+  // туман — облачка плывут по слову туда-обратно
+  const fog = UIImage(FOG_BIG).style({
+    ...abs, left: -size * 0.3, right: -size * 0.3, top: 0, bottom: -size * 0.05, objectFit: "fill", display: on("fog"),
+    transform: () => `translateX(${f2(size * (0.02 + 0.2 * Math.sin((TAU * t()) / 14)))}px)`,
+  })
+  const fogSmall = UIImage(FOG_SMALL).style({
+    ...abs, left: "18%", top: size * 0.08, width: size * 0.5, height: size * 0.31, objectFit: "contain",
+    display: () => (big && st() === "fog" ? "flex" : "none"),
+    opacity: () => +(0.65 + 0.25 * Math.sin((TAU * t()) / 10)).toFixed(2),
+    transform: () => `translateX(${f2(size * (0.08 - 0.32 * Math.sin((TAU * t()) / 10)))}px)`,
+  })
+  // дождь и шторм — капли двумя слоями, ровно; в шторм гуще и быстрее
+  const rainy = () => st() === "rain" || st() === "storm"
+  const layer = (src: SvgSource, w: number, h: number, period: number) => {
+    const th = size * (h / 44)
+    return UIBox().style({
+      ...abs, left: 0, right: 0, top: -th, bottom: 0, bgImage: src, bgSize: "tile",
+      transform: () => `translateY(${f2(th * ((t() / (st() === "storm" ? period * 0.75 : period)) % 1))}px)`,
+    })
+  }
+  const rain = UIBox(layer(RAIN_FAR, 56, 84, 1.1), layer(RAIN_NEAR, 40, 60, 1.1)).style({
+    ...abs, left: -size * 0.2, right: -size * 0.2, top: -size * 0.3, bottom: -size * 0.3, overflow: "hidden",
+    display: () => (rainy() ? "flex" : "none"), opacity: () => (st() === "storm" ? 0.75 : 1),
+  })
+  // шторм — изредка молния за словом
+  const bolt = UIImage(BOLT).style({
+    ...abs, left: "68%", top: -size * 0.7, width: size * 0.62, height: size * 1.4, objectFit: "contain",
+    display: () => (big && st() === "storm" ? "flex" : "none"), opacity: () => strike(t()),
+  })
+  // рассвет — над словом встаёт солнце: центр неподвижен, лучи дышат
+  const sunSize = Math.round(size * 1.7)
+  const breathe = (ph: number) => Math.sin((TAU * t()) / 3 + ph)
+  const ray = (src: SvgSource, ph: number, s0: number, ds: number, o0: number, dop: number) =>
+    UIImage(src).style({
+      ...abs, left: 0, top: 0, width: sunSize, height: sunSize, objectFit: "fill",
+      transform: () => `scale(${f2(s0 + ds * breathe(ph))})`,
+      opacity: () => +(o0 + dop * breathe(ph)).toFixed(2),
+    })
+  const sun = UIBox(
+    ray(RAYS_A, 0, 0.97, 0.03, 0.85, 0.15),
+    ray(RAYS_B, Math.PI, 0.99, 0.07, 0.72, 0.28),
+    UIImage(SUN_DISK).style({ ...abs, left: 0, top: 0, width: sunSize, height: sunSize, objectFit: "fill", opacity: 0.9 }),
+  ).style({
+    ...abs, left: "50%", ml: -sunSize / 2, top: Math.round(size * 0.22 - sunSize / 2), width: sunSize,
+    height: Math.round(sunSize * 0.46), overflow: "hidden",
+    display: () => (big && st() === "dawn" ? "flex" : "none"),
+  })
+  const box = UIBox(sun, bolt, ...shade, label, rain, fog, fogSmall).style({ position: "relative", alignItems: "center" })
+  return { box, label }
 }
 
 /** Виджет HUD поверх сцены. Подключает `src/boot.ts`. */
 export const mountHud = (scene: Scene): void => {
-  const inNight = () => phase.value === "night" || phase.value === "paused"
+  const inNight = () => (phase.value === "night" ? "flex" : "none")
 
-  // кнопка паузы — левый верхний угол, круглая, как плашки; касание забирает палец у сцены
-  const bar = () => UIBox().style({ width: 4, height: 14, borderRadius: 2, bgColor: "#ffe3a8", mx: 2 })
-  const pauseBtn = UIButton(bar(), bar())
+  // мягкая тень сверху — подписи и карточка этапа читаются на светлом небе и во вспышке; во всю ширину,
+  // поэтому краёв не видно
+  const scrim = UIWidget(UIBox().style({ flex: 1 })).style({
+    top: 0, left: 0, right: 0, height: 140, pointerEvents: "none", display: inNight,
+    bgGradient: "linear-gradient(to bottom, rgba(5,12,30,0.55), rgba(5,12,30,0.3) 50%, rgba(5,12,30,0))",
+  })
+
+  // ——— левый верх: пауза в тонком кружке и «⚓ N» ———
+  const pauseBtn = UIButton(
+    UIBox(UIImage(ICON.pause).style({ width: 16, height: 16, tintColor: C.paper, objectFit: "fill" })).style({
+      width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: "rgba(238,228,203,0.65)",
+      bgColor: "rgba(5,12,30,0.3)", alignItems: "center", justifyContent: "center",
+    }),
+  )
     .named("pause")
-    .style({
-      width: 44, height: 44, borderRadius: 22, bgColor: "rgba(10,20,44,0.8)",
-      flexDirection: "row", alignItems: "center", justifyContent: "center", mr: 8,
-    })
+    .style({ width: 44, height: 44, alignItems: "center", justifyContent: "center", bgColor: "transparent", mr: 8 })
     .onClick(() => {
       pauseBtn.animateTo({ transform: ["scale(1)", "scale(0.88)", "scale(1)"], duration: 220 })
       pauseNight("menu")
@@ -62,163 +212,128 @@ export const mountHud = (scene: Scene): void => {
   Input.on("keydown", (e) => {
     if (e.code === "Escape" || e.code === "KeyP") pauseNight("menu")
   })
-
-  // «в гавани N» — рядом с паузой, полупрозрачная плашка; касания проходят в сцену
-  const harbor = UIWidget(
-    UIRow(
-      pauseBtn,
-      UIText(() => `в гавани ${docked.value}`)
-        .named("hud-docked")
-        .style({
-          fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8",
-          bgColor: "rgba(10,20,44,0.8)", px: 12, py: 5, borderRadius: 14,
-        }),
-    ).style({ alignItems: "center" }),
-  ).style({
-    top: "max(safe-top, 8px)", left: SIDE_L,
-    display: () => (phase.value === "night" ? "flex" : "none"),
+  const dockedText = Shaded(() => `${docked.value}`, { fontFamily: FONT, fontSize: SIZE.card, fontWeight: W.medium, color: C.paper })
+  dockedText.label.named("hud-docked")
+  const count = UIRow(
+    UIImage(ICON.anchor).style({ width: 20, height: 20, tintColor: C.paper, objectFit: "fill", mr: 6 }),
+    dockedText.box,
+  ).style({ alignItems: "center", px: 4, py: 6, pointerEvents: "none" })
+  const left = UIWidget(UIRow(pauseBtn, count).style({ alignItems: "center" })).style({
+    top: "max(safe-top, 13px)", left: SIDE_L, display: inNight,
   })
 
-  // «до рассвета M:SS» — правый верхний угол, напротив «в гавани N»: дорожка ночи от вечера к утру,
-  // метки этапов, тёплая точка — где мы сейчас. Касания проходят в сцену
+  // ——— правый верх: погода словом и минуты до рассвета ———
   const dawnAt = STAGES.find((r) => r.stage === "dawn")?.from ?? 160
-  // `nightTime` пишется каждый кадр — привязки читают квантованные срезы: секунды до рассвета и пиксель
-  // точки на дорожке, они меняются редко
+  // `nightTime` пишется каждый кадр — привязки читают квантованные срезы, они меняются редко
   const secLeft = computed(() => Math.ceil(Math.max(0, dawnAt - nightTime.value)))
-  const dotX = computed(() => Math.round(TRACK * Math.min(1, nightTime.value / dawnAt)))
-  // во вспышку молнии фон плашек плотнеет — ступенями по 0,05
-  const flashK = computed(() => Math.round(Math.min(1, flash.value * 2) * 20) / 20)
-  const ticks = STAGES.filter((r) => r.from > 0 && r.from < dawnAt).map((r) =>
-    UIBox().style({
-      position: "absolute", top: 0, width: 2, height: 6, borderRadius: 1,
-      left: Math.round((TRACK * r.from) / dawnAt) - 1, bgColor: "rgba(255,244,220,0.55)",
-    }),
-  )
-  // отрезок текущего этапа — светится цветом погоды, видно, сколько ещё до следующей
-  const seg = () => {
-    const i = STAGES.findIndex((r) => r.stage === stage.value)
-    const from = STAGES[i]?.from ?? 0
-    const to = Math.min(dawnAt, STAGES[i + 1]?.from ?? dawnAt)
-    return { x: Math.round((TRACK * from) / dawnAt), w: Math.max(0, Math.round((TRACK * (to - from)) / dawnAt)) }
-  }
-  const color = () => WEATHER_BADGE[stage.value][1]
-  const track = UIBox(
-    UIBox().style({ position: "absolute", left: 0, top: 2, width: TRACK, height: 2, borderRadius: 1, bgColor: "rgba(242,245,255,0.28)" }),
-    UIBox().style({
-      position: "absolute", top: 1, height: 4, borderRadius: 2, opacity: 0.55,
-      left: () => seg().x, width: () => seg().w, bgColor: color,
-    }),
-    UIBox().style({ position: "absolute", left: 0, top: 2, height: 2, borderRadius: 1, bgColor: "#ffe3a8", width: () => dotX.value }),
-    ...ticks,
-    UIBox().style({
-      position: "absolute", top: -2, width: 10, height: 10, borderRadius: 5, bgColor: "#ffd27a",
-      left: () => dotX.value - 5,
-    }),
-  ).style({ width: TRACK, height: 6, mt: 5 })
-  const weatherName = UIText(() => WEATHER_BADGE[stage.value][0])
-    .named("hud-weather")
-    .style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 17, color })
-  const plaque = UIColumn(
+  const word = weatherWord(() => caps(WEATHER[stage.value]), () => stage.value, SIZE.label, false, {
+    fontFamily: FONT, fontWeight: W.medium, letterSpacing: "0.12em",
+  })
+  word.label.named("hud-weather")
+  const dawnText = Shaded(() => {
+    const s = secLeft.value
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
+  }, { fontFamily: FONT, fontSize: 22, fontWeight: W.medium, color: C.paper }, {
+    display: () => (secLeft.value > 0 ? "flex" : "none"),
+  })
+  dawnText.label.named("hud-dawn")
+  const right = UIWidget(
     UIRow(
-      weatherName,
-      UIText("·").style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "rgba(255,244,220,0.55)", mx: 6 }),
-      UIText(() => {
-        const t = secLeft.value
-        return t > 0 ? `до рассвета ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "ещё немного — и утро"
-      })
-        .named("hud-dawn")
-        .style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8" }),
-    ).style({ alignItems: "center" }),
-    track,
-  ).style({
-    alignItems: "flex-end", px: 12, pt: 5, pb: 8, borderRadius: 14,
-    // во вспышку молнии фон плотнеет, как у карточки этапа
-    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * flashK.value).toFixed(2)})`,
-  })
-  const toDawn = UIWidget(plaque).style({
-    top: "max(safe-top, 12px)", right: SIDE_R,
-    display: () => (inNight() ? "flex" : "none"),
-  })
+      ...STAGES.map((r) =>
+        UIImage(STAGE_ICON[r.stage]).style({
+          width: 20, height: 20, tintColor: C.paper, objectFit: "fill", mr: 6, display: () => (stage.value === r.stage ? "flex" : "none"),
+        }),
+      ),
+      word.box,
+      UIBox().style({ width: 1, height: 20, bgColor: "rgba(238,228,203,0.45)", mx: 10, display: () => (secLeft.value > 0 ? "flex" : "none") }),
+      dawnText.box,
+    ).style({ alignItems: "center", py: 8 }),
+  ).style({ top: "max(safe-top, 20px)", right: SIDE_R, pointerEvents: "none", display: inNight })
 
-  // карточка этапа — по центру у самого верха, в небе: не закрывает пятно и полосу кораблей у горизонта.
-  // Заголовок — тёплый жёлтый, как «в гавани N»: на сером небе и во вспышке не теряется
-  const cardTitle = UIText("").named("hud-stage").style({
-    fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 20, color: "#ffe3a8",
+  // ——— «Курс ночи»: кораблик по пунктирной дуге, янтарный след, точки — смены этапа ———
+  // доля ночи — пиксель по дуге: привязки обновляются, только когда кораблик сдвинулся на пиксель
+  const px = computed(() => Math.round(ARC.w * Math.min(1, Math.max(0, nightTime.value / NIGHT_LENGTH))))
+  const marks = STAGES.filter((r) => r.from > 0).map((r) => {
+    const tt = r.from / NIGHT_LENGTH
+    return UIBox().style({
+      position: "absolute", width: 5, height: 5, borderRadius: 2.5,
+      left: ARC.w * tt - 2.5, top: arcY(tt) - 2.5,
+      bgColor: () => (px.value >= ARC.w * tt ? C.amber : "rgba(238,228,203,0.8)"),
+    })
   })
-  const cardLine = UIText("").style({ fontFamily: body, fontSize: 14, fontWeight: 600, color: "#fff4dc", mt: 0 })
+  const arc = UIBox(
+    UIImage(ARC_DASH).style({ position: "absolute", left: 0, top: 0, width: ARC.w, height: ARC.h, objectFit: "fill" }),
+    UIBox(UIImage(ARC_TRAIL).style({ position: "absolute", left: 0, top: 0, width: ARC.w, height: ARC.h, objectFit: "fill" })).style({
+      position: "absolute", left: 0, top: 0, height: ARC.h, width: () => px.value, overflow: "hidden",
+    }),
+    ...marks,
+    UIImage(ICON.moon).style({ position: "absolute", left: -30, top: ARC.y0 - 10, width: 17, height: 17, tintColor: C.paper, objectFit: "fill", opacity: 0.75 }),
+    UIImage(ICON.dawn).style({ position: "absolute", left: ARC.w + 6, top: ARC.y0 - 10, width: 17, height: 17, tintColor: C.amber, objectFit: "fill" }),
+    UIImage(SHIP).style({
+      position: "absolute", width: 60, height: 40, objectFit: "fill",
+      left: () => px.value - 30,
+      top: () => Math.round(arcY(px.value / ARC.w)) - 20,
+      transform: () => `rotate(${arcDeg(px.value / ARC.w).toFixed(1)}deg)`,
+    }),
+  ).style({ width: ARC.w, height: ARC.h })
+  const course = UIWidget(arc).style({ top: 0, left: 0, right: 0, alignItems: "center", pointerEvents: "none", display: inNight })
+
+  // ——— карточка смены этапа — по центру сверху, под дугой, пару секунд ———
   // видимость — по часам ночи, а не по настенным: покадровый рендер ролика медленнее реального времени,
   // и анимация по `duration` проскакивала бы мимо кадров; в паузе карточка стоит вместе с ночью
+  const cardStage = signal<Stage>("calm")
   const cardAt = signal(-1)
   const cardK = computed(() => fadeK(nightTime.value - cardAt.value, CARD.hold))
-  const card = UIColumn(cardTitle, cardLine).style({
-    alignItems: "center", px: 18, py: 5, borderRadius: 14,
-    opacity: () => cardK.value,
-    // молния заливает небо светом — на время `flash` фон плотнеет, текст не тонет
-    bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * flashK.value).toFixed(2)})`,
+  const cardWord = weatherWord(() => STAGE_CARD[cardStage.value][0], () => cardStage.value, 36, true, {
+    fontFamily: FONT, fontWeight: W.medium, letterSpacing: "0.04em",
   })
+  cardWord.label.named("hud-stage")
+  const rule = () => UIBox().style({ width: 36, height: 1, bgColor: "rgba(238,228,203,0.6)", mx: 12 })
+  const cardLine = Shaded(() => STAGE_CARD[cardStage.value][1], {
+    ...TEXT.caption, fontSize: 17, color: C.paper, textAlign: "center",
+  }, { mt: 2 })
+  const card = UIColumn(
+    UIRow(rule(), cardWord.box, rule()).style({ alignItems: "center" }),
+    cardLine.box,
+  ).style({ alignItems: "center", px: 32, py: 10, opacity: () => cardK.value })
   const stageWidget = UIWidget(card).style({
-    // по центру свободного неба между «в гавани N» и плашкой ночи — не наползает на них
-    top: 8, left: 200, right: 270, alignItems: "center",
-    display: () => (phase.value === "night" ? "flex" : "none"),
+    top: 44, left: 200, right: 200, alignItems: "center", pointerEvents: "none",
+    display: () => (phase.value === "night" && cardK.value > 0 ? "flex" : "none"),
   })
   bus.on("stage", (s) => {
-    // смена погоды — плашка коротко вздрагивает, имя этапа остаётся на виду
-    if (s !== "calm") plaque.animateTo({ transform: ["scale(1)", "scale(1.12)", "scale(1)"], duration: 700 })
-    const [t, line] = STAGE_CARD[s]
-    cardTitle.text = t
-    cardLine.text = line
-    cardLine.style.display = line ? "flex" : "none"
+    cardStage.value = s
     cardAt.value = nightTime.value
   })
 
-  // крушение — короткая плашка под карточкой этапа: что случилось понятно и без звука
-  const wreckAt = signal(-1)
-  const wreckK = computed(() => fadeK(nightTime.value - wreckAt.value, CARD.wreckHold))
-  const wreckText = UIText("").named("hud-wreck").style({ fontFamily: body, fontSize: 16, fontWeight: 700, color: "#ffd2b0" })
-  const wreckWidget = UIWidget(
-    UIRow(
-      UIBox().style({ width: 10, height: 10, borderRadius: 5, bgColor: "#ff7a36", mr: 8 }),
-      wreckText,
+  // ——— меню паузы — ночь стоит, залив виден под вуалью ———
+  const menuBtn = (label: string, icon: SvgSource, primary: boolean) => {
+    const ink = primary ? "#0c1d3c" : C.paper
+    const inner = UIRow(
+      UIImage(icon).style({ width: 18, height: 18, tintColor: ink, objectFit: "fill", mr: 8 }),
+      UIText(caps(label)).style({ fontFamily: FONT, fontSize: 17, fontWeight: W.medium, letterSpacing: TRACK.caps, color: ink }),
     ).style({
-      alignItems: "center", px: 16, py: 6, borderRadius: 14, bgColor: "rgba(40,14,10,0.86)",
-      borderWidth: 1, borderColor: "rgba(255,122,54,0.7)",
-      opacity: () => wreckK.value,
-    }),
-  ).style({
-    top: 64, left: 160, right: 160, alignItems: "center",
-    display: () => (phase.value === "night" && wreckAt.value >= 0 ? "flex" : "none"),
+      flex: 1, height: primary ? 38 : 44, alignItems: "center", justifyContent: "center",
+      borderWidth: 1, borderColor: primary ? "#0c1d3c" : C.line,
+    })
+    return UIButton(inner).style({
+      width: 184, height: 44, mt: 10, p: primary ? 3 : 0,
+      bgColor: primary ? C.paper : "rgba(9,22,46,0.6)",
+    })
+  }
+  const sub = weatherWord(() => caps(WEATHER[stage.value]), () => stage.value, SIZE.caption, false, {
+    fontFamily: FONT, fontWeight: W.regular, letterSpacing: "0.18em",
   })
-  bus.on("ship", (id, state) => {
-    if (state !== "wrecked") return
-    const name = fleet.value.find((s) => s.id === id)?.name ?? "Корабль"
-    wreckText.text = `«${name}» на камнях — команда в шлюпке`
-    wreckAt.value = nightTime.value
-  })
-  bus.on("night", () => {
-    wreckAt.value = -1
-  })
-
-  // меню паузы — ночь стоит, залив виден под вуалью: продолжить или начать новую ночь
-  const menuBtn = (label: string, primary: boolean) =>
-    UIButton(UIText(label).style({ fontFamily: body, fontSize: 18, fontWeight: 700, color: primary ? "#1a2448" : "#ffe3a8" }))
-      .style({
-        height: 48, px: 28, borderRadius: 24, mx: 8, justifyContent: "center", alignItems: "center",
-        bgColor: primary ? "#ffd27a" : "rgba(255,227,168,0.08)",
-        borderWidth: primary ? 0 : 2, borderColor: "rgba(255,227,168,0.7)",
-      })
   const resume = UIWidget(
     UIColumn(
-      UIText("Ночь ждёт").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 36, color: "#ffe3a8" }),
-      UIText(() => `в гавани ${docked.value} · ${WEATHER_BADGE[stage.value][0].toLowerCase()}`).style({
-        fontFamily: body, fontSize: 16, fontWeight: 700, color: "rgba(255,244,220,0.7)", mt: 4,
-      }),
-      UIText("Держи телефон перед собой — продолжим").style({
-        fontFamily: body, fontSize: 18, fontWeight: 700, color: "#f2f5ff", mt: 14, textAlign: "center",
-      }),
+      UIText("Ночь ждёт").style({ ...TEXT.title, fontSize: SIZE.hero - 4, letterSpacing: "0.02em" }),
       UIRow(
-        menuBtn("Продолжить", true).named("continue").onClick(() => continueNight()),
-        menuBtn("Новая ночь", false).named("restart").onClick(() => startNight()),
-      ).style({ mt: 22, justifyContent: "center", flexWrap: "wrap" }),
+        UIText(() => `${caps(`в гавани ${docked.value}`)} · `).style({
+          fontFamily: FONT, fontSize: SIZE.caption, letterSpacing: "0.18em", color: C.muted,
+        }),
+        sub.box,
+      ).style({ alignItems: "center", mt: 8, mb: 6 }),
+      menuBtn("Продолжить", ICON.play, true).named("continue").onClick(() => continueNight()),
+      menuBtn("Новая ночь", ICON.moon, false).named("restart").onClick(() => startNight()),
     ).style({
       flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center", px: 32,
       bgColor: "rgba(8,16,38,0.72)",
@@ -228,9 +343,10 @@ export const mountHud = (scene: Scene): void => {
     display: () => (phase.value === "paused" ? "flex" : "none"),
   })
 
-  scene.widgets.append(harbor)
-  scene.widgets.append(toDawn)
+  scene.widgets.append(scrim)
+  scene.widgets.append(course)
+  scene.widgets.append(left)
+  scene.widgets.append(right)
   scene.widgets.append(stageWidget)
-  scene.widgets.append(wreckWidget)
   scene.widgets.append(resume)
 }

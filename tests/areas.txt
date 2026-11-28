@@ -26,9 +26,13 @@ src/scene/beam.ts       beam finale glass intro
 src/scene/notes-wall.ts notes-wall
 src/ui/*                night pause
 src/ui/dawn.ts          dawn* viewport finale notes-wall
+src/ui/dawn-notes.ts    dawn* video-night
+src/ui/shiplog.ts       dawn* video-night
 src/ui/crank.ts         crank
 src/ui/coach.ts         coach
 src/scene/marks.ts      coach schooner
+src/scene/flare.ts      ships video*
+src/ui/flare.ts         ships video*
 src/ui/start.ts         intro intro-skip input beam viewport
 src/ai/*                dawn*
 src/audio/*             smoke sound glass

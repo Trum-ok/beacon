@@ -51,9 +51,8 @@ Download на странице пака; в проект взяты GLB из п�
 
 | Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
 |---|---|---|---|---|
-| `assets/fonts/nunito-*.ttf` (400, 600, 700, 800) | https://fonts.google.com/specimen/Nunito | Vernon Adams, Cyreal, Jacques Le Bailly | SIL OFL 1.1 | подтянуты `font()` при компиляции (`fonts.lock.json`, `FONT-NOTICES.md`) |
-| `assets/fonts/comfortaa-*.ttf` (400, 700) | https://fonts.google.com/specimen/Comfortaa | Johan Aakerlund | SIL OFL 1.1 | то же |
-| `assets/fonts/lora-*.ttf` (700, 700 italic) | https://fonts.google.com/specimen/Lora | Cyreal | SIL OFL 1.1 | то же |
+| `assets/fonts/yanone-*.ttf` (300, 400, 500, 700) | https://fonts.google.com/specimen/Yanone+Kaffeesatz (статические начертания через Google Fonts API, fonts.gstatic.com) | Jan Gerner (Yanone) | SIL OFL 1.1 | без изменений; подключены `font("./…")` в `src/ui/theme.ts`, уведомление — `FONT-NOTICES.md` |
+| иконки `assetIcon("tabler:…")` | https://tabler.io/icons (реестр LeCodes) | Paweł Kuna | MIT | встраиваются при компиляции |
 
 ## Своё
 

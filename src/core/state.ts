@@ -10,8 +10,11 @@ export type Phase = "intro" | "start" | "night" | "paused" | "dawn"
 export const phase = signal<Phase>("intro")
 
 /** Загрузочный экран перед проездом: модели берега грузятся, шейдеры греются — камера стоит, поверх
- *  экран «Маяк». Пишет только `scene/intro.ts`; читает `ui/start.ts`. */
+ *  экран «Маяк». Снимает касание «зажечь» (`ui/start.ts`, когда `loadStep` = 1) или пропуск/конец
+ *  пролога (`scene/intro.ts`); пока true — пролог не играет. */
 export const loading = signal(true)
+/** Прогресс загрузки 0…1 (модели берега → шейдеры → пробный кадр; 1 — готово, ждём касания). Пишет только `scene/intro.ts`. */
+export const loadStep = signal(0)
 
 /** Этап ночи. Пишет только `core/night.ts` (по таблице `STAGES`). */
 export const stage = signal<Stage>("calm")

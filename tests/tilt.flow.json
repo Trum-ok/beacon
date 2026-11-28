@@ -3,6 +3,7 @@
   "width": 844,
   "height": 390,
   "steps": [
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "KeyT", "ms": 16, "expect": { "log": "[evt] tilt on fake" } },

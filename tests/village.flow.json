@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] village duty 2" } },
     { "drag": { "x": 422, "y": 195 }, "to": { "x": 300, "y": 390 }, "ms": 300 },

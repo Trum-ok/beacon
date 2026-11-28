@@ -635,6 +635,10 @@ type BoatNow = {
  *  Читатели держат только числа и id, не сами записи, между кадрами. */
 const boatsPool: BoatNow[] = []
 
+/** Место последнего удара о скалу (точка на кромке скалы). Пишет `Ships` перед `ship … wrecked`;
+ *  читает сигнальная ракета (`scene/flare.ts`) в слушателе этого события. */
+export const lastWreck = { id: 0, x: 0, z: 0 }
+
 /** Спавнит корабли по этапу ночи (`STAGES[].ships` — сколько на заливе одновременно), ведёт их к
  *  пятну, проверяет скалы и ворота. Читает `spot`, `lamp`, `seed`, `stage`, `weather`;
  *  пишет только `fleet`. Подключает `src/boot.ts` после `Bay`. */
@@ -1187,6 +1191,10 @@ export class Ships extends System<"ships"> {
     revealRock(i, BOAT.rockReveal)
     this.spawnIn = Math.max(this.spawnIn, BOAT.wreckQuiet)
     evt("wreck", b.info.id, "rock=" + i, "x=" + at.x.toFixed(1), "z=" + at.z.toFixed(1))
+    // до `setState`: слушатели `ship … wrecked` (сигнальная ракета, `flare.ts`) берут место удара отсюда
+    lastWreck.id = b.info.id
+    lastWreck.x = at.x
+    lastWreck.z = at.z
     this.setState(b, "wrecked")
   }
 

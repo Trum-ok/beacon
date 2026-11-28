@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
@@ -15,7 +16,8 @@
     { "frames": 10, "expect": { "log": "[evt] ship 2 lost x=-15.7 z=-79.0" } },
     { "frames": 260, "expect": { "log": "[evt] ship 2 wrecked" } },
     { "frames": 30, "expect": { "log": "[evt] lifeboat 2" }, "screenshot": "ships-wreck.png" },
-    { "frames": 150 },
+    { "frames": 60, "expect": { "node": "hud-wreck-crew", "text": "ВСЕ В ШЛЮПКЕ" }, "screenshot": "ships-flare.png" },
+    { "frames": 90 },
     { "frames": 40, "expect": { "log": "[evt] ship 3 lost x=20.1 z=-79.0" } },
     { "frames": 300, "expect": { "log": "[evt] ship 3 lit" }, "screenshot": "ships-lost.png" },
     { "frames": 450, "expect": { "log": "[evt] stage fog" }, "screenshot": "ships-fog.png" },

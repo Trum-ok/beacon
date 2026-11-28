@@ -3,7 +3,7 @@
   "width": 844,
   "height": 390,
   "steps": [
-    { "frames": 1, "expect": { "log": "[evt] intro play" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] horizon ships=3 stars=150 clouds=52" } },
     { "frames": 120, "screenshot": "horizon-calm.png" },

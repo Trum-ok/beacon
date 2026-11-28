@@ -79,8 +79,18 @@ const isWall = (x: unknown): x is WallNote[] =>
 
 /** Бумага: тёплые оттенки, чуть разные у каждой записки. */
 const PAPERS = ["#f6e7c8", "#f3dfb8", "#efe4cf", "#f8ecd2", "#ead6b0"]
-const INK = "#3a2c4a"
-const RED = "#b3472a"
+const INK = "#2b2a3a"
+const RED = "#9a4a14"
+
+/** Шрифт записок — Yanone Kaffeesatz, как во всём UI (`ui/theme.ts`, `FONT`; области не импортируют друг
+ *  друга — макрос `font()` с тем же файлом даёт то же имя семейства). Текст Canvas'а запекается один раз:
+ *  атлас перерисовывается, когда начертания загружены (`fontsReady`, см. `paint` в `onAttach`). */
+const WALL_FONT = font("../../assets/fonts/yanone-400.ttf")
+const fontsReady = (): Promise<unknown> =>
+  Promise.all([
+    registerFont(WALL_FONT, asset("../../assets/fonts/yanone-400.ttf"), { weight: 400 }),
+    registerFont(WALL_FONT, asset("../../assets/fonts/yanone-700.ttf"), { weight: 700 }),
+  ]).catch(() => undefined)
 
 /** Перенос текста по словам в ширину `max`, не больше `lines` строк (последняя с «…»). */
 const wrap = (c: Canvas, text: string, max: number, lines: number): string[] => {
@@ -116,15 +126,15 @@ const drawNote = (c: Canvas, i: number, n: WallNote): void => {
   c.fill()
   c.fillStyle = INK
   c.textAlign = "center"
-  c.font = "bold italic 26px serif"
+  c.font = `700 30px ${WALL_FONT}`
   c.fillText(`«${n.ship}»`, x0 + CELL_W / 2, y0 + 62, CELL_W - 20)
   c.textAlign = "left"
-  c.font = "italic 17px serif"
+  c.font = `400 20px ${WALL_FONT}`
   const lines = wrap(c, n.text, CELL_W - 28, 7)
   lines.forEach((l, k) => c.fillText(l, x0 + 14, y0 + 92 + k * 21))
   c.fillStyle = RED
   c.textAlign = "right"
-  c.font = "15px serif"
+  c.font = `400 17px ${WALL_FONT}`
   c.fillText(`ночь ${n.night}`, x0 + CELL_W - 14, y0 + CELL_H - 14)
 }
 
@@ -169,6 +179,10 @@ export class NotesWall extends System<"notesWall"> {
     })
     this.mesh.visible = this.notes.length > 0
     this.scene.add(this.mesh)
+    // начертания Yanone загружены — перерисовать атлас (первый `paint` мог запечь запасной шрифт)
+    fontsReady().then(() => {
+      if (this.notes.length > 0) this.paint()
+    })
     evt("notes wall", "n=" + this.notes.length, "load")
 
     bus.on("pin", () => this.pin())

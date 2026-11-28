@@ -2,34 +2,48 @@
 // Единственный писатель `lamp`; шлёт `crank` (каждый полный оборот), `lampLow` (долго нет касаний).
 // Экран держит `app.setKeepAwake`; рукоять — ритм ночи: один оборот — полный завод на `CRANK.charge` с.
 //
-// Рукоять — круглый диск у правого нижнего края, под большой палец в горизонтальном хвате. Ручка
-// идёт за пальцем; завод — храповик: считается поворот в одну сторону (ту, куда пошёл палец), обратный
-// ход не заводит. Касание диска забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
+// Облик «Шпиль» (тема «Лоция», #131): барабан кабестана у правого нижнего края под большой палец —
+// тёмно-синий диск в тонкой кремовой обводке, короткие зубья наружу; завод — янтарная дуга внутри
+// барабана (доля `lamp`); ручка — линия из центра с кружком на конце, за краем барабана, идёт за пальцем.
+// Завод — храповик: считается поворот в одну сторону (ту, куда пошёл палец), обратный ход не заводит.
+// Касание рукояти забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` скрыта.
-// Подсказка (точка бежит по кругу вокруг диска) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
-// Ниже `CRANK.low` диск пульсирует — севшая лампа читается без текста. Пока палец на диске — `cranking`.
+// Подсказка (точка бежит по кругу вокруг барабана) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
+// Ниже `CRANK.low` барабан дышит — севшая лампа читается без текста. Пока палец на рукояти — `cranking`.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { cranking, inputKind, lamp, phase } from "../core/state"
+import { C } from "./theme"
 
-/** Размеры диска, px. */
-const DIAL = 96
-const KNOB = 28
-/** px — круг, по которому бежит точка-подсказка (чуть шире диска). */
-const ORBIT = DIAL + 26
+/** px — рамка рукояти (зона пальца) и её центр; размеры барабана — по макету «Шпиль» на кадре 844×390. */
+const BOX = 124
+const MID = BOX / 2
+/** px — радиус барабана, кольца завода, пунктира у оси. */
+const DRUM_R = 41
+const RING_R = 35
+const AXLE_R = 20
+/** px — зубья: от / до (по оси зуба), штук. */
+const TOOTH_IN = 40
+const TOOTH_OUT = 49
+const TEETH = 8
+/** px — длина ручки от оси до центра набалдашника и радиус набалдашника. */
+const ARM = 56
+const KNOB_R = 9
+/** px — круг, по которому бежит точка-подсказка (чуть шире зубьев). */
+const ORBIT = 116
 /** px — ближе к центру угол пальца шумит, такие сдвиги не считаем. */
 const MIN_R = 6
-/** Делений завода по ободу. */
-const TICKS = 10
 const TAU = Math.PI * 2
 
-const GOLD = "#ffd58a"
-const DIM = "rgba(255,213,138,0.18)"
+/** Тёмная заливка барабана и «прорезь» зубьев — сказочно-синий лоции чуть светлее `C.navy`. */
+const DRUM = "rgba(9,22,46,0.92)"
+const SLOT = "#09162e"
 
-/** px — отступ рукояти от правого и нижнего края без выреза; с вырезом — `comfort-right` / `safe-bottom`. */
-const RIGHT = 48
-const BOTTOM = 14
+/** px — отступ рамки рукояти от правого и нижнего края без выреза (центр — там же, где у прежнего
+ *  диска: 48 + 48 и 14 + 48 px от края); с вырезом — `comfort-right` / `safe-bottom`. */
+const RIGHT = 48 + 48 - MID
+const BOTTOM = 14 + 48 - MID
 
 /** с без касаний рукояти (игровые). */
 let idle = 0
@@ -44,10 +58,15 @@ let everCranked = false
 /** с — сколько ещё держать вводную подсказку. */
 let introLeft = 0
 const introOn = signal(false)
-/** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
-/** с — часы бега точки-подсказки вокруг диска; идут, пока подсказка видна. */
+/** с — часы бега точки-подсказки вокруг барабана; идут, пока подсказка видна. */
 const orbitT = signal(0)
+/** с — часы дыхания при севшей лампе и дрожи после `lampLow`; идут, только пока нужны. */
+const breathT = signal(0)
+const shakeT = signal(0)
+/** После `lampLow` рукоять подрагивает, пока её не тронут. */
+const nudging = signal(false)
 const low = computed(() => phase.value === "night" && lamp.value < CRANK.low)
+/** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
 const hintOn = computed(() => phase.value === "night" && (introOn.value || low.value))
 
 const wrapPi = (a: number): number => {
@@ -59,6 +78,7 @@ const wrapPi = (a: number): number => {
 const touched = (): void => {
   idle = 0
   lowSent = false
+  if (nudging.value) nudging.value = false
 }
 
 /** Палец повернул рукоять — вводная подсказка больше не показывается. */
@@ -79,6 +99,8 @@ class Crank extends System<"crank"> {
       if (introLeft === 0) introOn.value = false
     }
     if (hintOn.value) orbitT.value += dt
+    if (low.value) breathT.value += dt
+    if (nudging.value) shakeT.value += dt
     if (inputKind.value === "script") return
     if (lamp.value > 0) lamp.value = Math.max(0, lamp.value - dt / CRANK.charge)
     idle += dt
@@ -90,60 +112,95 @@ class Crank extends System<"crank"> {
   }
 }
 
+/** Барабан с зубьями, кольцами и янтарной дугой завода `q` (0..1) — перерисовка только при смене `q`. */
+const drawDrum = (c: Canvas, q: number): void => {
+  c.reset()
+  // мягкий янтарный свет лампы вокруг барабана — сильнее при полном заводе
+  const glow = c.createRadialGradient(MID, MID, DRUM_R - 4, MID, MID, MID)
+  glow.addColorStop(0, `rgba(242,184,75,${(0.08 + 0.3 * q).toFixed(2)})`).addColorStop(1, "rgba(242,184,75,0)")
+  c.fillStyle = glow
+  c.beginPath().arc(MID, MID, MID, 0, TAU).fill()
+  // зубья: кремовый контур и тёмная прорезь
+  c.lineCap = "butt"
+  for (let i = 0; i < TEETH; i++) {
+    const a = ((i + 0.5) / TEETH) * TAU - Math.PI / 2
+    const x = Math.cos(a)
+    const y = Math.sin(a)
+    c.strokeStyle = C.paper
+    c.globalAlpha = 0.85
+    c.lineWidth = 8
+    c.beginPath().moveTo(MID + x * TOOTH_IN, MID + y * TOOTH_IN).lineTo(MID + x * TOOTH_OUT, MID + y * TOOTH_OUT).stroke()
+    c.globalAlpha = 1
+    c.strokeStyle = SLOT
+    c.lineWidth = 5
+    c.beginPath().moveTo(MID + x * (TOOTH_IN + 1), MID + y * (TOOTH_IN + 1)).lineTo(MID + x * (TOOTH_OUT - 1), MID + y * (TOOTH_OUT - 1)).stroke()
+  }
+  // барабан
+  c.fillStyle = DRUM
+  c.strokeStyle = C.paper
+  c.lineWidth = 1
+  c.globalAlpha = 1
+  c.beginPath().arc(MID, MID, DRUM_R, 0, TAU).fill()
+  c.globalAlpha = 0.8
+  c.stroke()
+  // кольцо-шкала завода и пунктир у оси
+  c.globalAlpha = 0.25
+  c.beginPath().arc(MID, MID, RING_R, 0, TAU).stroke()
+  c.globalAlpha = 0.3
+  c.setLineDash([2, 3])
+  c.beginPath().arc(MID, MID, AXLE_R, 0, TAU).stroke()
+  c.setLineDash([])
+  // завод — янтарная дуга по кольцу от верха по часовой
+  c.globalAlpha = 1
+  if (q > 0.001) {
+    c.strokeStyle = C.amber
+    c.lineWidth = 4
+    c.beginPath().arc(MID, MID, RING_R, -Math.PI / 2, -Math.PI / 2 + q * TAU).stroke()
+  }
+  c.update()
+}
+
 /** Виджет рукояти и убывание завода. Подключает `src/boot.ts`. */
 export const mountCrank = (scene: Scene): void => {
   scene.system(Crank)
 
-  // `lamp` убывает каждый кадр — привязки читают квантованные срезы: сколько делений горит и завод
-  // ступенями по 0,02 (обод и свечение)
-  const litTicks = computed(() => {
-    let n = 0
-    for (let i = 0; i < TICKS; i++) if (lamp.value > i / TICKS + 0.001) n++
-    return n
-  })
+  // `lamp` убывает каждый кадр — барабан перерисовывается по срезу завода ступенями по 0,02
   const lampQ = computed(() => Math.round(lamp.value * 50) / 50)
+  const drum = new Canvas(BOX, BOX, { pixelRatio: 2 })
+  drawDrum(drum, lampQ.value)
+  effect(() => drawDrum(drum, lampQ.value))
+  const drumImg = UIImage(drum).style({ position: "absolute", left: 0, top: 0, width: BOX, height: BOX })
 
-  // деления завода по ободу: горят по `lamp`
-  const ticks = Array.from({ length: TICKS }, (_, i) => {
-    const a = (i / TICKS) * TAU - Math.PI / 2
-    const r = DIAL / 2 - 9
-    return UIBox().style({
-      position: "absolute", width: 6, height: 6, borderRadius: 3,
-      left: DIAL / 2 + Math.cos(a) * r - 3 - 3, top: DIAL / 2 + Math.sin(a) * r - 3 - 3,
-      bgColor: () => (litTicks.value > i ? GOLD : DIM),
-    })
-  })
-
-  // ручка: плечо от оси к ободу и набалдашник; вся рамка крутится вокруг центра диска
+  // ручка: линия из оси за край барабана и набалдашник; вся рамка крутится вокруг центра
   const arm = UIBox(
     UIBox().style({
-      position: "absolute", left: DIAL / 2 - 3 - 5, top: 14, width: 10, height: DIAL / 2 - 14,
-      borderRadius: 5, bgColor: "#c9a46a",
+      position: "absolute", left: MID - 2.5, top: MID - ARM, width: 5, height: ARM, borderRadius: 2.5, bgColor: C.paper,
     }),
-    UIBox().style({
-      position: "absolute", left: DIAL / 2 - 3 - KNOB / 2, top: 6 - KNOB / 2 + 8, width: KNOB, height: KNOB,
-      borderRadius: KNOB / 2, bgGradient: "radial-gradient(circle at 35% 35%, #fff1cf, #e7b766 60%, #a77a3c)",
-      boxShadow: "0 2px 4px rgba(0,0,0,0.45)",
+    UIBox(
+      UIBox().style({ width: 6, height: 6, borderRadius: 3, bgColor: SLOT }),
+    ).style({
+      position: "absolute", left: MID - KNOB_R, top: MID - ARM - KNOB_R, width: KNOB_R * 2, height: KNOB_R * 2,
+      borderRadius: KNOB_R, bgColor: C.paper, borderWidth: 2, borderColor: SLOT,
+      alignItems: "center", justifyContent: "center",
     }),
-  ).style({ position: "absolute", left: 0, top: 0, width: DIAL - 6, height: DIAL - 6 })
+  ).style({ position: "absolute", left: 0, top: 0, width: BOX, height: BOX })
 
   const hub = UIBox().style({
-    position: "absolute", left: DIAL / 2 - 3 - 9, top: DIAL / 2 - 3 - 9, width: 18, height: 18, borderRadius: 9,
-    bgGradient: "radial-gradient(circle at 40% 40%, #fff6dd, #d9a654)",
+    position: "absolute", left: MID - 6, top: MID - 6, width: 12, height: 12, borderRadius: 6,
+    bgColor: SLOT, borderWidth: 1.5, borderColor: C.paper,
   })
 
-  // подсказка без слов: светлая точка бежит по кругу вокруг диска — «крути так». Проявляется и тает
+  // подсказка без слов: янтарная точка бежит по кругу вокруг барабана — «крути так». Проявляется и тает
   const orbitDot = UIBox().style({
-    position: "absolute", left: ORBIT / 2 - 7, top: 0, width: 14, height: 14, borderRadius: 7,
-    bgGradient: "radial-gradient(circle, #fff6dd, #ffd58a 55%, rgba(255,213,138,0) 100%)",
-    boxShadow: "0 0 10px rgba(255,213,138,0.9)",
+    position: "absolute", left: ORBIT / 2 - 6, top: 0, width: 12, height: 12, borderRadius: 6,
+    bgColor: C.amber, boxShadow: "0 0 10px rgba(242,184,75,0.9)",
   })
   const orbitTrail = UIBox().style({
-    position: "absolute", left: ORBIT / 2 - 5 - 16, top: 4, width: 10, height: 10, borderRadius: 5,
-    bgColor: "rgba(255,213,138,0.4)",
+    position: "absolute", left: ORBIT / 2 - 4 - 16, top: 3, width: 8, height: 8, borderRadius: 4,
+    bgColor: "rgba(242,184,75,0.4)",
   })
   const orbit = UIBox(orbitTrail, orbitDot).named("crank-hint").style({
-    position: "absolute", left: (DIAL - ORBIT) / 2, top: (DIAL - ORBIT) / 2, width: ORBIT, height: ORBIT, opacity: 0,
+    position: "absolute", left: (BOX - ORBIT) / 2, top: (BOX - ORBIT) / 2, width: ORBIT, height: ORBIT, opacity: 0,
   })
   // оборот за 1,3 с — от часов игры (`orbitT`), а не `animateTo({ loop })`: бесконечная анимация в headless
   // растягивает шаги flow
@@ -156,23 +213,11 @@ export const mountCrank = (scene: Scene): void => {
     orbit.animateTo({ opacity: on ? 1 : 0, duration: on ? 260 : 400 })
   })
 
-  const dial = UIBox(...ticks, arm, hub)
-    .named("crank")
-    .style({
-      width: DIAL, height: DIAL, borderRadius: DIAL / 2, borderWidth: 3,
-      borderColor: () => `rgba(255,213,138,${(0.35 + 0.6 * lampQ.value).toFixed(2)})`,
-      bgGradient: "radial-gradient(circle at 50% 40%, #2a3f73, #121f42 70%, #0b1430)",
-      boxShadow: () => `0 0 ${Math.round(6 + 22 * lampQ.value)}px rgba(255,205,120,${(0.2 + 0.55 * lampQ.value).toFixed(2)})`,
-    })
-
-  // севшая лампа: диск дышит, пока не заведут
-  let pulsing = false
-  effect(() => {
-    const on = low.value
-    if (on === pulsing) return
-    pulsing = on
-    if (on) dial.animateTo({ transform: ["scale(1)", "scale(1.1)", "scale(1)"], duration: 900, loop: true })
-    else dial.animateTo({ transform: "scale(1)", duration: 150 })
+  // барабан с ручкой; пульс на обороте — `animateTo` у него, дыхание севшей лампы — у обёртки (от часов)
+  const dial = UIBox(drumImg, arm, hub).style({ position: "absolute", left: 0, top: 0, width: BOX, height: BOX })
+  const breath = UIBox(dial).style({
+    position: "absolute", left: 0, top: 0, width: BOX, height: BOX,
+    transform: () => (low.value ? `scale(${(1 + 0.05 * (1 - Math.cos((breathT.value / 0.9) * TAU))).toFixed(3)})` : "scale(1)"),
   })
 
   let armDeg = 0
@@ -182,9 +227,16 @@ export const mountCrank = (scene: Scene): void => {
   }
   setArm(0)
 
-  // точка-подсказка — соседом диска, а не внутри: рамка диска (центр рукояти для пальца) не растёт
-  const shake = UIBox(dial, orbit).style({ width: DIAL, height: DIAL })
-  const widget = UIWidget(shake)
+  // подсказка — соседом барабана: рамка рукояти (центр для пальца) не растёт; дрожь после `lampLow` — от часов
+  const crank = UIBox(breath, orbit).named("crank").style({
+    width: BOX, height: BOX,
+    transform: () => {
+      if (!nudging.value) return "translateX(0px)"
+      const t = shakeT.value % 0.7
+      return `translateX(${(t < 0.45 ? Math.sin((t / 0.45) * TAU * 2) * 5 * (1 - t / 0.45) : 0).toFixed(1)}px)`
+    },
+  })
+  const widget = UIWidget(crank)
     .style({
       right: `max(comfort-right, ${RIGHT}px)`, bottom: `max(safe-bottom, ${BOTTOM}px)`,
       display: () => (phase.value === "night" ? "flex" : "none"),
@@ -193,11 +245,10 @@ export const mountCrank = (scene: Scene): void => {
       if (phase.value !== "night") return
       touched()
       cranking.value = true
-      shake.animateTo({ transform: "translateX(0px)", duration: 120 })
-      const box = dial.getBoundingClientRect()
+      const box = crank.getBoundingClientRect()
       const [sw, sh] = scene.camera.displaySize
-      const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - DIAL / 2
-      const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - BOTTOM - DIAL / 2
+      const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - MID
+      const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - BOTTOM - MID
       let prev: number | null = null
       let dir = 0
       const step = (x: number, y: number): void => {
@@ -245,6 +296,7 @@ export const mountCrank = (scene: Scene): void => {
     cranking.value = false
     idle = 0
     lowSent = false
+    nudging.value = false
     turned = 0
     introLeft = everCranked ? 0 : INTRO_HINT
     introOn.value = !everCranked
@@ -252,10 +304,8 @@ export const mountCrank = (scene: Scene): void => {
   })
   bus.on("resume", () => touched())
   bus.on("lampLow", () => {
-    shake.animateTo({
-      transform: ["translateX(0px)", "translateX(-5px)", "translateX(5px)", "translateX(-3px)", "translateX(0px)"],
-      duration: 700, loop: true,
-    })
+    shakeT.value = 0
+    nudging.value = true
   })
 
   scene.widgets.append(widget)

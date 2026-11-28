@@ -17,7 +17,7 @@
 import { LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { endIntro } from "../core/night"
-import { loading, phase, spot, weather } from "../core/state"
+import { loadStep, loading, phase, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { GATE, foamTexture, kit, modelParts } from "./bay"
 import { beamOverride } from "./beam"
@@ -293,8 +293,9 @@ export class Intro extends System<"intro"> {
     // загрузочный экран: ждём модели и прогрев, но не меньше `LOADING.min` и не дольше `LOADING.max`
     const waited = Date.now() - this.startedAt
     if ((!this.prepared || waited < LOADING.min) && waited < LOADING.max) return
-    loading.value = false
-    evt("intro", "ready", "ms=" + waited, this.prepared ? "warm" : "timeout")
+    if (loadStep.value < 1) evt("intro", "ready", "ms=" + waited, this.prepared ? "warm" : "timeout")
+    loadStep.value = 1
+    if (loading.value) return // фонарь зажгут касанием (`ui/start.ts`) — тогда пролог
     this.pose(0)
     this.tl = Timeline()
       .animate({ from: 0, to: 1, duration: DURATION, easing: "linear", onUpdate: (k: number) => this.pose(k * DURATION) })
@@ -308,10 +309,13 @@ export class Intro extends System<"intro"> {
    *  вуаль, корабли, скалы, гавань, башня — смена этапа не компилирует их посреди ночи; материалы позже
    *  движок догревает фоном сам) → один рендер вне экрана (буферы и текстуры в GPU до первого кадра). */
   private async prepare(): Promise<void> {
-    await Promise.allSettled(this.loads)
+    let n = 0
+    await Promise.allSettled(this.loads.map((p) => p.finally(() => (loadStep.value = Math.max(loadStep.value, (0.5 * ++n) / this.loads.length)))))
     await this.scene.precompileShaders()
+    loadStep.value = Math.max(loadStep.value, 0.8)
     console.log("[scene] shaders precompiled")
     await this.scene.warmRender()
+    loadStep.value = Math.max(loadStep.value, 0.9)
     this.prepared = true
   }
 

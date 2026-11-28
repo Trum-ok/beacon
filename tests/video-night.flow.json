@@ -3,7 +3,9 @@
   "width": 844,
   "height": 390,
   "steps": [
-    {"frames": 1, "expect": {"log": "[evt] intro play"}},
+    {"frames": 1, "expect": {"log": "[evt] intro ready", "node": "light"}},
+    {"frames": 50, "screenshot": "video-loading.png"},
+    {"tap": "light", "expect": {"log": "[evt] intro play"}},
     {"frames": 150, "screenshot": "video-intro.png"},
     {"frames": 170, "expect": {"log": "[evt] intro lamp"}, "screenshot": "video-intro-sweep.png"},
     {"frames": 150, "expect": {"log": "[evt] intro found"}, "screenshot": "video-intro-found.png"},
@@ -42,9 +44,9 @@
     {"frames": 240, "expect": {"log": "[ai] dawn notes=14", "node": "dawn-note-0", "text": "спасено 13 из 15"}},
     {"frames": 300, "expect": {"log": "[evt] finale land"}},
     {"frames": 90, "screenshot": "video-dawn.png"},
-    {"tap": "dawn-more", "expect": {"node": "dawn-note-0", "text": "и ещё 10 записок"}, "screenshot": "video-dawn-more.png"},
+    {"tap": "dawn-more", "expect": {"node": "dawn-note-0", "text": "И ЕЩЁ 12 ЗАПИСОК"}, "screenshot": "video-dawn-more.png"},
     {"tap": "pin-notes", "expect": {"log": "[evt] notes pinned n=14 added=14"}},
-    {"frames": 20, "expect": {"node": "pin-notes", "text": "На стене"}, "screenshot": "video-pinned.png"},
+    {"frames": 20, "expect": {"node": "pin-notes", "text": "НА СТЕНЕ"}, "screenshot": "video-pinned.png"},
     {"tap": "again", "expect": {"log": "[evt] notes wall n=14 new=14"}},
     {"frames": 340, "expect": {"log": "[evt] notes wall settled n=14"}, "screenshot": "video-wall.png"}
   ]

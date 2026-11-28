@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Иконка «Маяка» для LeStore: «А»-маяк знака МАЯК с лучами (src/ui/sign.ts) на сказочно-синем.
+       PNG — store/icon-1024.png (headless Chrome, см. src/ui/README.md). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1838"/>
+      <stop offset="0.72" stop-color="#1d3566"/>
+      <stop offset="1" stop-color="#2c4c82"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="512" cy="277" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2b84b" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#f2b84b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rayR" x1="512" y1="0" x2="1024" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2b84b" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#f2b84b" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rayL" x1="512" y1="0" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2b84b" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#f2b84b" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="r"><rect width="1024" height="1024" rx="224"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="1024" height="1024" fill="url(#sky)"/>
+    <circle cx="512" cy="277" r="300" fill="url(#halo)"/>
+    <path d="M512 277 L1060 150 V380 Z" fill="url(#rayR)"/>
+    <path d="M512 277 L-36 165 V365 Z" fill="url(#rayL)"/>
+    <!-- «А»-маяк: единицы знака × 7, фонарь (28; -7.5) → (512; 277) -->
+    <g transform="translate(316 330) scale(7)">
+      <path d="M28 -19.5L36 -12H20z" fill="#eee4cb"/>
+      <rect x="22.5" y="-12" width="11" height="9" fill="#f2b84b"/>
+      <path d="M26 -12v9M30 -12v9" stroke="#09162e" stroke-width="1.2" stroke-opacity="0.55"/>
+      <rect x="19" y="-3.5" width="18" height="3.5" fill="#eee4cb"/>
+      <path d="M22 0h12L54 72H37L28 22 19 72H2z" fill="#eee4cb"/>
+      <rect x="3" y="42" width="50" height="7" fill="#eee4cb"/>
+      <path d="M5 42v-5M11 42v-5M45 42v-5M51 42v-5M4 37h9M43 37h9" stroke="#eee4cb" stroke-width="1.4" fill="none"/>
+    </g>
+    <!-- берег у ног башни -->
+    <path d="M150 834H300M724 834H874" stroke="#eee4cb" stroke-width="10" stroke-linecap="round" stroke-opacity="0.8"/>
+  </g>
+</svg>

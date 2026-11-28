@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] harbor-life boats=4 moored=2 buoys=4" } },
+    { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 60, "expect": { "log": "[evt] harbor-life boats=4" }, "screenshot": "harbor-life-calm.png" },
