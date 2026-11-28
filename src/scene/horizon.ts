@@ -39,6 +39,10 @@ const STARS = {
   size: [6, 10],
   bright: 0.12,
   brightK: 1.6,
+  /** Квад звезды — во столько раз шире ядра: лучи «✦» выходят за ядро (ядро — прежние 2–3 px). */
+  quad: 4.2,
+  /** Наклон креста, ±градусы: не все звёзды стоят ровным «+». */
+  roll: 14,
   twinkle: [1.6, 4.5],
   depth: 0.45,
   color: "#eef2ff",
@@ -192,7 +196,7 @@ export class Horizon extends System<"horizon"> {
   private steps = 0
   // звёзды
   private stars!: InstancedMesh
-  private starAt: { p: V3; s: number; w: number; ph: number }[] = []
+  private starAt: { p: V3; s: number; w: number; ph: number; e: V3 }[] = []
   private starShow = STARS.show.calm
   private starKey = -1
   // облака
@@ -248,13 +252,15 @@ export class Horizon extends System<"horizon"> {
       const p: V3 = [CX + R * Math.cos(el * RAD) * Math.sin(az * RAD), CY + R * Math.sin(el * RAD), CZ - R * Math.cos(el * RAD) * Math.cos(az * RAD)]
       const big = r() < STARS.bright
       const s = range(r, STARS.size) * (big ? STARS.brightK : 1)
-      this.starAt.push({ p, s, w: (Math.PI * 2) / range(r, STARS.twinkle), ph: r() * Math.PI * 2 })
+      // квад смотрит в фонарную комнату (камера неподвижна): нормаль +Z → на центр купола
+      const e: V3 = [el, -az, (r() * 2 - 1) * STARS.roll]
+      this.starAt.push({ p, s: s * STARS.quad, w: (Math.PI * 2) / range(r, STARS.twinkle), ph: r() * Math.PI * 2, e })
     }
-    this.stars = new InstancedMesh(Geometry.sphere({ radius: 0.5, widthSegments: 5, heightSegments: 3 }), STARS.count, {
+    this.stars = new InstancedMesh(Geometry.plane({ normal: [0, 0, 1] }), STARS.count, {
       name: "horizon-stars",
       castShadows: false,
     })
-    this.stars.material = Material.unlit({ color: STARS.color })
+    this.stars.material = Material.unlit({ color: STARS.color, map: starTexture(), transparent: true, doubleSided: true })
     this.scene.add(this.stars)
   }
 
@@ -275,7 +281,7 @@ export class Horizon extends System<"horizon"> {
     for (let i = 0; i < this.starAt.length; i++) {
       const s = this.starAt[i]
       const tw = 1 - STARS.depth * (0.5 + 0.5 * Math.sin(this.t * s.w + s.ph)) * (0.6 + 0.4 * Math.sin(this.t * s.w * 0.37 + s.ph * 2))
-      this.stars.setAt(i, { position: s.p, scale: s.s * show * tw })
+      this.stars.setAt(i, { position: s.p, eulerAngles: s.e, scale: s.s * show * tw })
     }
     this.stars.commit()
   }
@@ -569,6 +575,34 @@ export class Horizon extends System<"horizon"> {
 }
 
 /** Ореол огня: радиальный градиент. */
+/** Звезда «✦»: яркое ядро, мягкий ореол и четыре тонких луча, сходящих на нет к краю квада. */
+const starTexture = (): Texture => {
+  const N = 64
+  const px = new Uint8Array(N * N * 4)
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const u = ((i + 0.5) / N - 0.5) * 2
+      const v = ((j + 0.5) / N - 0.5) * 2
+      const d = Math.hypot(u, v)
+      // ядро ~ 1/quad ширины квада — как прежняя сфера
+      const core = Math.exp(-Math.pow(d / 0.17, 2))
+      const halo = 0.35 * Math.exp(-Math.pow(d / 0.36, 2))
+      // луч вдоль оси: тонкий, к концу сужается и гаснет
+      const ray = (a: number, b: number): number => {
+        const t = Math.abs(a)
+        if (t >= 1) return 0
+        const w = 0.07 * (1 - t) + 0.012
+        return Math.exp(-Math.pow(b / w, 2)) * Math.pow(1 - t, 1.6)
+      }
+      const rays = Math.max(ray(u, v), ray(v, u))
+      const a = Math.min(1, core + halo + 0.9 * rays)
+      const k = (j * N + i) * 4
+      px[k] = px[k + 1] = px[k + 2] = 255
+      px[k + 3] = Math.round(255 * a)
+    }
+  return Texture.fromPixels(N, N, px)
+}
+
 const radial = (): Texture => {
   const N = 32
   const px = new Uint8Array(N * N * 4)
