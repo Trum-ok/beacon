@@ -8,7 +8,7 @@ import { clock } from "../core/clock"
 import { BEAM, CRANK, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
 import { glass, lamp, phase, spot, weather } from "../core/state"
-import { CAMERA, WINDOW_DEPTH } from "./world"
+import { CAMERA, WINDOW_DEPTH, fogVeil } from "./world"
 
 const LIGHT = {
   /** Тёплый свет лампы (sRGB). */
@@ -38,6 +38,12 @@ const LIGHT = {
   spotHazeAlpha: 0.5,
   glareSize: 1.5,
   glareAlpha: 0.5,
+  /** Туман (`fogVeil` = 1, #107): ореол луча светится (доля силы залитого стекла), ореол пятна
+   *  поднят над низкими пеленами на `fogLift` м — туман в пятне горит; ширина ореолов в тумане. */
+  fogGlow: 0.85,
+  fogLift: 3.4,
+  fogWide: 2.6,
+  fogSpot: 1.9,
   /** Предел раствора прожектора, °: вблизи он иначе заливает пол-кадра. */
   maxAngle: 44,
   /** У бокового края ореол сжимается по косинусу угла от оси кадра, но не меньше этой доли. */
@@ -252,15 +258,18 @@ export class Beam extends System<"beam"> {
       CAMERA.at[2] - (from[2] + dz / 2),
     ]
     this.cone.lookAt([s.x, 0, s.z], "-z", up)
-    const wet = g > 0.02
+    // туман (#107): тот же ореол вокруг луча и над пятном — луч светится в тумане, пятно поднимается над
+    // низкими пеленами (`weather.ts`); блик на стекле — только от залитого стекла
+    const fv = Math.round(fogVeil(weather.value.fog) * 50) / 50
+    const wet = g > 0.02 || fv > 0.02
     if (this.haze.visible !== wet) {
       this.haze.visible = wet
       this.spotHaze.visible = wet
-      this.glare.visible = wet
     }
+    if (this.glare.visible !== g > 0.02) this.glare.visible = g > 0.02
     if (wet) {
       this.haze.position = this.cone.position
-      this.haze.scale = [Rv * LIGHT.hazeWide, 1, len * (1 - k0)]
+      this.haze.scale = [Rv * (LIGHT.hazeWide + (LIGHT.fogWide - LIGHT.hazeWide) * fv * (1 - g)), 1, len * (1 - k0)]
       this.haze.lookAt([s.x, 0, s.z], "-z", up)
       // блик: там, где камера видит яркое начало луча сквозь стекло (плоскость широкой грани окна)
       const kb = k0 + 0.3 * (1 - k0)
@@ -284,8 +293,8 @@ export class Beam extends System<"beam"> {
     const halo = (1 + (LIGHT.halo - 1) * t) * Math.max(LIGHT.minSide, side)
     this.disc.scale = [R * 2 * halo, 1, R * 2 * halo]
     if (wet) {
-      this.spotHaze.position = [s.x, 0.05 + amp, s.z]
-      const hs = Rv * 2 * halo * LIGHT.spotHaze
+      this.spotHaze.position = [s.x, 0.05 + amp + LIGHT.fogLift * fv, s.z]
+      const hs = Rv * 2 * halo * (LIGHT.spotHaze + (LIGHT.fogSpot - LIGHT.spotHaze) * fv * (1 - g))
       this.spotHaze.scale = [hs, 1, hs]
     }
 
@@ -294,7 +303,7 @@ export class Beam extends System<"beam"> {
 
     // яркость от завода (садится сильнее радиуса) и стекла: тусклый, но не гаснет; ниже `CRANK.low` — «чихает»
     const k = beamBright(lamp.value) * (beamRadius(1, glass.value) / BEAM.radius) * this.sputter() // brightFloor…1
-    const bright = Math.round(k * 50) * 100 + Math.round(p * 20) + g * 1e5
+    const bright = Math.round(k * 50) * 100 + Math.round(p * 20) + g * 1e5 + fv * 1e7
     if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright
       const kk = (Math.round(k * 50) / 50) * this.lit
@@ -305,8 +314,9 @@ export class Beam extends System<"beam"> {
       this.cone.material.color = "#ffffff" + hex2(255 * Math.min(1, kk + 0.4 * pp) * sharp)
       this.disc.material.color = "#ffffff" + hex2(255 * Math.min(1, 0.4 + 0.6 * kk + 0.3 * pp) * sharp)
       const lk = Math.min(1, kk + 0.3 * pp)
-      this.haze.material.color = "#ffffff" + hex2(255 * LIGHT.hazeAlpha * g * lk)
-      this.spotHaze.material.color = "#ffffff" + hex2(255 * LIGHT.spotHazeAlpha * g * lk)
+      const hz = Math.max(g, fv * LIGHT.fogGlow)
+      this.haze.material.color = "#ffffff" + hex2(255 * LIGHT.hazeAlpha * hz * lk)
+      this.spotHaze.material.color = "#ffffff" + hex2(255 * LIGHT.spotHazeAlpha * hz * lk)
       this.glare.material.color = "#ffffff" + hex2(255 * LIGHT.glareAlpha * g * lk)
     }
   }

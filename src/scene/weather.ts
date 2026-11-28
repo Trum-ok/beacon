@@ -7,7 +7,7 @@ import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
 import { flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
-import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, grade, hex, paintMoon, paintSky } from "./world"
+import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
  *  перекрашивать небо, воду, туман и свет; ступени цветокоррекции (каждая — перепечка LUT). */
@@ -69,6 +69,110 @@ const FLASH = {
   backDir: [-0.15, -0.32, 0.94] as [number, number, number],
   backColor: "#d4e2ff",
 }
+
+/** Видимый туман (#107): две низкие пелены над водой (лежат плоско, клочьями, дрейфуют) и три полосы-гряды
+ *  поперёк залива (стоят к камере, дальняя закрывает горизонт). Все — unlit transparent, без света и
+ *  теней, `renderPriority` 3: пятно, луч и огни рисуются поверх. Сила — `fogVeil(weather.fog)`; при 0
+ *  узлы скрыты (в тихо заливки нет). Цвет — горизонт этапа, приподнятый к `toward` на `lift` (в шторм
+ *  темнее сам). Дрейф — синус по x (и чуть по z) от `waveTime`: та же ночь кадр в кадр. */
+const MIST = {
+  lift: 0.16,
+  /** К какому цвету приподнят горизонт: голубой, не белый — туман сказочно-синий, не молочно-серый. */
+  toward: [168, 200, 255],
+  /** Низкие пелены: центр по z, размер (x, z), высота над водой, альфа при силе 1, дрейф ±м и период, с. */
+  lowZ: -62,
+  lowSize: [190, 96] as [number, number],
+  low: [
+    { y: 1.3, alpha: 0.6, sway: 11, drift: 2.5, period: 64, phase: 0, seed: 11 },
+    { y: 3.0, alpha: 0.45, sway: 15, drift: 3.5, period: 91, phase: 2.1, seed: 29 },
+  ],
+  /** Гряды: z, ширина и высота, м, низ чуть под водой; ближняя — за полосой кораблей у горизонта
+   *  (`BAY.far` = −80, появляются у −79) — их огни тонут в ней наполовину. */
+  banks: [
+    { z: -76, w: 240, h: 8, alpha: 0.55, sway: 16, period: 77, phase: 1, seed: 5 },
+    { z: -150, w: 480, h: 26, alpha: 0.75, sway: 26, period: 103, phase: 3.3, seed: 17 },
+    { z: -330, w: 1000, h: 90, alpha: 1, sway: 40, period: 131, phase: 4.6, seed: 23 },
+  ],
+}
+
+/** Гладкий шум по решётке (value noise): тот же сид — та же картинка. */
+const noise2 = (seed: number): ((x: number, y: number) => number) => {
+  const h = (i: number, j: number): number => {
+    let t = Math.imul(i * 374761393 + j * 668265263 + seed * 1442695041, 1274126177) >>> 0
+    t = Math.imul(t ^ (t >>> 13), 1103515245) >>> 0
+    return ((t ^ (t >>> 16)) >>> 0) / 4294967296
+  }
+  return (x, y) => {
+    const i = Math.floor(x)
+    const j = Math.floor(y)
+    const fx = x - i
+    const fy = y - j
+    const sx = fx * fx * (3 - 2 * fx)
+    const sy = fy * fy * (3 - 2 * fy)
+    const a = h(i, j) + (h(i + 1, j) - h(i, j)) * sx
+    const b = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * sx
+    return a + (b - a) * sy
+  }
+}
+
+const smooth = (a: number, b: number, v: number): number => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Пелена над водой: клочья, вытянутые поперёк кадра (по x), мягкие края. u — по x, v — по z. */
+const mistTexture = (seed: number): Texture => {
+  const W = 128
+  const H = 128
+  const n = noise2(seed)
+  const px = new Uint8Array(W * H * 4)
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const u = (i + 0.5) / W
+      const v = (j + 0.5) / H
+      const f = 0.65 * n(u * 3, v * 9) + 0.35 * n(u * 8 + 7, v * 21 + 3)
+      const edge = smooth(0, 0.16, Math.min(u, 1 - u)) * smooth(0, 0.14, Math.min(v, 1 - v))
+      const k = (j * W + i) * 4
+      px[k] = 255
+      px[k + 1] = 255
+      px[k + 2] = 255
+      px[k + 3] = Math.round(255 * smooth(0.3, 0.78, f) * edge)
+    }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Гряда: плотная у воды, к верху тает клубами (верх по x гуляет), края по x мягкие. */
+const bankTexture = (seed: number): Texture => {
+  const W = 128
+  const H = 32
+  const n = noise2(seed)
+  const px = new Uint8Array(W * H * 4)
+  for (let j = 0; j < H; j++) {
+    const v = 1 - (j + 0.5) / H // на desktop v = 0 — последний ряд данных; 1 — верх
+    for (let i = 0; i < W; i++) {
+      const u = (i + 0.5) / W
+      const top = 0.45 + 0.55 * (0.7 * n(u * 6, 0.5) + 0.3 * n(u * 15 + 4, 1.5))
+      const body = Math.pow(Math.max(0, 1 - v / top), 1.3) * (0.75 + 0.25 * n(u * 10 + 9, v * 3))
+      const edge = smooth(0, 0.18, Math.min(u, 1 - u))
+      const k = (j * W + i) * 4
+      px[k] = 255
+      px[k + 1] = 255
+      px[k + 2] = 255
+      px[k + 3] = Math.round(255 * body * edge)
+    }
+  }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Квад 1×1 с центром в нуле и известными UV (u → +x, v → +y или −z): `up` — стоит к камере (XY),
+ *  иначе лежит на воде (XZ, лицом вверх). */
+const quad = (up: boolean): Geometry =>
+  new Geometry(
+    new Float32Array(up ? [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0] : [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, -0.5]),
+    new Float32Array(up ? [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1] : [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+    new Uint16Array([0, 1, 2, 0, 2, 3]),
+    new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  )
 
 /** Лунный свет вне вспышки — сзади-сбоку, как его ставит `world.ts`. */
 const MOON_DIR: [number, number, number] = [0.35, -0.45, -0.8]
@@ -155,6 +259,9 @@ export class Weather extends System<"weather"> {
   private backlit = false
   /** Радиус, под который сейчас ящик дождя в луче. */
   private beamRainR = -1
+  /** Видимый туман: низкие пелены, потом гряды (порядок `MIST.low`, `MIST.banks`); ключ цвета и альфы. */
+  private mist: Mesh[] = []
+  private mistKey = -1
 
   protected onAttach(): void {
     const scene = this.scene
@@ -222,7 +329,8 @@ export class Weather extends System<"weather"> {
       castShadows: false,
     })
     this.bolt.visible = false
-    scene.add(this.water, this.near, this.beamRain, this.bayRain, this.sky, this.bolt, this.veil)
+    this.buildMist()
+    scene.add(this.water, ...this.mist, this.near, this.beamRain, this.bayRain, this.sky, this.bolt, this.veil)
     this.sky.visible = false
     this.veil.visible = false
 
@@ -259,6 +367,7 @@ export class Weather extends System<"weather"> {
     if (waterAcc >= WATER_STEP - 1e-6) {
       waterAcc = Math.min(waterAcc - WATER_STEP, WATER_STEP)
       this.moveWater(waveTime(), w.wind)
+      this.moveMist(waveTime())
     }
 
     this.rain(w.rain, w.wind)
@@ -266,6 +375,69 @@ export class Weather extends System<"weather"> {
     this.lightning(flash.value)
     if (this.peak > 0) this.peak--
     this.fog()
+    this.paintMist(w.fog)
+  }
+
+  // ── видимый туман ─────────────────────────────────────────────────────────
+
+  private buildMist(): void {
+    const flat = quad(false)
+    const up = quad(true)
+    const make = (name: string, geo: Geometry, tex: Texture): Mesh => {
+      const m = Mesh.from(geo, {
+        name,
+        material: Material.unlit({ color: "#ffffff00", map: tex, transparent: true, doubleSided: true }),
+        castShadows: false,
+        renderPriority: 3,
+      })
+      m.culling = false
+      m.visible = false
+      return m
+    }
+    for (const l of MIST.low) {
+      const m = make("fog-low", flat, mistTexture(l.seed))
+      m.scale = [MIST.lowSize[0], 1, MIST.lowSize[1]]
+      this.mist.push(m)
+    }
+    for (const b of MIST.banks) {
+      const m = make("fog-bank", up, bankTexture(b.seed))
+      m.scale = [b.w, b.h, 1]
+      this.mist.push(m)
+    }
+    this.moveMist(waveTime())
+  }
+
+  /** Дрейф: пелены и гряды медленно ходят по x (пелены — чуть и по z), каждая со своим периодом. */
+  private moveMist(t: number): void {
+    if (!this.mist[0]?.visible) return
+    const nl = MIST.low.length
+    MIST.low.forEach((l, i) => {
+      const a = (t / l.period) * Math.PI * 2 + l.phase
+      this.mist[i].position = [Math.sin(a) * l.sway, l.y, MIST.lowZ + Math.cos(a * 0.7) * l.drift]
+    })
+    MIST.banks.forEach((b, i) => {
+      const a = (t / b.period) * Math.PI * 2 + b.phase
+      this.mist[nl + i].position = [Math.sin(a) * b.sway, b.h / 2 - 1, b.z]
+    })
+  }
+
+  /** Альфа — `fogVeil(fog)` (ступенями 1/40), цвет — горизонт этапа, приподнятый к голубому. */
+  private paintMist(fog: number): void {
+    const v = Math.round(fogVeil(fog) * 40)
+    const c = this.atm.horizon.map((h, i) => h + (MIST.toward[i] - h) * MIST.lift)
+    const key = v * 0x1000000 + rgbKey(c)
+    if (key === this.mistKey) return
+    const was = this.mistKey >= 0x1000000
+    this.mistKey = key
+    const k = v / 40
+    const col = hex(c)
+    const alphas = [...MIST.low.map((l) => l.alpha), ...MIST.banks.map((b) => b.alpha)]
+    this.mist.forEach((m, i) => {
+      m.visible = k > 0
+      if (k > 0) m.material.color = col + hex2(255 * alphas[i] * k)
+    })
+    if (k > 0 && !was) this.moveMist(waveTime())
+    if ((k > 0) !== was) evt("mist", k > 0 ? "on" : "off")
   }
 
   // ── атмосфера этапа ───────────────────────────────────────────────────────

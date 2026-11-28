@@ -67,7 +67,20 @@ export const CAMERA = {
 
 /** Туман: плотность при `weather.fog` = 0 и = 1, и как сильно молния (`flash` = 1) его прореживает.
  *  `cutoff` — дальше тумана нет: купол неба (`SKY.radius`) остаётся своим цветом, вода (до `−950`) в тумане. */
-const FOG = { min: 0.004, max: 0.065, start: [6, 22], flashThin: 0.85, heightFalloff: 0.1, cutoff: 980, flashColor: [214, 226, 255] }
+const FOG = {
+  min: 0.004, max: 0.065, start: [6, 22], flashThin: 0.85, heightFalloff: 0.1, cutoff: 980, flashColor: [214, 226, 255],
+  /** Видимый туман (полосы над водой, свечение в луче): с `veilFrom` проступает, к `veilFull` — во всю
+   *  силу; степень `veilPow` — на дождь (0,55) и шторм (0,5) он заметно реже, а в тихо (0,2) его нет. */
+  veilFrom: 0.25, veilFull: 0.7, veilPow: 1.6,
+}
+
+/** Сила видимого тумана 0…1 по `weather.fog`: полосы над водой (`weather.ts`) и свечение луча в тумане
+ *  (`beam.ts`). Тихо — 0, туман — 1, дождь ~0,5, шторм ~0,4; `weather.fog` плавно идёт к этапу, поэтому и
+ *  туман наплывает и редеет за секунды, без скачка. */
+export const fogVeil = (fog: number): number => {
+  const t = Math.max(0, Math.min(1, (fog - FOG.veilFrom) / (FOG.veilFull - FOG.veilFrom)))
+  return Math.pow(t, FOG.veilPow)
+}
 
 /** Купол неба: радиус, м (дальше воды и тумана), и ряды градиента; градиент — по углу над горизонтом:
  *  горизонт → зенит к `fadeDeg` (камера видит небо примерно до +8°). */
