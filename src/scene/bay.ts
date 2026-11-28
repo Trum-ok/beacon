@@ -1,7 +1,7 @@
 // Залив по сиду: скалы (видны только в луче или при молнии, вокруг пена; вне луча — в тумане) и
 // гавань — вход между молами (`HARBOR`) с огнями на молах и причале. Корабли спрашивают у залива, где
 // скалы и ворота (`scene/ships.ts` → `rocks`, `GATE`, `inGate`). Модели — из одного пака
-// (`assets/models/`, ASSETS.md): скалы, каменные молы и причал, фонари, кнехты, буи у ворот.
+// (`assets/models/`, ASSETS.md): скалы, деревянные молы на сваях, каменный причал, фонари, кнехты, буи.
 import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
@@ -81,18 +81,72 @@ const LOOK = {
   foam: [235, 244, 255],
   lampWarm: "#ffd27a",
   lampGreen: "#7dffb0",
-  lampRed: "#ff8a7a",
+  lampRed: "#ff9c8a",
+  /** Свечение на воде у входа — тёплое с оттенком огня. */
+  waterRed: "#ffb080",
+  waterGreen: "#b8ffa0",
+  bronze: "#d7a84a",
+  bronzeGlow: "#3a2a10",
+  wood: "#8a5a36",
+  quayStone: "#b8977a",
+  quayGlow: "#1e140c",
+  barrel: "#9c6a3e",
 }
 
-/** Молы и причал из блоков `quay_wall_straight` (2,04 × 1,2 × 2,44 м). */
+/** Молы — деревянные мостки на сваях (`dock_straight` 1,6 × 1,2 × 2 м, настил на +0,9; у ворот —
+ *  `dock_end`), причал — каменные блоки `quay_wall_straight` (2,04 × 1,2 × 2,44 м). */
 const MOLE = {
-  /** Блоков на мол. */
+  /** Пролётов мостков на мол (по 2 м). */
   blocks: 4,
-  /** м — ширина мола; низ блока (верх над водой — `y + 1,2`). */
+  /** м — ширина мола; низ каменного блока причала (верх над водой — `y + 1,2`). */
   width: 1.6,
   y: -0.1,
+  /** м — опора мостков: настил на `y + 0,9` вровень с причалом. */
+  deckY: 0.2,
   /** Масштаб буя у ворот (модель 1,5 м). */
   buoy: 1.6,
+  /** Фонарь входа на конце мола: масштаб столба (`lamp_post` 2,16 м), м от конца мола. */
+  post: 1.25,
+  postIn: 0.45,
+}
+
+/** Огни гавани: шар огня, ореол вокруг, свечение на воде (м — радиус ореола, сторона пятна). */
+const HARBOR_LIGHT = {
+  ball: 0.36,
+  halo: 0.85,
+  water: 6.5,
+  /** Пятно на воде под фонарями причала. */
+  quayWater: 3.6,
+}
+
+/** Колокол гавани у ворот на левом молу: рама из двух свай и перекладины, бронзовый колокол качается
+ *  на `docked` (затухает за `fade` с). */
+const BELL = {
+  /** м от конца мола (ворот) по молу. */
+  at: 2.4,
+  amp: 26,
+  hz: 1.3,
+  fade: 3.2,
+}
+
+/** Бочки и ящики на причале — одна `InstancedMesh` (простые формы в палитре пака). */
+const BARRELS: [number, number, number][] = [
+  // x от середины гавани, z от лица причала, поворот
+  [-5.65, 0.5, 0], [-5.3, 1.45, 20], [-5.95, 1.6, 40], [5.65, 0.55, 10], [5.35, 1.5, 30],
+]
+
+/** Мягкое пятно света (на воде): яркий центр, к краю тает в ноль. */
+const glowTexture = (): Texture => {
+  const N = 64
+  const px = new Uint8Array(N * N * 4)
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const r = Math.min(1, Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2)
+      const k = (j * N + i) * 4
+      px[k] = px[k + 1] = px[k + 2] = 255
+      px[k + 3] = Math.round(255 * Math.pow(1 - r, 2.2))
+    }
+  return Texture.fromPixels(N, N, px)
 }
 
 /** Скала — `rock_cluster` (2,8 × 1,1 × 2,3 м) и рядом камень поменьше; масштаб — от радиуса скалы. */
@@ -169,6 +223,11 @@ export class Bay extends System<"bay"> {
   private quayLamps: Mesh[] = []
   private quayGlow = 0
   private quayKey = -1
+  /** Свечение огней на воде — держится над гребнем волны. */
+  private waterGlows: Mesh[] = []
+  /** Колокол: узел-подвес и сколько ещё качается (1 → 0). */
+  private bell: Node | null = null
+  private bellSwing = 0
   private rockKit!: Kit
   private t = 0
 
@@ -180,56 +239,104 @@ export class Bay extends System<"bay"> {
     this.build(seed.value)
     bus.on("night", (s) => this.build(s))
     bus.on("ship", (_id, state) => {
-      if (state === "docked") this.quayGlow = 1
+      if (state === "docked") this.quayGlow = this.bellSwing = 1
     })
   }
 
-  /** Молы из каменных блоков, буи с огнями у ворот (красный слева, зелёный справа), каменный причал с
-   *  фонарями и кнехтами — у ворот `HARBOR`, ближе к берегу. Всё статичное; ~25 копий моделей. */
+  /** Молы — деревянные мостки на сваях, на концах у ворот фонари входа (красный слева, зелёный справа)
+   *  с ореолом и пятном света на воде, буи; на левом молу колокол; каменный причал с фонарями, кнехтами
+   *  и бочками — у ворот `HARBOR`, ближе к берегу. Всё статичное, кроме колокола; ~30 копий моделей. */
   private buildHarbor(): void {
     const scene = this.scene
     const half = HARBOR.width / 2 + 0.8
     const len = HARBOR.moleLen
     const wall = kit(Model.load(asset("../../assets/models/quay_wall_straight.glb")))
+    const deck = kit(Model.load(asset("../../assets/models/dock_straight.glb")))
+    const deckEnd = kit(Model.load(asset("../../assets/models/dock_end.glb")))
+    const piling = kit(Model.load(asset("../../assets/models/dock_piling.glb")))
     const buoy = kit(Model.load(asset("../../assets/models/buoy_channel.glb")))
     const post = kit(Model.load(asset("../../assets/models/lamp_post.glb")))
     const bollard = kit(Model.load(asset("../../assets/models/bollard.glb")))
-    const put = (k: Kit, name: string, at: [number, number, number], scale: [number, number, number], yaw = 0): void =>
+    const glowTex = glowTexture()
+    const put = (k: Kit, name: string, at: [number, number, number], scale: [number, number, number], yaw = 0, mat?: Material): void =>
       k.use((m) => {
         m.name = name
         m.position = at
         m.scale = scale
         m.eulerAngles = [0, yaw, 0]
         m.castShadows = false
+        if (mat) for (const part of modelParts(m)) part.setMaterial(mat)
         scene.add(m)
       })
-    // молы: блок 2,04 × 1,2 × 2,44 м — по `MOLE.blocks` на мол, чуть выше воды
+    // камень причала — тёплый песчаник вместо серого бетона пака: в тон дереву мостков и огням
+    const quayStone = Material.lit({ color: LOOK.quayStone, roughness: 0.95, emissive: LOOK.quayGlow })
+    const top = MOLE.y + 1.2
+    // молы: деревянные мостки на сваях по 2 м, у ворот — конец мостков; настил вровень с причалом
     const n = MOLE.blocks
     for (const side of [-1, 1]) {
       const x = HARBOR.x + side * half
       for (let i = 0; i < n; i++)
-        put(wall, "harbor-mole", [x, MOLE.y, HARBOR.z + ((i + 0.5) * len) / n], [MOLE.width / 2.04, 1, len / n / 2.44])
-      // буй на конце мола и огонь над ним: ворота видно издалека
-      put(buoy, "harbor-buoy", [x, 0, HARBOR.z - 0.6], [MOLE.buoy, MOLE.buoy, MOLE.buoy])
+        put(i === 0 ? deckEnd : deck, "harbor-mole", [x, MOLE.deckY, HARBOR.z + ((i + 0.5) * len) / n], [MOLE.width / 1.6, 1, len / n / 2], i === 0 ? 180 : 0)
+      // буй у конца мола, фонарь входа на самом конце: огонь, ореол и пятно на воде — ворота видно издалека
+      put(buoy, "harbor-buoy", [x + side * 0.4, 0, HARBOR.z - 0.9], [MOLE.buoy, MOLE.buoy, MOLE.buoy])
+      const pz = HARBOR.z + MOLE.postIn
+      put(post, "harbor-gate-post", [x, top, pz], [MOLE.post, MOLE.post, MOLE.post])
       const color = side < 0 ? LOOK.lampRed : LOOK.lampGreen
-      const y = 1.53 * MOLE.buoy + 0.25
+      const y = top + 2.16 * MOLE.post + 0.1
+      const water = Mesh.plane({
+        name: "harbor-light-water",
+        normal: [0, 1, 0],
+        position: [x, 0.3, HARBOR.z - 1.2],
+        scale: HARBOR_LIGHT.water,
+        material: Material.unlit({ color: (side < 0 ? LOOK.waterRed : LOOK.waterGreen) + "ff", map: glowTex, transparent: true }),
+        castShadows: false,
+      })
+      this.waterGlows.push(water)
       scene.add(
-        Mesh.sphere({ name: "harbor-light", radius: 0.32, position: [x, y, HARBOR.z - 0.6], material: Material.unlit({ color }), castShadows: false }),
+        Mesh.sphere({ name: "harbor-light", radius: HARBOR_LIGHT.ball, position: [x, y, pz], material: Material.unlit({ color }), castShadows: false }),
         Mesh.sphere({
           name: "harbor-light-glow",
-          radius: 0.7,
-          position: [x, y, HARBOR.z - 0.6],
-          material: Material.unlit({ color: color + "38", transparent: true }),
+          radius: HARBOR_LIGHT.halo,
+          position: [x, y, pz],
+          material: Material.unlit({ color: color + "2a", transparent: true }),
           castShadows: false,
         }),
+        water,
       )
     }
-    // причал поперёк гавани — те же блоки; на нём фонари и кнехты
+    // колокол у ворот на левом молу: две сваи, перекладина, колокол на подвесе
+    {
+      const bx = HARBOR.x - half
+      const bz = HARBOR.z + BELL.at
+      for (const dx of [-0.55, 0.55]) put(piling, "harbor-bell-post", [bx + dx, top + 0.3 * 1.3, bz], [1.3, 1.3, 1.3])
+      const beamY = top + 1.6 * 1.3
+      const wood = Material.lit({ color: LOOK.wood, roughness: 0.9 })
+      const bronze = Material.lit({ color: LOOK.bronze, roughness: 0.4, metallic: 0.3, emissive: LOOK.bronzeGlow })
+      scene.add(Mesh.box({ name: "harbor-bell-beam", position: [bx, beamY, bz], scale: [1.5, 0.16, 0.2], material: wood, castShadows: false }))
+      const bell = new Node()
+      bell.name = "harbor-bell"
+      bell.position = [bx, beamY - 0.08, bz]
+      bell.add(
+        Mesh.cylinder({ name: "harbor-bell-body", radiusTop: 0.17, radiusBottom: 0.36, edges: 12, position: [0, -0.34, 0], scale: [1, 0.56, 1], material: bronze, castShadows: false }),
+        Mesh.sphere({ name: "harbor-bell-crown", radius: 0.17, position: [0, -0.07, 0], material: bronze, castShadows: false }),
+        Mesh.sphere({ name: "harbor-bell-tongue", radius: 0.08, position: [0, -0.62, 0], material: wood, castShadows: false }),
+      )
+      scene.add(bell)
+      this.bell = bell
+    }
+    // причал поперёк гавани — каменные блоки; на нём фонари, кнехты и бочки
     const qw = HARBOR.width + 8
     const qn = Math.ceil(qw / 2.04)
     for (let i = 0; i < qn; i++)
-      put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44])
-    const top = MOLE.y + 1.2
+      put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44], 0, quayStone)
+    const face = HARBOR.z + len - 0.25
+    const barrels = new InstancedMesh(Geometry.cylinder({ radius: 0.3, edges: 10 }), BARRELS.length, {
+      name: "harbor-barrels",
+      material: Material.lit({ color: LOOK.barrel, roughness: 0.85 }),
+      castShadows: false,
+    })
+    BARRELS.forEach(([bx, bz, yaw], i) => barrels.setAt(i, { position: [HARBOR.x + bx, top + 0.4, face + bz], rotation: Quat.fromEuler(0, yaw, 0), scale: [1, 0.8, 1] }))
+    scene.add(barrels.commit())
     // кнехты — между местами лодок у причала (места — `ships.ts`, через 2,3 м от середины), фонари — на
     // концах причала за молами: камера смотрит сверху, фонарь над водой гавани лёг бы на лодки
     for (const dx of [-1.15, 1.15]) put(bollard, "harbor-bollard", [HARBOR.x + dx, top, HARBOR.z + len], [1.8, 1.8, 1.8])
@@ -363,6 +470,17 @@ export class Bay extends System<"bay"> {
         m.material.color = LOOK.lampWarm + hex2(140 + 115 * g)
         m.scale = 1 + g * 1.5
       }
+    }
+    // свет входа на воде — над гребнем волны (в шторм волна иначе его закрывает)
+    for (const w of this.waterGlows) {
+      const p = w.position
+      w.position = [p.x, waveAt(p.x, p.z, nightTime.value, weather.value.wind).y + 0.2, p.z]
+    }
+    // колокол: качнулся на приход корабля и затихает
+    if (this.bell && this.bellSwing > 0) {
+      this.bellSwing = Math.max(0, this.bellSwing - Math.min(dt, 0.1) / BELL.fade)
+      const a = BELL.amp * this.bellSwing * this.bellSwing * Math.sin((1 - this.bellSwing) * BELL.fade * BELL.hz * Math.PI * 2)
+      this.bell.eulerAngles = [0, 0, a]
     }
   }
 }

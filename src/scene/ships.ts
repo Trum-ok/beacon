@@ -359,6 +359,9 @@ const DOCK_SLOTS: [number, number][] = [[-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1]
 const DOCK_ROTATE = [2, 3]
 /** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
 const DOCK = { bow: 0.35, row: 3.8 }
+/** Светлая кромка пены у каждого места (кольцо чуть шире лодки): силуэты у причала не слипаются и в
+ *  шторм. Свободное место — бледный след, занятое — светлое; тёплый огонь на мачте у стоящих. */
+const DOCK_RIM = { scale: [3.8, 1, 6.2] as [number, number, number], idle: 16, busy: 200, lantern: "#ffc764" }
 
 /** Палитра пака (8 × 4 клетки, `CBP_Palette`) с тёмным корпусом: белые борта и мачта — в тёмный
  *  сланец, красный — глубже, окна — тёплый свет. Силуэт лодки тёмный на светлой воде и в пятне луча. */
@@ -573,6 +576,9 @@ export class Ships extends System<"ships"> {
   private boatKit!: Kit
   private rowKit!: Kit
   private oarKit!: Kit
+  /** Кромки пены мест у причала (по `DOCK_SLOTS`), их «занятость» 0…1 и последняя записанная прозрачность. */
+  private rims: Mesh[] = []
+  private rimSeen: number[] = []
   /** Свободные узлы пулов: спавн, крушение и шлюпка посреди ночи не создают ни мешей, ни материалов. */
   private freeRigs: Record<ShipKind, Rig[]> = { fishing: [], cargo: [] }
   private freeLives: Life[] = []
@@ -588,6 +594,7 @@ export class Ships extends System<"ships"> {
     this.mats = {
       lanternLost: Material.unlit({ color: LOOK.lanternLost }),
       lanternLit: Material.unlit({ color: LOOK.lanternLit }),
+      lanternDock: Material.unlit({ color: DOCK_RIM.lantern }),
       glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
       lifeLamp: Material.unlit({ color: LOOK.lifeLamp }),
@@ -610,6 +617,7 @@ export class Ships extends System<"ships"> {
     for (let i = 0; i < POOL.schooners; i++) this.freeRigs.cargo.push(this.newRig("cargo"))
     for (let i = 0; i < POOL.lifeboats; i++) this.freeLives.push(this.newLife())
     for (let i = 0; i < POOL.splashes; i++) this.freeSplashes.push(this.newSplash())
+    this.buildDock()
     const fxMat = (): Material => Material.unlit({ color: LOOK.flash + "00", transparent: true })
     this.fx = {
       burst: Mesh.sphere({ name: "flash-burst", radius: 1, material: fxMat(), castShadows: false }),
@@ -1077,6 +1085,50 @@ export class Ships extends System<"ships"> {
     return dock < n ? dock : DOCK_ROTATE[(dock - n) % DOCK_ROTATE.length]
   }
 
+  /** Центр места у причала (для лодки — длина у причала `3,69 × dockSize`; у шхуны та же). */
+  private slotCenter(slot: number, len = 3.69 * BOAT.dockSize): { x: number; z: number } {
+    const [dx, row] = DOCK_SLOTS[slot]
+    return { x: GATE.x + dx, z: GATE.z + HARBOR.moleLen - 0.25 - DOCK.bow - len / 2 - row * DOCK.row }
+  }
+
+  /** Кромки пены у мест причала — по одной на место, на ночь не пересоздаются. */
+  private buildDock(): void {
+    const tex = foamTexture(0.16)
+    DOCK_SLOTS.forEach((_, i) => {
+      const c = this.slotCenter(i)
+      const rim = Mesh.plane({
+        name: "dock-rim",
+        normal: [0, 1, 0],
+        position: [c.x, 0.1, c.z],
+        scale: DOCK_RIM.scale,
+        material: Material.unlit({ color: "#ffffff" + hex2(DOCK_RIM.idle), map: tex, transparent: true }),
+        castShadows: false,
+      })
+      this.rims.push(rim)
+      this.rimSeen.push(DOCK_RIM.idle)
+      this.scene.add(rim)
+    })
+  }
+
+  /** Кромки мест: над гребнем волны, светлеют, когда лодка встала на место. */
+  private drawDock(t: number, wind: number): void {
+    const busy = this.rims.map(() => 0)
+    for (const b of this.boats) {
+      if (b.info.state !== "docked" || b.dock < 0 || !b.rig || this.displaced(b)) continue
+      const s = this.slotOf(b.dock)
+      const c = this.slotCenter(s)
+      busy[s] = Math.max(busy[s], Math.max(0, Math.min(1, 1 - (Math.hypot(b.x - c.x, b.z - c.z) - 0.5) / 3)))
+    }
+    this.rims.forEach((rim, i) => {
+      const p = rim.position
+      rim.position = [p.x, waveAt(p.x, p.z, t, wind).y + 0.12, p.z]
+      const a = Math.round((DOCK_RIM.idle + (DOCK_RIM.busy - DOCK_RIM.idle) * busy[i]) / 8) * 8
+      if (a === this.rimSeen[i]) return
+      this.rimSeen[i] = a
+      rim.material.color = "#ffffff" + hex2(a)
+    })
+  }
+
   /** Его место занял пришедший позже: гаснет (`BOAT.leave` с) и уходит со сцены. */
   private displaced(b: Boat): boolean {
     if (b.dock < 0) return false
@@ -1202,6 +1254,7 @@ export class Ships extends System<"ships"> {
         lb.oars.forEach((o, i) => (o.eulerAngles = [0, 28 * stroke * (i % 2 ? -1 : 1), -10 + 10 * Math.cos(this.t * 5)]))
       }
     }
+    this.drawDock(t, wind)
   }
 
   /** Лодка с узлами: позиция и поворот — каждый кадр (качается в такт воде, у причала тоже — иначе в
@@ -1257,6 +1310,8 @@ export class Ships extends System<"ships"> {
       r.lantern.material = steady ? this.mats.lanternLit : sig ? this.mats.lanternSignal : this.mats.lanternLost
       r.glow.material = steady ? this.mats.glowLit : sig ? this.mats.glowSignal : this.mats.glowLost
       r.flag.visible = look === "docked"
+      // у причала огонь на мачте тёплый — гавань светится домашним светом
+      if (look === "docked") r.lantern.material = this.mats.lanternDock
     }
     // сигнал (#108) — фонарь на мачте мигает тёплым, ореол-сфера раздувается на каждой вспышке, над мачтой —
     // луч-«вспых»; вокруг фонаря расходится и гаснет кольцо. Ответил — кольцо схлопывается в фонарь, огонь
