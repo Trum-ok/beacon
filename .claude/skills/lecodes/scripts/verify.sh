@@ -14,7 +14,7 @@
 # Вьюпорт кадра — ландшафт 844×390 («Маяк» горизонтальное); другой — VERIFY_SIZE=390x844.
 # Вьюпорт тестов задаёт сам flow-файл (`"width": 844, "height": 390` в конверте).
 # На машине одновременно не больше VERIFY_SLOTS (2) прогонов verify и lq.sh — остальные ждут слот
-# (slot.sh).
+# (slot.sh). Процесс test или кадр без результата за VERIFY_TIMEOUT (600) с убивается — красный.
 
 export LECODES_YES=1 NO_COLOR=1
 size="${VERIFY_SIZE:-844x390}"
@@ -34,6 +34,9 @@ SERVER_FLOWS="dawn*"
 # изредка не успевали (замер прошлой игры: 2/13 прогонов против 0/8 при 2).
 GROUPS_MAX=2
 PAR_MIN=4         # меньше flow — один процесс (запуск процесса ~2 с)
+# Предел на процесс `lecodes test` и на кадр, с. Бывает, test висит при 0% CPU (вместе с chisel) и
+# держит слот очереди всех сессий; полный прогон обычно укладывается в 2–4 мин.
+LIMIT="${VERIFY_TIMEOUT:-600}"
 
 # Корень узнаём по main.ts (он в git): в свежем ворктри .lecodes/ ещё нет — его создаст update ниже.
 if [ ! -f main.ts ] && [ ! -d .lecodes ] && [ ! -f app.json ]; then
@@ -113,6 +116,24 @@ changed_flows() {
   done | sort -u
 }
 
+# Убить процесс со всеми потомками (lecodes → node → chisel): сначала дети, потом он сам.
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1"); do kill_tree "$c"; done
+  kill "$1" 2>/dev/null
+}
+
+# watchdog <pid> <лог> — фоном: через $LIMIT с процесс ещё жив → причина в <лог>.timeout (не в сам
+# лог: процесс пишет в него со своей позиции и затёр бы строку), дерево убито.
+# Pid сторожа — в $wd_pid; после `wait` процесса сторожа снять: kill_tree $wd_pid.
+watchdog() {
+  ( sleep "$LIMIT"
+    kill -0 "$1" 2>/dev/null || exit 0
+    echo "✗ нет результата за $LIMIT с (VERIFY_TIMEOUT) — завис, процесс убит" > "$2.timeout"
+    kill_tree "$1" ) &
+  wd_pid=$!
+}
+
 is_server() {
   local p
   for p in $SERVER_FLOWS; do
@@ -147,6 +168,7 @@ if [ $png = 1 ]; then
   if [ -n "$host" ]; then bash .claude/skills/lecodes-3d/scripts/desktop-shaders.sh || exit 2; fi
   lecodes render $host --timeout 45000 --width "${size%x*}" --height "${size#*x}" --png tests/.shots/verify.png > "$tmp/render.log" 2>&1 &
   render_pid=$!
+  watchdog $render_pid "$tmp/render.log"; render_wd=$wd_pid
 fi
 
 # тесты: группы → процессы `lecodes test` (каждый со своей папкой кадров)
@@ -170,7 +192,7 @@ elif [ $tests_mode = list ]; then
     [ ${#groups[@]} = 1 ] && groups=("tests/.artifacts ${groups[0]#* }")
   fi
 fi
-pids=()
+pids=(); wds=()
 for ((g = 0; g < ${#groups[@]}; g++)); do
   read -r art names <<< "${groups[g]}"
   [ "$art" != tests/.artifacts ] && rm -rf "$art"
@@ -181,6 +203,7 @@ for ((g = 0; g < ${#groups[@]}; g++)); do
     lecodes test $names --artifacts "$art" > "$tmp/test.$g.log" 2>&1 &
   fi
   pids+=($!)
+  watchdog $! "$tmp/test.$g.log"; wds+=($wd_pid)
 done
 
 if wait $tsc_pid; then ok+=("tsc")
@@ -190,13 +213,14 @@ passed=0; failed=0; tfail=0
 for ((g = 0; g < ${#groups[@]}; g++)); do
   read -r art names <<< "${groups[g]}"
   wait "${pids[g]}"; rc=$?
+  kill_tree "${wds[g]}"
   log="$tmp/test.$g.log"
   p=$(grep -oE '[0-9]+ passed' "$log" | tail -1 | grep -oE '[0-9]+'); passed=$((passed + ${p:-0}))
   f=$(grep -oE '[0-9]+ failed' "$log" | tail -1 | grep -oE '[0-9]+'); failed=$((failed + ${f:-0}))
   if [ $rc != 0 ]; then
     tfail=1
     if [ $tests_mode = args ]; then printf '\n── lecodes test %s\n' "$*"; else printf '\n── lecodes test%s\n' "${names:+ $names}"; fi
-    grep -v '^\[gl-lite\]' "$log" | tail -60; echo "✗ тесты упали (кадры: $art/)"
+    grep -v '^\[gl-lite\]' "$log" | tail -60; cat "$log.timeout" 2>/dev/null; echo "✗ тесты упали (кадры: $art/)"
   fi
 done
 if [ ${#groups[@]} -gt 0 ]; then
@@ -206,8 +230,9 @@ if [ ${#groups[@]} -gt 0 ]; then
 fi
 
 if [ $png = 1 ]; then
-  if wait "$render_pid"; then ok+=("render ${host:-headless} $size → tests/.shots/verify.png")
-  else printf '\n── render %s → tests/.shots/verify.png\n' "${host:-headless}"; tail -20 "$tmp/render.log"; echo "✗ render упал"; fail=1; fi
+  wait "$render_pid"; rc=$?; kill_tree "$render_wd"
+  if [ $rc = 0 ]; then ok+=("render ${host:-headless} $size → tests/.shots/verify.png")
+  else printf '\n── render %s → tests/.shots/verify.png\n' "${host:-headless}"; tail -20 "$tmp/render.log"; cat "$tmp/render.log.timeout" 2>/dev/null; echo "✗ render упал"; fail=1; fi
 fi
 
 [ ${#ok[@]} -gt 0 ] && printf '✓ %s\n' "${ok[@]}"

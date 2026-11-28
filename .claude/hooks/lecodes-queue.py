@@ -19,6 +19,7 @@ PAT = re.compile(
     r"(?:npx\s+(?:-y\s+)?)?"
     r"(?:\S*/)?lecodes\s+(render|test)\b"
 )
+QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
 
 
 def main() -> None:
@@ -31,7 +32,9 @@ def main() -> None:
     cmd = (data.get("tool_input") or {}).get("command") or ""
     if "lq.sh" in cmd:
         return
-    m = PAT.search(cmd)
+    # Строки в кавычках — аргументы (шаблон grep, сообщение коммита), не команды: `|` в них не конвейер.
+    bare = QUOTED.sub("''", cmd)
+    m = PAT.search(bare)
     if not m:
         return
     sub = m.group(1)
