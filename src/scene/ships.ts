@@ -52,11 +52,12 @@ const BOAT = {
   dropUp: 7,
   dropOut: 3.2,
   dropLife: 1.3,
-  /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) у берега; к горизонту
-   *  крупнее — ×(1 + farScale) у дальнего края: силуэт читается и там. */
+  /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) — один на всём заливе: дальний
+   *  корабль мельче ближнего, как велит перспектива. Различим он огнями: фонарь и ореол к дальнему краю
+   *  крупнее — ×(1 + farLight) (корпус не растёт). */
   size: 1.8,
   lifeboatSize: 3.4,
-  farScale: 0.9,
+  farLight: 0.9,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
   dockSize: 0.95,
   /** с — гаснет у причала, когда место занял новый (входящему туда идти дольше — не налезают). */
@@ -1143,7 +1144,7 @@ export class Ships extends System<"ships"> {
         const lw = waveAt(p.x, p.z, t, wind)
         const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + 3
         lb.node.position = [p.x, lw.y, p.z]
-        lb.node.scale = BOAT.lifeboatSize * (1 + BOAT.farScale * farK(p.z))
+        lb.node.scale = BOAT.lifeboatSize
         lb.node.eulerAngles = [deg(lw.pitch), deg(Math.atan2(GATE.x - p.x, tz - p.z)), deg(lw.roll)]
         // вёсла: гребок ~0,8 Гц, вперёд-назад и чуть из воды
         const stroke = Math.sin(this.t * 5)
@@ -1171,10 +1172,12 @@ export class Ships extends System<"ships"> {
     const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
     r.node.position = [b.x, y - 0.8 * fade, b.z]
     r.node.eulerAngles = [pitch, deg(b.h), roll]
-    // к горизонту крупнее — силуэт лодки и огонёк видно и у дальнего края; у ворот — уже к размеру
-    // у причала (внутрь входит маленькой — не налезает на стоящих у молов)
+    // корпус — одного размера на всём заливе (перспектива сама делает дальний мельче); у ворот — уже к
+    // размеру у причала (внутрь входит маленькой — не налезает на стоящих у молов)
     const cargo = b.info.kind === "cargo"
-    const open = (cargo ? SCH.size : BOAT.size) * (1 + BOAT.farScale * farK(b.z))
+    const open = cargo ? SCH.size : BOAT.size
+    // огни дальнего крупнее — его видно у горизонта светом, а не размером корпуса
+    const lf = 1 + BOAT.farLight * farK(b.z)
     const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + GATE_RADIUS) / GATE_RADIUS)) : 0
     const sc = (open + ((cargo ? SCH.dockSize : BOAT.dockSize) - open) * inK) * (1 - 0.6 * fade)
     if (sc !== seen.scale) r.node.scale = seen.scale = sc
@@ -1207,8 +1210,8 @@ export class Ships extends System<"ships"> {
     const ackK = b.ack / BOAT.ack
     const ph = sig ? ((this.t * BOAT.signalHz) % 1) / BOAT.signalOn : 1
     const puff = sig && ph < 1 ? Math.sin(Math.PI * Math.sqrt(ph)) : 0
-    const gs = 1 + 2.6 * ackK
-    const ls = sig ? 1.7 + 0.5 * puff : 1 + 1.2 * ackK
+    const gs = (1 + 2.6 * ackK) * lf
+    const ls = (sig ? 1.7 + 0.5 * puff : 1 + 1.2 * ackK) * lf
     if (gs !== seen.gs) r.glow.scale = seen.gs = gs
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
     const flareOn = sig && on
@@ -1220,7 +1223,7 @@ export class Ships extends System<"ships"> {
     if (flareOn) r.flare.scale = [1, 0.75 + 0.5 * puff, 1]
     if (flareOn) {
       // ореол — плоскостью к камере (она неподвижна, смотрит к −z): снимаем курс лодки
-      const hs = BOAT.signalHalo * (0.8 + 0.4 * puff)
+      const hs = BOAT.signalHalo * (0.8 + 0.4 * puff) * lf
       r.halo.scale = [hs, hs, 1]
       r.halo.eulerAngles = [0, -deg(b.h), 0]
     }

@@ -3,10 +3,13 @@
 // всплывает, пускает фонтан и уходит, показав хвост, и стайка дельфинов прыгает дугами. В тумане и шторм
 // их не видно (и не до них), в паузе всё стоит. Формы — простые (капли-сферы, пластины), без теней;
 // брызги — пул сфер, летят по баллистике и тают (уменьшаются), пенный круг расходится и уходит под воду.
+// Место сцены выбирается в момент старта вдали от кораблей, скал и ворот (`pick`): кит не выныривает
+// из корпуса и не падает на него.
 import { clock } from "../core/clock"
 import { bus, evt, type Stage } from "../core/events"
 import { phase, stage } from "../core/state"
-import { foamTexture, rng } from "./bay"
+import { foamTexture, GATE, GATE_RADIUS, rng, rocks } from "./bay"
+import { boatsNow } from "./ships"
 
 /** Расписание и места сцен. Время — игровые секунды ночи; x, z — метры (z < 0 — к горизонту). */
 export const SEA = {
@@ -25,9 +28,32 @@ export const SEA = {
   /** Пул брызг и гравитация, м/с². */
   drops: 40,
   gravity: 14,
+  /** Место сцены выбирается в момент старта: из `tries` мест по сиду (в полосе своего этапа, обе стороны)
+   *  — то, где путь зверя дальше всего от кораблей (с их ходом на время сцены), скал и ворот гавани.
+   *  `clear`, м — от центра зверя до центра корабля: хватает, чтобы кит (~18 м) не задел корпус. */
+  tries: 16,
+  clear: { breach: 16, spout: 16, dolphins: 9 } as Record<Kind, number>,
+  /** м — насколько меньше зазор до неподвижного (скалы, ворота гавани), чем до корабля. */
+  still: 6,
 }
 
 type Kind = "breach" | "spout" | "dolphins"
+
+/** Где центр зверя через `t` с от начала сцены: тот же путь, что рисуют `breach` / `spout` / `leap`. */
+const pathAt = (kind: Kind, x: number, z: number, dir: number, t: number): [number, number] => {
+  if (kind === "dolphins") {
+    const D = SEA.dolphins
+    const along = Math.min(t / D.time, D.hops) * D.len
+    return [x + dir * along, z]
+  }
+  const yaw = ((kind === "breach" ? 70 : 80) * dir * Math.PI) / 180
+  const fwd = kind === "breach" ? SEA.breach.drift * Math.min(1, t / SEA.breach.time) : 1.1 * t
+  return [x + Math.sin(yaw) * fwd, z + Math.cos(yaw) * fwd]
+}
+
+/** с — сколько сцена занимает воду. */
+const lasts = (kind: Kind): number =>
+  kind === "breach" ? SEA.breach.time + 0.5 : kind === "spout" ? SEA.spout.end : SEA.dolphins.hops * SEA.dolphins.time + SEA.dolphins.stagger * SEA.dolphins.n
 
 const LOOK = {
   back: "#1e2a46",
@@ -39,7 +65,8 @@ const LOOK = {
 
 type Drop = { m: Mesh; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number }
 type Rig = { yaw: Node; pitch: Node; roll: Node }
-type Scene_ = { kind: Kind; t: number; x: number; z: number; dir: number; done: boolean; flags: Set<string> }
+type Scene_ = { kind: Kind; t: number; x: number; z: number; dir: number; done: boolean; flags: Set<string>; near: number }
+type Spot = { x: number; z: number; dir: number }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 const range = (r: () => number, [a, b]: number[]): number => lerp(a, b, r())
@@ -55,9 +82,12 @@ export class SeaLife extends System<"sea-life"> {
   private ring!: Mesh
   private ringT = -1
   private ringAt = { x: 0, z: 0, size: 1 }
-  private queue: { at: number; kind: Kind; x: number; z: number; dir: number; stage: Stage }[] = []
+  private queue: { at: number; kind: Kind; spots: Spot[]; stage: Stage }[] = []
   private now: Scene_ | null = null
   private t = 0
+  /** Где корабли были кадр назад — отсюда их ход (м/с), чтобы предсказать, куда придут за сцену. */
+  private prev = new Map<number, { x: number; z: number }>()
+  private vel = new Map<number, { vx: number; vz: number }>()
   /** Разброс брызг — тоже по сиду: та же ночь кадр в кадр. */
   private fx: () => number = rng(1)
 
@@ -131,19 +161,77 @@ export class SeaLife extends System<"sea-life"> {
   /** Новая ночь: расписание сцен по сиду; всё спрятать. */
   private reset(seed: number): void {
     const r = rng(seed * 48271 + 3)
-    // сцены — по бокам залива и движутся наружу: середину держат корабли и луч
+    const alt = rng(seed * 69621 + 11)
+    // сцены — по бокам залива и движутся наружу: середину держат корабли и луч. Мест несколько: какое
+    // свободно от кораблей — решается в момент старта (`pick`)
     this.queue = SEA.plan.map((p) => {
       const at = range(r, p.at)
       const kind = p.kinds[Math.floor(r() * p.kinds.length) % p.kinds.length]
       const side = r() < 0.5 ? -1 : 1
-      return { at, kind, x: range(r, p.x) * side, z: range(r, p.z), dir: side, stage: p.stage }
+      const spots: Spot[] = [{ x: range(r, p.x) * side, z: range(r, p.z), dir: side }]
+      for (let i = 1; i < SEA.tries; i++) {
+        // поровну на обе стороны, начиная с противоположной
+        const s = i % 2 ? -side : side
+        spots.push({ x: range(alt, p.x) * s, z: range(alt, p.z), dir: s })
+      }
+      return { at, kind, spots, stage: p.stage }
     })
     // две сцены в дождь — разные
     if (this.queue.length >= 3 && this.queue[1].kind === this.queue[2].kind) this.queue[2].kind = this.queue[1].kind === "spout" ? "dolphins" : "spout"
     this.fx = rng(seed * 16807 + 29)
     this.now = null
     this.t = 0
+    this.prev.clear()
+    this.vel.clear()
     this.hideAll()
+  }
+
+  /** Ход кораблей за кадр: по нему `pick` предсказывает, где они будут во время сцены. */
+  private trackBoats(dt: number): void {
+    const seen = new Set<number>()
+    for (const b of boatsNow) {
+      seen.add(b.id)
+      const p = this.prev.get(b.id)
+      if (p) this.vel.set(b.id, { vx: (b.x - p.x) / dt, vz: (b.z - p.z) / dt })
+      this.prev.set(b.id, { x: b.x, z: b.z })
+    }
+    for (const id of [...this.prev.keys()]) if (!seen.has(id)) (this.prev.delete(id), this.vel.delete(id))
+  }
+
+  /** Насколько близко (м) к кораблю, скале или воротам подойдёт зверь на этом месте за всю сцену. */
+  private clearance(kind: Kind, s: Spot): number {
+    const T = lasts(kind)
+    let near = Infinity
+    for (let t = 0; t <= T + 1e-6; t += 0.5) {
+      const [x, z] = pathAt(kind, s.x, s.z, s.dir, t)
+      for (const b of boatsNow) {
+        const v = this.vel.get(b.id) ?? { vx: 0, vz: 0 }
+        near = Math.min(near, Math.hypot(x - (b.x + v.vx * t), z - (b.z + v.vz * t)))
+      }
+      // скала и ворота стоят на месте — им хватает меньшего зазора, чем идущему кораблю
+      for (const k of rocks) near = Math.min(near, Math.hypot(x - k.x, z - k.z) - k.r + SEA.still)
+      near = Math.min(near, Math.hypot(x - GATE.x, z - GATE.z) - GATE_RADIUS + SEA.still)
+    }
+    return near
+  }
+
+  /** Первое по сиду место, где зверь не подходит к кораблям ближе `SEA.clear`; нет такого — самое
+   *  свободное. Корабли и сид те же → то же место: ночь кадр в кадр. */
+  private pick(kind: Kind, spots: Spot[]): { spot: Spot; clear: number } {
+    let best = { spot: spots[0], clear: -Infinity }
+    for (const spot of spots) {
+      const clear = this.clearance(kind, spot)
+      if (clear >= SEA.clear[kind]) return { spot, clear }
+      if (clear > best.clear) best = { spot, clear }
+    }
+    return best
+  }
+
+  /** Самое близкое за сцену расстояние от зверя до корабля — в лог в конце сцены (`near=`). */
+  private nearest(s: Scene_): void {
+    if (s.t > lasts(s.kind)) return
+    const [x, z] = pathAt(s.kind, s.x, s.z, s.dir, s.t)
+    for (const b of boatsNow) s.near = Math.min(s.near, Math.hypot(x - b.x, z - b.z))
   }
 
   private hideAll(): void {
@@ -196,13 +284,15 @@ export class SeaLife extends System<"sea-life"> {
     if (dt <= 0) return
     if (phase.value === "night") {
       this.t += dt
+      this.trackBoats(dt)
       const next = this.queue[0]
       if (!this.now && next && this.t >= next.at) {
         this.queue.shift()
         // этап уже другой (ускорение, ранний рассвет) — сцену пропускаем
         if (stage.value === next.stage) {
-          this.now = { kind: next.kind, t: 0, x: next.x, z: next.z, dir: next.dir, done: false, flags: new Set() }
-          evt("sea", next.kind, "x=" + Math.round(next.x), "z=" + Math.round(next.z))
+          const { spot, clear } = this.pick(next.kind, next.spots)
+          this.now = { kind: next.kind, t: 0, x: spot.x, z: spot.z, dir: spot.dir, done: false, flags: new Set(), near: Infinity }
+          evt("sea", next.kind, "x=" + Math.round(spot.x), "z=" + Math.round(spot.z), "clear=" + Math.round(Math.min(clear, 99)))
         }
       }
     } else if (this.now) {
@@ -217,7 +307,9 @@ export class SeaLife extends System<"sea-life"> {
       if (s.kind === "breach") this.breach(s)
       else if (s.kind === "spout") this.spout(s)
       else this.leap(s)
+      this.nearest(s)
       if (s.done) {
+        evt("sea", "end", s.kind, "near=" + Math.round(Math.min(s.near, 99)))
         this.now = null
         this.whale.yaw.visible = false
         for (const d of this.dolphins) d.yaw.visible = false
