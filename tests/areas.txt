@@ -13,6 +13,7 @@ src/core/*              *
 # сценарии guide/hold из device/input.ts ведут ships, sound, weather, gulls
 src/device/*            smoke input night beam ships sound weather gulls video*
 src/device/haptics.ts   sound
+src/device/torch.ts     flash sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport gulls
 src/scene/bay.ts        ships night video*
@@ -30,7 +31,7 @@ src/ui/coach.ts         coach
 src/scene/marks.ts      coach schooner
 src/ui/start.ts         intro intro-skip input beam viewport
 src/ai/*                dawn*
-src/audio/*             smoke sound
+src/audio/*             smoke sound glass
 assets/audio/*          smoke sound
 src/scene/gulls.ts      gulls sound
 src/scene/glass.ts      glass

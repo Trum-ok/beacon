@@ -1,6 +1,6 @@
 # device — ввод луча, жизненный цикл, датчики, вибрация
 
-Импортирует только `core/`. Подключено в `src/boot.ts`: system `Input`, `installLifecycle()`, `installHaptics()`.
+Импортирует только `core/`. Подключено в `src/boot.ts`: system `Input`, `installLifecycle()`, `installHaptics()`, `installTorch()`.
 
 ## Карта
 
@@ -12,6 +12,7 @@
 | `keys.ts` | клавиши разработки и тестов | `onKeyDown(fn)` |
 | `lifecycle.ts` | `app` pause / resume, keep-awake экрана | `installLifecycle`; шлёт `pause`, `resume` |
 | `haptics.ts` | единственный вызов `device.vibrate`, вибрация на события шины | `haptic(style, why)`, `installHaptics` |
+| `torch.ts` | фонарик телефона (плагин `torch`): вспышка на `reply`, мигание на `lightning` | `installTorch` |
 
 Подробно — ниже; дальше сценарии во flow, лог, тесты.
 
@@ -46,6 +47,14 @@
   `installHaptics()` — вибрация на события шины: `ship` → `lit` — `selection` (не чаще раза в 2,5
   игровых с на корабль), `docked` — `success`, `wrecked` — `heavy`; `warn` — `warning`; `lightning` —
   `thud`; `crank` — `light`. Звук на те же события — `audio/cues.ts`.
+- `torch.ts` — `installTorch()` (#104): настоящий фонарик на обороте телефона. `reply` (и мимо тоже) — вспышка
+  `TORCH.replyMs` на полном уровне; `lightning` — мигание `lightningMinMs…lightningMaxMs` по силе, уровень —
+  сила. Не чаще `TORCH.minGap` игровых с; гасим по игровым часам (`nightTime`), поэтому лог
+  детерминирован. Гаснет на `pause`, `dawn`, `night`; ошибка `busy` / `failed` — до конца ночи не трогаем
+  (`unavailable` — перегрев на iOS — просто пропуск). Нет `Torch.supported` или `available()` = false
+  (веб, desktop, headless, симулятор) — светодиод не трогаем, лог намерений пишется. Выключатель —
+  `TORCH.enabled` в `core/controls.ts`. В le.codes-viewer плагин есть всегда; для своей сборки — `"plugins":
+  { "torch": "*" }` в `app.json`.
 - `tilt.ts` — чистые помощники наклона: `startMotion(interval)`, `aim(q)` → `{yaw, pitch, flat}`,
   `deadzone`, `softLimit`, `wrapDeg`, `deg`. Ориентация заперта в landscape — пересчёта осей не нужно.
 
@@ -89,6 +98,8 @@
 
 - `[evt] input <tilt|finger|script <имя>>` — смена источника;
 - `[evt] tilt zero` — снят «ноль» наклона; `[evt] tilt on|off available= enabled=` — датчик включился / нет; `[evt] tilt idle no-data|flat` — 2 с без годного отсчёта (нет данных / телефон плашмя);
+- `[evt] torch unsupported|available|off-by-config` — есть ли фонарик; `[evt] torch on reply|lightning <уровень>`,
+  `[evt] torch off done|pause|dawn|night` — вспышка (по ним ролик рисует свет у телефона); `[evt] torch failed <код>`;
 - `[evt] haptic <стиль> <повод>` — каждый импульс вибрации (`lit`, `docked`, `wrecked`, `warn`, `lightning`, `crank`, `reply`, `wipe`);
 - `[evt] spot x=… z=…` (м, 1 знак) — пятно сдвинулось больше 2 м с прошлой строки или встало на цель;
 - `[evt] aim u=… v=… yaw=… pitch=… x=… z=…` — каждый кадр сценария с `logAim` (`video`): прицел,
@@ -106,4 +117,6 @@
 стоят после явных `frames` (на desktop expect не ждёт кадров), опорные кадры `video-*.png` (на desktop
 ночь начинается раньше относительно шагов — кадр `video-flash` там мимо вспышки); плотная
 PNG-последовательность для ролика, дорожка событий и проверка детерминизма — `_raw/video/README.md`.
-`sound` — `[evt] haptic …` на события ночи (вместе со звуком). Ощущение вибрации — только на телефоне (#6).
+`flash` — `[evt] torch unsupported` (headless) и `torch on reply` на вспышку; `sound` — `torch on lightning` и
+`torch off` после молнии. Что светодиод правда вспыхивает и гаснет в паузе (и в сборке из LeStore) — только
+на телефоне. `sound` — `[evt] haptic …` на события ночи (вместе со звуком). Ощущение вибрации — только на телефоне (#6).

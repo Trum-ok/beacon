@@ -4,11 +4,13 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "frames": 1, "expect": { "log": "[evt] torch unsupported" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "Digit5", "ms": 16, "expect": { "log": "[evt] night 7" } },
     { "frames": 10, "expect": { "log": "[evt] ship 1 lost x=-11.9 z=-79.0" } },
     { "frames": 362, "expect": { "log": "[evt] signal 1 x=" }, "screenshot": "flash-signal.png" },
     { "frames": 12, "expect": { "log": "[evt] reply miss" } },
+    { "frames": 1, "expect": { "log": "[evt] torch on reply 1" } },
     { "frames": 4, "screenshot": "flash-miss.png" },
     { "frames": 46, "expect": { "log": "[evt] reply 1 x=" } },
     { "frames": 1, "expect": { "log": "[evt] ship 1 lit" } },

@@ -16,7 +16,7 @@
 // зацикленное плавно возвращается. Лог `[evt] sound loop|once|stop|volume <id>` — для flow-тестов;
 // пишется при каждом действительном изменении, даже пока звук заперт.
 import { evt } from "../core/events"
-import { CATALOG, soundDef, type SoundDef } from "./catalog"
+import { busOf, CATALOG, soundDef, type SoundDef } from "./catalog"
 
 /** Имя звука из каталога (`catalog.ts`). Неизвестное — только лог. */
 export type SoundId = string
@@ -78,7 +78,7 @@ class EngineTrack implements Track {
 
   private start(clip: Sound): void {
     if (this.voice?.playing) return
-    this.voice = audio.play(clip, { loop: true, volume: this.volume, bus: "music", priority: 5 })
+    this.voice = audio.play(clip, { loop: true, volume: this.volume, bus: busOf(this.def), priority: 5 })
   }
 
   play(volume: number): void {
@@ -336,7 +336,7 @@ export const sound = {
     if (!audio.supported) return playPooled(id, def, volume)
     void loadClip(id, def).then((clip) => {
       if (paused) return
-      if (clip) audio.play(clip, { volume, fade: opts.fade ?? 0 })
+      if (clip) audio.play(clip, { volume, fade: opts.fade ?? 0, bus: busOf(def) })
       else playPooled(id, def, volume)
     })
   },

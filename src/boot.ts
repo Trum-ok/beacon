@@ -10,6 +10,7 @@ import { Night } from "./core/night"
 import { installHaptics } from "./device/haptics"
 import { Input } from "./device/input"
 import { installLifecycle } from "./device/lifecycle"
+import { installTorch } from "./device/torch"
 import { Bay } from "./scene/bay"
 import { Beam } from "./scene/beam"
 import { Finale } from "./scene/finale"
@@ -54,6 +55,7 @@ export const boot = (): void => {
   // слушатели и виджеты — после систем, которые они слушают
   installSound(scene) // разблокировка звука первым касанием, тишина при сворачивании
   installHaptics() // вибрация на события шины
+  installTorch() // фонарик телефона: вспышка на ответ сигналу и молнию
   installDawnNotes() // рассвет → записки ИИ или фоллбэк → `dawnNotes`
   installLifecycle() // pause / resume → ночь встаёт / «продолжить»
   mountHud(scene)

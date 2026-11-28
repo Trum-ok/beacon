@@ -165,6 +165,20 @@ export const GLASS = {
   radiusLoss: 0.3,
 }
 
+/** Фонарик телефона (#104, `device/torch.ts`): вспыхивает на ответ сигналу и мигает на молнию. */
+export const TORCH = {
+  /** Выключатель целиком: false — фонарик не трогаем вовсе. */
+  enabled: true,
+  /** мс — вспышка на `reply` (полный уровень). */
+  replyMs: 200,
+  /** мс — мигание на молнию: min + сила × (max − min); уровень — сила (не ниже `lightningLevel`). */
+  lightningMinMs: 60,
+  lightningMaxMs: 160,
+  lightningLevel: 0.4,
+  /** с — не чаще одной вспышки за столько (дребезг, нагрев светодиода). */
+  minGap: 0.5,
+}
+
 /** Радиус пятна при заводе `lamp` (0…1) и стекле `glass` (0…1, `core/state.ts`), м: от
  *  `BEAM.radius × dimFloor` до `BEAM.radius`, залитое стекло съедает ещё до `GLASS.radiusLoss`. */
 export const beamRadius = (lamp: number, glass = 0): number =>

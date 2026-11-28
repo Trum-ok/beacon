@@ -15,6 +15,10 @@ export type SoundDef = {
   loop?: true
   /** Короткий звук на AudioPlayer: сколько плееров в пуле (одновременных копий), по умолчанию 2. */
   voices?: number
+  /** Шина микшера (`buses.ts`, #105): `inside` — фонарная комната (лёгкий reverb), `thunder` — гром
+   *  (эхо по силе молнии, глохнет вместе с заливом); без поля — `outside`, залив за стеклом (глохнет, пока
+   *  стекло залито). На AudioPlayer-бэкенде шин нет — там поле ничего не меняет. */
+  bus?: "inside" | "thunder"
 }
 
 export const CATALOG = {
@@ -36,28 +40,31 @@ export const CATALOG = {
   /** Крушение: удар о скалу и треск дерева. */
   wreck: { src: asset("../../assets/audio/wreck.mp3"), volume: 0.9 },
   /** Гром — с задержкой после вспышки (`cues.ts`). */
-  thunder: { src: asset("../../assets/audio/thunder.mp3"), volume: 0.9 },
+  thunder: { src: asset("../../assets/audio/thunder.mp3"), volume: 0.9, bus: "thunder" },
   /** Оборот заводной рукояти: храповик. */
-  ratchet: { src: asset("../../assets/audio/ratchet.mp3"), volume: 0.6, voices: 3 },
+  ratchet: { src: asset("../../assets/audio/ratchet.mp3"), volume: 0.6, voices: 3, bus: "inside" },
   /** Лампа тускнеет: тихий щелчок. */
-  click: { src: asset("../../assets/audio/click.mp3"), volume: 0.6, voices: 1 },
+  click: { src: asset("../../assets/audio/click.mp3"), volume: 0.6, voices: 1, bus: "inside" },
   /** Чайка в луче: один крик «кии-а». */
-  gull: { src: asset("../../assets/audio/gull.mp3"), volume: 0.5, voices: 2 },
+  gull: { src: asset("../../assets/audio/gull.mp3"), volume: 0.35, voices: 2 },
   /** Рассвет: чайки вдали. */
-  gulls: { src: asset("../../assets/audio/gulls.mp3"), volume: 0.8 },
+  gulls: { src: asset("../../assets/audio/gulls.mp3"), volume: 0.6 },
   /** Вспышка фонаря в ответ на сигнал (тап): «пшш-тинь». */
-  flash: { src: asset("../../assets/audio/flash.mp3"), volume: 0.7, voices: 2 },
+  flash: { src: asset("../../assets/audio/flash.mp3"), volume: 0.7, voices: 2, bus: "inside" },
   /** Корабль просит ответа (мигает): два свистка вдали. */
   signal: { src: asset("../../assets/audio/signal.mp3"), volume: 0.55 },
   /** Мах по стеклу фонарной: шорох тряпки и короткий скрип (#90). */
-  wipe: { src: asset("../../assets/audio/wipe.mp3"), volume: 0.55, voices: 3 },
+  wipe: { src: asset("../../assets/audio/wipe.mp3"), volume: 0.55, voices: 3, bus: "inside" },
   /** Стекло залило дождём: капли стучат по стеклу (#90). */
-  drip: { src: asset("../../assets/audio/drip.mp3"), volume: 0.5, voices: 1 },
+  drip: { src: asset("../../assets/audio/drip.mp3"), volume: 0.5, voices: 1, bus: "inside" },
 } satisfies Record<string, SoundDef>
 
 /** Звук, который есть в каталоге. */
 export type KnownSound = keyof typeof CATALOG
 
 /** Неизвестный id — `undefined`: обёртка его только логирует, не играет. */
+/** Имя шины микшера для звука (`SoundDef.bus`, по умолчанию `outside`). */
+export const busOf = (def: SoundDef): "outside" | "inside" | "thunder" => def.bus ?? "outside"
+
 export const soundDef = (id: string): SoundDef | undefined =>
   (CATALOG as Record<string, SoundDef>)[id]
