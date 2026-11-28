@@ -87,8 +87,11 @@
   `spot` — на плане луч там, где его ждёт ввод. Стык: лодка сама идёт к воротам `GATE` (`SAIL`), за ними
   уменьшается и прячется за молами (`[evt] intro boat harbor`); чайка сидит на поручне (`heldPerch` — стайка
   туда не садится), на старте ночи улетает. Касание (`endIntro("skip")`) — сразу стык. Звук — событие `intro`
-  (`dark` / `lamp` / `found` / `gull` / `enter`, `audio/cues.ts`). Первый кадр показывает раму и квад, чтобы их
-  загрузка в GPU прошла до входа. Лог `[evt] intro play ms=14000`, `intro lamp|found|gull|perch|enter ms=…`,
+  (`dark` / `lamp` / `found` / `gull` / `enter`, `audio/cues.ts`). До пролога — загрузка (#130, `loading` = true,
+  экран — `ui/start.ts`): камера на позе 0 мс, рама и квад видны (их загрузка в GPU — под экраном, а не в миг
+  входа), `prepare()` ждёт модели (`shore.ready`, лодка, скала пролога) → `precompileShaders()` → `warmRender()`;
+  не короче `LOADING.min` 0,7 с, не дольше `LOADING.max` 6 с. Лог `[evt] intro loading`,
+  `[evt] intro ready ms=… warm|timeout`, `[evt] intro play ms=14000`, `intro lamp|found|gull|perch|enter ms=…`,
   `intro end|skip`. На повторе («Ещё ночь») пролога нет.
 - `finale.ts` — system `Finale` (после `Intro`): пролёт рассвета. На событие `dawn` камера за `DURATION`
   (~8 с, `Timeline({ clock: "game" })` — кадр в кадр в тестах и на видео) по ключам `PATH` вылетает из

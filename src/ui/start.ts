@@ -2,7 +2,7 @@
 // проявляется внизу, касание в любом месте пропускает проезд (`intro` → `endIntro("skip")`). Потом —
 // одна фраза «Держи телефон перед собой — ты светишь» поверх плана ночи; касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
-import { best, phase, portrait } from "../core/state"
+import { best, loading, phase, portrait } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
@@ -37,7 +37,8 @@ export const mountStart = (scene: Scene): void => {
   scene.widgets.append(
     UIWidget(intro).style({
       top: 0, left: 0, right: 0, bottom: 0,
-      display: () => (phase.value === "intro" ? "flex" : "none"),
+      // на загрузке кнопки пропуска нет: пропуск под непрогретой сценой — тот же рывок, только в ночи
+      display: () => (phase.value === "intro" && !loading.value ? "flex" : "none"),
     }),
   )
   // подпись музыки (CC BY, ASSETS.md) — мелко в углу, пока звучит тема вступления
@@ -50,13 +51,51 @@ export const mountStart = (scene: Scene): void => {
       display: () => (phase.value === "intro" ? "flex" : "none"),
     }),
   )
-  // название проявляется, пока камера летит над заливом
-  Timeline()
-    .add(plate, { opacity: [0, 0, 1], duration: 1600, easing: "outCubic" })
-    .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" }, { at: 0 })
-    .add(skip, { opacity: [0, 0.92], duration: 600 }, { at: 1200 })
-    .add(credit, { opacity: [0, 0.6], duration: 600 }, { at: 1400 })
-    .play()
+  // ── загрузка: пока сцена греется (`loading`), поверх — «Маяк» и дышащий огонёк; потом тает ──
+  const glow = UIBox().style({
+    width: 14, height: 14, borderRadius: 7, bgColor: GOLD, mt: 22, opacity: 0.6,
+    boxShadow: "0 0 18px 6px rgba(255,214,140,0.55)",
+  })
+  const pulse = glow.animateTo({ opacity: 1, transform: "scale(1.25)", duration: 700, easing: "inOutSine", loop: true })
+  const wait = UIText("зажигаем фонарь…").style({
+    fontFamily: body, fontSize: 15, fontWeight: 600, color: "#c6d3ee", mt: 14, opacity: 0.85,
+  })
+  const veil = UIColumn(
+    UIText("Маяк").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 48, color: GOLD }),
+    glow,
+    wait,
+  )
+    .named("loading")
+    .style({
+      flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "center",
+      // тот же «сказочно-синий», что ночь: светлее к горизонту — переход в проезд без вспышки
+      bgGradient: "linear-gradient(to bottom, #0b1838, #1d3566 70%, #3a5a8c)",
+    })
+  const veiled = signal(true)
+  scene.widgets.append(
+    UIWidget(veil).style({
+      top: 0, left: 0, right: 0, bottom: 0,
+      display: () => (veiled.value ? "flex" : "none"),
+      // пока тает — касания уже проходят к сцене и кнопкам под ней
+      pointerEvents: () => (loading.value ? "all" : "none"),
+    }),
+  )
+  // сцена готова — вуаль тает, название вступления проявляется, пока камера летит над заливом
+  let revealed = false
+  effect(() => {
+    if (loading.value || revealed) return
+    revealed = true
+    void veil.animateTo({ opacity: 0, duration: 450, easing: "outCubic" }).finished.then(() => {
+      veiled.value = false
+      pulse.cancel() // бесконечный пульс не крутится под скрытой вуалью
+    })
+    Timeline()
+      .add(plate, { opacity: [0, 0, 1], duration: 1600, easing: "outCubic" })
+      .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" }, { at: 0 })
+      .add(skip, { opacity: [0, 0.92], duration: 600 }, { at: 1200 })
+      .add(credit, { opacity: [0, 0.6], duration: 600 }, { at: 1400 })
+      .play()
+  })
 
   // ── старт: одна фраза поверх плана ночи ──
   const phrase = UIText("Держи телефон перед собой — ты светишь").style({

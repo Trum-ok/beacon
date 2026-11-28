@@ -109,6 +109,9 @@ bash .claude/skills/lecodes/scripts/verify.sh --no-png <flow>    # только 
 - `lecodes update` → `peers ✗ … ERESOLVE … @napi-rs/canvas`: в `~/.lecodes/peers` закреплён старый
   canvas → `npm install --prefix ~/.lecodes/peers "@napi-rs/canvas@^1.2.0" <url headless из ошибки>`,
   потом `lecodes update` ещё раз.
+- Посреди flow перестают приходить промисы и UI (`expect node` не находит появившийся узел, ответ
+  `ai`/таймер не логируется), хотя `[evt]` идут → где-то крутится `animateTo({ loop: true })` у скрытого
+  виджета → `anim.cancel()`, когда он больше не виден (загрузочный экран «Маяка», 2026-11-28).
 - Первый `render` после свежей установки может упасть по таймауту — запустить ещё раз (verify.sh ждёт 45 с).
 - `lecodes status` в git-ворктри показывает `added /.git` → там `.git` — файл, а не папка → `.git` в
   `.lecodesignore`.

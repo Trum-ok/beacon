@@ -10,12 +10,14 @@
 // Ведёт всё одно значение `Timeline` 0…1 (`tl.animate`) — такие треки играют на всех хостах, в headless
 // тоже: пролог кадр в кадр. Позы — функции времени пролога `ms` (лодка, пятно, чайка, камера — сплайны).
 // Луч до старта на игру не влияет: пролог светит им сам (`beamOverride`), `spot` не трогает.
+// До пролога — загрузочный экран (`loading`, `ui/start.ts`): камера стоит, пока грузятся модели берега и
+// пролога и греются шейдеры, иначе проезд подлагивал на компиляции и выгрузке в GPU (#130).
 // Касание пропускает (`ui/start.ts` → `endIntro("skip")`): камера встаёт на план, лодка и чайка — как на стыке.
 // На повторе («Ещё ночь») `phase` из `dawn` сразу уходит в `night` — пролога нет.
 import { LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { endIntro } from "../core/night"
-import { phase, spot, weather } from "../core/state"
+import { loading, phase, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { GATE, foamTexture, kit, modelParts } from "./bay"
 import { beamOverride } from "./beam"
@@ -27,6 +29,10 @@ import { CAMERA, PERCH, hex, setFov, showLantern } from "./world"
 
 /** Длина пролога, мс. */
 const DURATION = 14000
+
+/** Загрузочный экран до пролога, мс: не короче `min` (не мелькает), не дольше `max` (слабый телефон
+ *  или зависшая загрузка — играем как есть). */
+const LOADING = { min: 700, max: 6000 }
 
 /** Такты пролога, мс: фонарь вспыхнул, луч на палубе, чайка вспорхнула, чайка села. */
 const BEAT = { lamp: 4000, found: 7000, gull: 10000, perch: 13000 }
@@ -173,6 +179,9 @@ export class Intro extends System<"intro"> {
   private beats = new Set<string>()
   private done = false
   private warmed = false
+  private prepared = false
+  private startedAt = 0
+  private loads: Promise<unknown>[] = []
   /** После пролога: лодка идёт в гавань сама (x, z, курс, 1 → 0 за воротами), чайка на поручне. */
   private sail = { x: 0, z: 0, h: 0, sink: 1, on: false, t: 0 }
   private perch = { on: false, leave: 0, t: 0 }
@@ -213,7 +222,8 @@ export class Intro extends System<"intro"> {
     this.boat.add(this.lantern)
     this.boat.scale = BOAT_LOOK.size
     const hull = boatHull()
-    kit(Model.load(asset("../../assets/models/fishing_boat.glb"))).use((m) => {
+    const boatLoad = Model.load(asset("../../assets/models/fishing_boat.glb"))
+    kit(boatLoad).use((m) => {
       m.name = "intro-boat-body"
       m.castShadows = false
       for (const part of modelParts(m)) part.setMaterial(hull)
@@ -226,7 +236,10 @@ export class Intro extends System<"intro"> {
     this.rock.position = ROCK.at
     this.rock.visible = false
     const stone = Material.lit({ color: ROCK.color, roughness: 0.95, emissive: ROCK.glow })
-    const rocks = kit(Model.load(asset("../../assets/models/rock_cluster.glb")))
+    const rockLoad = Model.load(asset("../../assets/models/rock_cluster.glb"))
+    const rocks = kit(rockLoad)
+    // загрузочный экран ждёт и модели пролога: `kit` подписан раньше — к этому моменту копии уже в сцене
+    this.loads = [this.shore.ready, boatLoad, rockLoad]
     for (const [px, pz, w, h, yaw] of ROCK_PARTS)
       rocks.use((m) => {
         m.name = "intro-rock-stone"
@@ -261,28 +274,45 @@ export class Intro extends System<"intro"> {
   }
 
   update(): void {
-    // первый кадр — все системы уже создали материалы (дождь, молния, вуаль, корабли, скалы, гавань):
-    // прогрев вариантов шейдеров под проездом, чтобы смена этапа не компилировала их посреди ночи;
-    // материалы позже (скалы ночи, модели по загрузке) движок догревает фоном сам
     if (!this.warmed) {
       this.warmed = true
-      void this.scene.precompileShaders().then(() => console.log("[scene] shaders precompiled"))
+      this.startedAt = Date.now()
+      beamOverride.on = true
+      this.pose(0)
+      // под загрузочным экраном рисуются рама и стекло комнаты (вдали, внутри башни) и квад света — их
+      // буферы и текстуры уходят в GPU сейчас, а не в миг входа (был рывок у стекла)
+      showLantern(true)
+      this.light(1 / 255, this.scene.camera)
+      // прогрев не удался — не ждём `LOADING.max`, летим сразу
+      void this.prepare().catch(() => (this.prepared = true))
+      evt("intro", "loading")
     }
     if (this.done) return this.after()
     if (phase.value !== "intro") return this.finish()
     if (this.tl) return
-    beamOverride.on = true
+    // загрузочный экран: ждём модели и прогрев, но не меньше `LOADING.min` и не дольше `LOADING.max`
+    const waited = Date.now() - this.startedAt
+    if ((!this.prepared || waited < LOADING.min) && waited < LOADING.max) return
+    loading.value = false
+    evt("intro", "ready", "ms=" + waited, this.prepared ? "warm" : "timeout")
     this.pose(0)
-    // первый кадр рисует раму и стекло комнаты (вдали, внутри башни) и квад света — их буферы и
-    // текстуры уходят в GPU сейчас, а не в миг входа (был рывок у стекла); со следующего кадра скрыты
-    showLantern(true)
-    this.light(1 / 255, this.scene.camera)
     this.tl = Timeline()
       .animate({ from: 0, to: 1, duration: DURATION, easing: "linear", onUpdate: (k: number) => this.pose(k * DURATION) })
       .call(DURATION, () => endIntro("end"))
       .play()
     evt("intro", "play", "ms=" + DURATION)
     bus.emit("intro", "dark")
+  }
+
+  /** Прогрев под загрузочным экраном: модели берега и пролога → шейдеры всех материалов (дождь, молния,
+   *  вуаль, корабли, скалы, гавань, башня — смена этапа не компилирует их посреди ночи; материалы позже
+   *  движок догревает фоном сам) → один рендер вне экрана (буферы и текстуры в GPU до первого кадра). */
+  private async prepare(): Promise<void> {
+    await Promise.allSettled(this.loads)
+    await this.scene.precompileShaders()
+    console.log("[scene] shaders precompiled")
+    await this.scene.warmRender()
+    this.prepared = true
   }
 
   /** Такт пролога — один раз: лог и шина (звук). */
@@ -539,6 +569,7 @@ export class Intro extends System<"intro"> {
    *  и чайка — как на стыке (лодка на пути в 14 с, чайка на поручне). */
   private finish(): void {
     this.done = true
+    loading.value = false
     this.tl?.cancel()
     const cam = this.scene.camera
     cam.position = CAMERA.at

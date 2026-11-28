@@ -108,6 +108,8 @@ export type Shore = {
   follow(at: V3, inside?: boolean): void
   /** Цвета берега (мыс, подложка воды) — ночь синяя, рассвет тёплый; `day` — башня в своих цветах. */
   paint(headland: string, sea: string, day?: boolean): void
+  /** Модели берега (башня, глыбы) загружены и стоят в сцене; ошибка загрузки — тоже «готово». */
+  ready: Promise<void>
 }
 
 let one: Shore | null = null
@@ -128,7 +130,7 @@ export const shore = (scene: Scene): Shore => {
   })
   // глыбы по урезу — копии `rock_cluster` из пака (их цвета — палитра пака)
   const rocks: Model[] = []
-  void Model.load(asset("../../assets/models/rock_cluster.glb")).then((m) => {
+  const rocksLoaded = Model.load(asset("../../assets/models/rock_cluster.glb")).then((m) => {
     const H = HEADLAND
     for (let i = 0; i < H.rocks; i++) {
       const r = i === 0 ? m : m.clone()
@@ -166,7 +168,7 @@ export const shore = (scene: Scene): Shore => {
     if (tower) tower.visible = on && towerOn && day
     if (nightTower) nightTower.visible = on && towerOn && !day
   }
-  void Model.load(asset("../../assets/models/lighthouse.glb")).then((m) => {
+  const towerLoaded = Model.load(asset("../../assets/models/lighthouse.glb")).then((m) => {
     const place = (t: Model, name: string): Model => {
       t.name = name
       t.position = [LAMP.x, TOWER.y, LAMP.z]
@@ -183,7 +185,9 @@ export const shore = (scene: Scene): Shore => {
     apply()
   })
   apply()
+  const ready = Promise.allSettled([rocksLoaded, towerLoaded]).then(() => undefined)
   one = {
+    ready,
     show(v) {
       on = v
       apply()

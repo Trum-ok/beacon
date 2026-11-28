@@ -9,6 +9,10 @@ import type { DawnNotes, NightReport, ShipInfo } from "./report"
 export type Phase = "intro" | "start" | "night" | "paused" | "dawn"
 export const phase = signal<Phase>("intro")
 
+/** Загрузочный экран перед проездом: модели берега грузятся, шейдеры греются — камера стоит, поверх
+ *  экран «Маяк». Пишет только `scene/intro.ts`; читает `ui/start.ts`. */
+export const loading = signal(true)
+
 /** Этап ночи. Пишет только `core/night.ts` (по таблице `STAGES`). */
 export const stage = signal<Stage>("calm")
 
