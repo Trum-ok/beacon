@@ -11,6 +11,8 @@ import { sound } from "./player"
 
 /** Баланс фона: море = base + wind × ветер; слои ветра и дождя — их доля × сила погоды. */
 const MIX = { seaBase: 0.6, seaWind: 0.35, wind: 0.9, rain: 0.85, dawnSea: 0.3 }
+/** Музыка: громкость темы во вступлении, в тихом вечере (стихает под эмбиент), на рассвете; фейды, с. */
+const MUSIC = { intro: 1, evening: 0.6, dawn: 1, introFade: 3, eveningFade: 4, outFade: 10, stormFade: 8, dawnFade: 6 }
 /** Гром после вспышки: lead + (1 − сила) × spread, игровые с. */
 const THUNDER = { lead: 0.5, spread: 1.4 }
 /** Один корабль, мелькающий на краю луча, гудит не чаще раза в столько игровых секунд. */
@@ -33,6 +35,7 @@ export const installCues = (): void => {
   const litAt = new Map<number, number>()
 
   sound.loop("ambient-sea", { volume: MIX.seaBase })
+  sound.loop("music-theme", { volume: MUSIC.intro, fade: MUSIC.introFade })
 
   // фон ночи от погоды (на рассвете погоду не слушаем — там свой спад)
   effect(() => {
@@ -61,6 +64,15 @@ export const installCues = (): void => {
     litAt.clear()
     sound.loop("ambient-sea", { volume: MIX.seaBase })
     sound.volume("ambient-sea", MIX.seaBase, { fade: 2 })
+    // тема вступления (или рассвета прошлой ночи) тише ведёт тихий вечер
+    sound.loop("music-theme", { volume: MUSIC.evening, fade: MUSIC.eveningFade })
+    sound.volume("music-theme", MUSIC.evening, { fade: MUSIC.eveningFade })
+  })
+
+  // туман — тема уходит под море; шторм — тревожный слой; рассвет — тема возвращается (bus dawn)
+  bus.on("stage", (s) => {
+    if (s === "fog") sound.stop("music-theme", { fade: MUSIC.outFade })
+    else if (s === "storm") sound.loop("music-storm", { fade: MUSIC.stormFade })
   })
 
   bus.on("ship", (id, state) => {
@@ -96,5 +108,6 @@ export const installCues = (): void => {
     sound.stop("ambient-rain", { fade: 4 })
     sound.volume("ambient-sea", MIX.dawnSea, { fade: 6 }) // море стихает
     sound.once("gulls")
+    sound.loop("music-theme", { volume: MUSIC.dawn, fade: MUSIC.dawnFade }) // кроссфейд со штормом
   })
 }

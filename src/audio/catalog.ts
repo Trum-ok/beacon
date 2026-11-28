@@ -9,8 +9,9 @@ export type SoundDef = {
   src: string
   /** Базовая громкость 0…1: баланс между звуками. `SoundOptions.volume` множится на неё. */
   volume: number
-  /** Фоновые петли: в группе звучит одна, новый `loop` плавно вытесняет старую (кроссфейд). */
-  group?: "ambient"
+  /** Фоновые петли: в группе звучит одна, новый `loop` плавно вытесняет старую (кроссфейд).
+   *  `ambient` — море, `music` — тема (вступление, рассвет) и тревожный слой шторма. */
+  group?: "ambient" | "music"
   /** Петля без группы (слой фона: ветер, дождь) — играется только через `sound.loop`. */
   loop?: true
   /** Короткий звук на AudioPlayer: сколько плееров в пуле (одновременных копий), по умолчанию 2. */
@@ -24,6 +25,10 @@ export type SoundDef = {
 export const CATALOG = {
   /** Море: тихие волны у берега, цикл 40 с. */
   "ambient-sea": { src: asset("../../assets/audio/beach.wav"), volume: 0.8, group: "ambient" },
+  /** Тема: вступление и тихий вечер, потом стихает под эмбиент; возвращается на рассвете (`cues.ts`). */
+  "music-theme": { src: asset("../../assets/audio/theme.mp3"), volume: 0.55, group: "music" },
+  /** Тревожный слой шторма — тихо под ветром и громом, на рассвете его вытесняет тема. */
+  "music-storm": { src: asset("../../assets/audio/storm.mp3"), volume: 0.4, group: "music" },
   /** Ветер с порывами, петля 8 с; громкость — `weather.wind`. */
   "ambient-wind": { src: asset("../../assets/audio/wind.wav"), volume: 0.7, loop: true },
   /** Дождь: шорох и капли, петля 6 с; громкость — `weather.rain`. */

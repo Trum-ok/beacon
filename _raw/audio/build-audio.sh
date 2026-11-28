@@ -81,4 +81,25 @@ done
 cp "$TMP/sfx/wind.wav" "$TMP/sfx/rain.wav" "$OUT/"
 fi
 
+if want music; then
+# --- Музыка: тема (вступление, рассвет) и тревожный слой шторма → MP3 ---
+# Длинные петли — MP3 (WAV на минуты — мегабайты); паддинг энкодера на стыке музыки не слышен:
+# в начале и в конце петли тихо. Исходник — _raw/audio/theme_src.* / storm_src.* (ссылки — ASSETS.md);
+# без него — заглушка из gen_sfx.py (шкатулка / дрон).
+music() { # id громкость-LUFS
+  local src
+  src=$(ls "$RAW/$1"_src.* 2>/dev/null | head -1 || true)
+  if [ -z "$src" ]; then
+    echo "… нет $RAW/$1_src.* → заглушка gen_sfx.py"
+    [ -d "$TMP/sfx" ] || python3 -I "$RAW/gen_sfx.py" "$TMP/sfx" >/dev/null
+    src="$TMP/sfx/$1.wav"
+  fi
+  ffmpeg -hide_banner -loglevel error -y -i "$src" \
+    -af "aformat=channel_layouts=mono,loudnorm=I=$2:TP=-2:LRA=11,afade=t=in:d=0.05" \
+    -ar 44100 -c:a libmp3lame -b:a 96k "$OUT/$1.mp3"
+}
+music theme -20
+music storm -24
+fi
+
 du -h "$OUT"/*

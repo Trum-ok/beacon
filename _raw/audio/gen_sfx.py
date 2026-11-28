@@ -25,6 +25,8 @@
   signal     0,8 с  корабль просит ответа: два коротких свистка вдали «фью-фьюить»
   wipe       0,4 с  мах по стеклу фонарной: шорох тряпки и короткий скрип
   drip       0,9 с  стекло залило: капли стучат по стеклу
+  theme      26,7 с петля-заглушка темы: музыкальная шкатулка (если нет записанной)
+  storm      12 с   петля-заглушка тревожного слоя шторма: низкий дрон
 """
 import math
 import os
@@ -399,6 +401,66 @@ def drip(rnd):
     return normalize(lowpass(out[: int(0.9 * SR)], 4500), 0.5)
 
 
+# ── музыка-заглушка (если нет записанной темы: build-audio.sh, блок music) ───────
+
+def midi(m):
+    return 440.0 * 2 ** ((m - 69) / 12)
+
+
+def box_note(f0, dur=1.6):
+    """Нота музыкальной шкатулки: быстрая атака, мягкий спад, негармоничный верх."""
+    n = int(dur * SR)
+    parts = [(1.0, 1.0, 0.9), (2.0, 0.35, 0.45), (3.0, 0.12, 0.25), (4.17, 0.08, 0.15)]
+    out = [0.0] * n
+    for r, amp, dec in parts:
+        w = TAU * f0 * r / SR
+        k = math.exp(-1 / (dec * SR))
+        a = amp
+        for i in range(n):
+            out[i] += a * math.sin(w * i)
+            a *= k
+    for i in range(min(n, 60)):
+        out[i] *= i / 60
+    return out
+
+
+def theme():
+    """Тема-заглушка: шкатулка, C-dur, I–vi–IV–V, 72 bpm, петля 4 такта × 2 (≈ 26,7 с)."""
+    beat = 60 / 72 / 2  # восьмые
+    chords = [[60, 64, 67, 72], [57, 60, 64, 69], [53, 57, 60, 65], [55, 59, 62, 67]]
+    melody = [76, 74, 72, 74, 76, 76, 76, None, 74, 74, 74, None, 76, 79, 79, None]
+    total = 2 * 4 * 8 * beat
+    out = silence(total + 2)
+    cache = {}
+    note = lambda m: cache.setdefault(m, box_note(midi(m)))
+    for rep in range(2):
+        for bar, ch in enumerate(chords):
+            t0 = (rep * 4 + bar) * 8 * beat
+            for k, m in enumerate([ch[0], ch[1], ch[2], ch[3], ch[2], ch[1], ch[2], ch[1]]):
+                mix(out, note(m - 12 if k == 0 else m), t0 + k * beat, 0.25 if k else 0.35)
+            for k in range(4):
+                m = melody[bar * 4 + k] if rep == 0 else [72, 71, 69, 67][bar] + [0, 2, 4, 7][k] * (k % 2)
+                if m:
+                    mix(out, note(m), t0 + k * 2 * beat, 0.45)
+    # хвост последних нот вливается в начало: петля без обрыва
+    n = int(total * SR)
+    for i in range(len(out) - n):
+        out[i] += out[n + i]
+    return normalize(lowpass(out[:n], 5000), 0.6)
+
+
+def storm_drone(rnd):
+    """Тревожный слой-заглушка: низкий дрон A (ля) с медленной пульсацией, петля 12 с."""
+    dur = 12.0
+    n = int(dur * SR)
+    out = [0.0] * n
+    for f, amp in [(55.0, 1.0), (110.0, 0.5), (164.8, 0.3), (220.0, 0.15)]:
+        for i in range(n):
+            t = i / SR
+            out[i] += amp * math.sin(TAU * f * t + 0.3 * math.sin(TAU * 0.25 * t)) * (0.7 + 0.3 * math.sin(TAU * t / 3))
+    return normalize(lowpass(out, 900), 0.55)
+
+
 def write(path, x):
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
@@ -423,6 +485,9 @@ def main():
     glass_rnd = random.Random(90)  # свой rnd: прежние звуки не меняются
     sounds["wipe"] = wipe(glass_rnd)
     sounds["drip"] = drip(glass_rnd)
+    # музыка-заглушка: build-audio.sh берёт её, только если нет записанной темы (_raw/audio/theme_src.*)
+    sounds["theme"] = theme()
+    sounds["storm"] = storm_drone(random.Random(102))
     for name, x in sounds.items():
         write(os.path.join(out, name + ".wav"), x)
         print(f"{name}: {len(x) / SR:.2f} s")
