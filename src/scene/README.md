@@ -17,7 +17,7 @@
 | `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
 | `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога) |
 | `village.ts` | рыбацкая деревня на ближнем берегу (#133): окно на каждый корабль в гавани, отклик на луч, дым по ветру, рассвет | system `Village` (после `Ships`); шлёт только `[evt] village …` |
-| `harbor-life.ts` | жизнь гавани (#134) — заготовка | system `HarborLife` |
+| `harbor-life.ts` | жизнь гавани (#134): лодки у наружных боков молов (качаются, на рассвете уходят в море) и на берегу, флаг на причале и сети на шестах по ветру, огни фарватера — две пары буёв от ворот в море, мигают бегущим огнём | system `HarborLife`; лог `harbor-life boats= moored= buoys=` |
 | `horizon.ts` | горизонт и небо (#135) — заготовка | system `Horizon` |
 | `wakes.ts` | кильватер кораблей по пройденному пути, текстура ходовых огней (#127) | `Wakes`, `WAKE`, `lightTexture` (ведёт `Ships`) |
 | `surf.ts` | прибой (#126): брызги и кольца пены о скалы, молы, буи; носовой бурун кораблей | `Surf`, `surfOf`, `Bows`, `SURF`, `BOW`, `crestHit`, `crestState`, `surfGap`, `Crest` (ведут `Bay` и `Ships`) |
@@ -404,6 +404,8 @@ tests/flash.flow.json --width 844 --height 390 --frames 1`;
 `village-wave`), сценарий `guide` (`Digit3`, сид 7) → `ship 1 docked` → `village window 1` (кадр `village-docked`),
 F до рассвета (кадр `village-dawn`); пиксели — `lecodes render --desktop --script tests/village.flow.json --width 844
 --height 390 --frames 1` (на desktop загрузка дольше — первые шаги с тапами могут не совпасть);
+`harbor-life` — на старте и на `night` лог `harbor-life boats=4 moored=2 buoys=4`, ускорение до шторма и рассвета
+(кадры `harbor-life-calm/storm/dawn.png`; пиксели — `render --desktop --script`); декорация, корабли её не учитывают;
 `gulls` — стайка на старте, чайка в луче и крик, посадка на поручень, ускорение — улёт в тумане (`n=1`),
 шторм без чаек (`n=0`), рассвет (`n=3`); `sea-life` — прыжок кита и всплеск в тихо, в дождь (ускорение) фонтан
 и дельфины.

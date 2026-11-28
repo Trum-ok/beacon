@@ -1,0 +1,20 @@
+{
+  "name": "harbor-life",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] harbor-life boats=4 moored=2 buoys=4" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "frames": 60, "expect": { "log": "[evt] harbor-life boats=4" }, "screenshot": "harbor-life-calm.png" },
+    { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] input script hold" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 200, "expect": { "log": "[evt] stage storm" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "frames": 30, "screenshot": "harbor-life-storm.png" },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 300, "expect": { "log": "[evt] dawn saved=" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "frames": 300, "screenshot": "harbor-life-dawn.png" }
+  ]
+}
