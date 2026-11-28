@@ -438,7 +438,7 @@ const BOAT_PALETTE = [
 
 /** Текстура палитры 64 × 64: клетки 8 px, ряды отражены (4 ряда сверху и они же снизу наоборот) —
  *  верно при любом направлении v на хосте. */
-const paletteTexture = (cells: string[]): Texture => {
+export const paletteTexture = (cells: readonly string[]): Texture => {
   const N = 64
   const px = new Uint8Array(N * N * 4)
   for (let y = 0; y < N; y++) {

@@ -17,7 +17,7 @@
 | `finale.ts` | пролёт рассвета к пейзажу с маяком, солнце | system `Finale`; шлёт `landscape` |
 | `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam`, `beamOverride` (луч пролога) |
 | `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
-| `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога) |
+| `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога), `paletteTexture` (палитра пака — и ночная башня `shore.ts`) |
 | `village.ts` | рыбацкая деревня на ближнем берегу (#133): окно на каждый корабль в гавани, отклик на луч, дым по ветру, рассвет | system `Village` (после `Ships`); шлёт только `[evt] village …` |
 | `harbor-life.ts` | жизнь гавани (#134): лодки у наружных боков молов (качаются, на рассвете уходят в море) и на берегу, флаг на причале и сети на шестах по ветру, огни фарватера — две пары буёв от ворот в море, мигают бегущим огнём | system `HarborLife`; лог `harbor-life boats= moored= buoys=` |
 | `horizon.ts` | горизонт и небо (#135): огни дальних судов, соседний маяк на правом мысу, звёзды, облака-гряды (кромка у луны, по ветру, молния изнутри) — по этапу, туману и рассвету | system `Horizon`; пишет `[evt] horizon ships= stars= clouds=` на `night` |

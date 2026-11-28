@@ -4,6 +4,7 @@
 // пролёта `follow(at)` прячет башню и показывает раму фонарной комнаты, когда камера внутри.
 import { HAMLET, LAMP } from "../core/controls"
 import { bush, broadleaf, Facets, type FloraCells, hash2, palettePixels, spruce } from "./flora"
+import { paletteTexture } from "./ships"
 import { ATMOS, setFov, showLantern } from "./world"
 
 export type V3 = [number, number, number]
@@ -15,9 +16,27 @@ export type Key = { at: V3; look: V3; fov: number }
  *  модели — вокруг `LAMP`. Изнутри её стены закрыли бы залив — ближе `hideWithin` она скрыта. */
 const TOWER = { scale: 6, y: -5.2, hideWithin: 4 }
 
-/** Ночью башня — одноцветный силуэт в лунном свете (красная крыша не выбивается из синей ночи); на
- *  рассвете — в своих цветах. */
-const TOWER_LOOK = { night: "#4a5574", roughness: 0.85 }
+/** Ночью башня — в своей палитре, сдвинутой в лунную синь: каждая клетка × `moon`, потом смешана с
+ *  `night` на `blend`. Белые и красные полосы читаются (светлая серо-голубая / приглушённо-винная),
+ *  но не выбиваются из синей ночи; на рассвете — родные цвета GLB. */
+const TOWER_LOOK = { night: "#4a5574", moon: [0.66, 0.72, 0.9], blend: 0.3, roughness: 0.85 }
+
+/** Палитра пака `CBP_Palette` (8 × 4, как в `lighthouse.glb`): башня — белая `#e8e2d6` и красная `#c8402e`. */
+const PACK_PALETTE = [
+  "#c49a6c", "#9c7a52", "#6b4e33", "#8f8a7e", "#a8a49b", "#8c8a84", "#6e6a63", "#5d5953",
+  "#e8e2d6", "#c8402e", "#3f6f9a", "#2b3f5c", "#e8b83a", "#e07a2e", "#4f7a5a", "#3f8f8a",
+  "#2f3436", "#8a9399", "#8a4a2e", "#c9b27a", "#5c6b5a", "#ffe39a", "#9fb3bf", "#e3e0d4",
+  "#3f7f9a", "#4a6b3a", "#d8c79a", "#1d1f21", "#9a3b2e", "#4a5560", "#f2f2ee", "#9aa1a6",
+]
+
+const towerNight = (c: string): string => {
+  const ch = (s: string, i: number): number => parseInt(s.slice(1 + i * 2, 3 + i * 2), 16)
+  const out = [0, 1, 2].map((i) => {
+    const v = ch(c, i) * TOWER_LOOK.moon[i] * (1 - TOWER_LOOK.blend) + ch(TOWER_LOOK.night, i) * TOWER_LOOK.blend
+    return Math.round(Math.min(255, v)).toString(16).padStart(2, "0")
+  })
+  return `#${out.join("")}`
+}
 
 /** Рама и стекло фонарной комнаты (`world.ts`) видны, только когда камера ближе — уже внутри башни. */
 const LANTERN_WITHIN = 3
@@ -269,7 +288,7 @@ export const shore = (scene: Scene): Shore => {
   scene.add(sea, headland, cliff, green)
   let on = false
   let towerOn = false
-  // две башни: ночная — копия модели в одном приглушённом материале, дневная — в родных цветах GLB
+  // две башни: ночная — копия модели в палитре, сдвинутой в лунную синь, дневная — в родных цветах GLB
   let tower: Model | null = null
   let nightTower: Model | null = null
   let day = false
@@ -291,7 +310,11 @@ export const shore = (scene: Scene): Shore => {
       return t
     }
     nightTower = place(m.clone(), "shore-tower-night")
-    const mat = Material.lit({ color: TOWER_LOOK.night, roughness: TOWER_LOOK.roughness })
+    const mat = Material.lit({
+      map: paletteTexture(PACK_PALETTE.map(towerNight)),
+      roughness: TOWER_LOOK.roughness,
+      doubleSided: true,
+    })
     nightTower.traverse((n) => {
       if (n !== nightTower) n.setMaterial(mat)
     })
