@@ -6,7 +6,7 @@
 # когда она завершится (или её убьют). Хук .claude/hooks/lecodes-queue.py не пускает прямой
 # `lecodes render/test` мимо очереди. Без очереди — VERIFY_SLOTS=0.
 [ $# -gt 0 ] || { echo "usage: lq.sh <команда …>" >&2; exit 2; }
-# shellcheck source=slot.sh
+# shellcheck disable=SC1091  # slot.sh проверяется сам по себе
 source "$(dirname "${BASH_SOURCE[0]}")/slot.sh"
 slot_acquire
 exec "$@"

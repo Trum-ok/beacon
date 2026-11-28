@@ -79,6 +79,7 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")
 # Очередь на всю машину — общая с lq.sh (прямые `lecodes render/test` сессий): slot.sh.
 # shellcheck source=slot.sh
+# shellcheck disable=SC1091  # slot.sh проверяется сам по себе
 source "$(dirname "${BASH_SOURCE[0]}")/slot.sh"
 trap 'rm -rf "$tmp"; slot_release' EXIT
 trap 'jobs -p | xargs kill 2>/dev/null; exit 130' INT TERM
@@ -226,7 +227,7 @@ for ((g = 0; g < ${#groups[@]}; g++)); do
     lecodes test $names --artifacts "$art" > "$tmp/test.$g.log" 2>&1 &
   fi
   pids+=($!)
-  watchdog $! "$tmp/test.$g.log"; wds+=($wd_pid)
+  watchdog $! "$tmp/test.$g.log"; wds+=("$wd_pid")
 done
 
 if wait $tsc_pid; then ok+=("tsc")
