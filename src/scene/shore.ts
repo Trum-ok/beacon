@@ -25,8 +25,79 @@ const LANTERN_WITHIN = 3
  *  вбок, и за маяк. Плоская, чуть ниже зыби, цвета тихой воды. */
 const SEA = { at: [0, -0.15, -100] as V3, size: 1800 }
 
-/** Мыс под маяком — камень, чтобы за башней была земля, а не пустота. */
-const HEADLAND = { at: [0, -2, 10] as V3, scale: [26, 7, 22] as V3, color: "#2c3550" }
+/** Остров маяка — чтобы за башней была земля, а не пустота; на рассвете он крупно в кадре финала.
+ *  Объёмный, low-poly как пак: травяной верх с пологими буграми, склон, каменный обрыв к воде и глыбы
+ *  `rock_cluster` по урезу. Центр и полуоси по X/Z, м; высота плато, бровки и уреза (воды — y = 0). */
+const HEADLAND = {
+  at: [0, 0, 10] as V3,
+  radius: [26, 22] as [number, number],
+  plateau: 4.6,
+  brow: 2.2,
+  foot: -2,
+  /** Ночной цвет (травы; камень — темнее), рассветный камень — из палитры пака. */
+  color: "#2c3550",
+  rockNight: "#232a40",
+  rockDay: "#6e6a63",
+  /** Сетка: колец и лучей. */
+  rings: 7,
+  rays: 28,
+  /** Глыбы у воды: сколько, масштаб (от и до), на какой доле радиуса. */
+  rocks: 9,
+  rockScale: [2.2, 4.2] as [number, number],
+  rockAt: 0.97,
+}
+
+/** Детерминированный шум 0…1 (форма острова одна на все ночи). */
+const hash = (i: number, j: number): number => {
+  const v = Math.sin(i * 127.1 + j * 311.7 + 19.3) * 43758.5453
+  return v - Math.floor(v)
+}
+
+/** Остров: две сетки с плоскими гранями — трава (верх) и камень (обрыв). */
+const islandGeometry = (): { grass: Geometry; rock: Geometry } => {
+  const H = HEADLAND
+  // радиус луча — с бухточками; высота кольца — плато → бровка → урез
+  const edge = (a: number): number => 1 + 0.16 * (hash(a, 1) - 0.5) + 0.08 * Math.sin(a * 0.9)
+  const profile = [H.plateau + 0.8, H.plateau, H.plateau - 0.3, H.plateau - 0.6, H.brow + 0.6, H.brow, -0.2, H.foot]
+  const pt = (ring: number, ray: number): V3 => {
+    const a = ((ray % H.rays) / H.rays) * Math.PI * 2
+    const t = ring / H.rings
+    const r = t * edge(ray % H.rays)
+    // бугры на плато и неровная бровка — по шуму, у края шум сильнее
+    const bump = ring === 0 ? 0 : (hash(ray % H.rays, ring) - 0.5) * (ring < 4 ? 1.4 : 0.8)
+    return [H.at[0] + Math.sin(a) * r * H.radius[0], profile[ring] + bump, H.at[2] + Math.cos(a) * r * H.radius[1]]
+  }
+  const parts = { grass: { pos: [] as number[], nrm: [] as number[] }, rock: { pos: [] as number[], nrm: [] as number[] } }
+  const tri = (a: V3, b: V3, c: V3, ring: number): void => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2]
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
+    if (ny < 0) {
+      ;[b, c] = [c, b]
+      nx = -nx, ny = -ny, nz = -nz
+    }
+    const m = Math.hypot(nx, ny, nz) || 1
+    // трава — пологие грани выше бровки; круче или ниже — камень
+    const to = ring < 5 && ny / m > 0.55 ? parts.grass : parts.rock
+    for (const p of [a, b, c]) {
+      to.pos.push(p[0], p[1], p[2])
+      to.nrm.push(nx / m, ny / m, nz / m)
+    }
+  }
+  for (let ring = 0; ring < H.rings; ring++)
+    for (let ray = 0; ray < H.rays; ray++) {
+      const a = pt(ring, ray), b = pt(ring, ray + 1), c = pt(ring + 1, ray), d = pt(ring + 1, ray + 1)
+      if (ring > 0) tri(a, b, d, ring)
+      tri(a, d, c, ring)
+    }
+  const geo = (p: { pos: number[]; nrm: number[] }): Geometry => {
+    const n = p.pos.length / 3
+    const idx = new Uint16Array(n)
+    for (let i = 0; i < n; i++) idx[i] = i
+    return new Geometry(new Float32Array(p.pos), new Float32Array(p.nrm), idx, new Float32Array(n * 2))
+  }
+  return { grass: geo(parts.grass), rock: geo(parts.rock) }
+}
 
 export type Shore = {
   /** Показать / спрятать берег (башню, мыс, подложку воды). */
@@ -43,13 +114,33 @@ let one: Shore | null = null
 /** Берег сцены — один на всех (модель башни грузится раз). Создаётся скрытым. */
 export const shore = (scene: Scene): Shore => {
   if (one) return one
-  const headland = Mesh.sphere({
+  const island = islandGeometry()
+  const headland = Mesh.from(island.grass, {
     name: "shore-headland",
-    radius: 1,
-    position: HEADLAND.at,
-    scale: HEADLAND.scale,
     material: Material.lit({ color: HEADLAND.color, roughness: 1 }),
     castShadows: false,
+  })
+  const cliff = Mesh.from(island.rock, {
+    name: "shore-cliff",
+    material: Material.lit({ color: HEADLAND.rockNight, roughness: 1 }),
+    castShadows: false,
+  })
+  // глыбы по урезу — копии `rock_cluster` из пака (их цвета — палитра пака)
+  const rocks: Model[] = []
+  void Model.load(asset("../../assets/models/rock_cluster.glb")).then((m) => {
+    const H = HEADLAND
+    for (let i = 0; i < H.rocks; i++) {
+      const r = i === 0 ? m : m.clone()
+      const a = ((i + 0.3 * hash(i, 5)) / H.rocks) * Math.PI * 2
+      const s = H.rockScale[0] + (H.rockScale[1] - H.rockScale[0]) * hash(i, 9)
+      r.name = "shore-rock"
+      r.position = [H.at[0] + Math.sin(a) * H.radius[0] * H.rockAt, -0.6, H.at[2] + Math.cos(a) * H.radius[1] * H.rockAt]
+      r.eulerAngles = [0, hash(i, 3) * 360, 0]
+      r.scale = [s, s * (0.8 + 0.6 * hash(i, 4)), s]
+      scene.add(r)
+      rocks.push(r)
+    }
+    apply()
   })
   const sea = Mesh.plane({
     name: "shore-sea",
@@ -59,7 +150,7 @@ export const shore = (scene: Scene): Shore => {
     material: Material.lit({ color: hex(ATMOS.calm.water), roughness: 0.38 }),
     castShadows: false,
   })
-  scene.add(sea, headland)
+  scene.add(sea, headland, cliff)
   let on = false
   let towerOn = false
   // две башни: ночная — копия модели в одном приглушённом материале, дневная — в родных цветах GLB
@@ -68,6 +159,8 @@ export const shore = (scene: Scene): Shore => {
   let day = false
   const apply = (): void => {
     headland.visible = on
+    cliff.visible = on
+    for (const r of rocks) r.visible = on
     sea.visible = on
     if (tower) tower.visible = on && towerOn && day
     if (nightTower) nightTower.visible = on && towerOn && !day
@@ -103,6 +196,7 @@ export const shore = (scene: Scene): Shore => {
     },
     paint(h, s, d = false) {
       headland.material.color = h
+      cliff.material.color = d ? HEADLAND.rockDay : HEADLAND.rockNight
       sea.material.color = s
       day = d
       apply()

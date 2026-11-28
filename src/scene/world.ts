@@ -6,6 +6,7 @@
 import { LAMP } from "../core/controls"
 import { evt, type Stage } from "../core/events"
 import { viewport } from "../core/state"
+import { coast } from "./coast"
 
 /** Параметры тумана (тип `FogOptions` SDK не глобальный). */
 type Fog = Exclude<Parameters<Scene["setFog"]>[0], false>
@@ -413,6 +414,8 @@ export const createWorld = (): Scene => {
   moonGlow = glow
 
   // вода — сетка с волной до горизонта, её строит и двигает `weather.ts` (`waveAt`)
+  // берега залива по краям кадра и огни деревни — `coast.ts`
+  coast(scene)
 
   lanternRoom(scene)
 
