@@ -1,0 +1,16 @@
+{
+  "name": "horizon",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "frames": 1, "expect": { "log": "[evt] intro play" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
+    { "tap": "start", "expect": { "log": "[evt] horizon ships=3 stars=150 clouds=52" } },
+    { "frames": 120, "screenshot": "horizon-calm.png" },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "frames": 400, "expect": { "log": "[evt] stage storm" } },
+    { "frames": 300, "expect": { "log": "[evt] stage dawn" } },
+    { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
+    { "frames": 60, "screenshot": "horizon-dawn.png" }
+  ]
+}
