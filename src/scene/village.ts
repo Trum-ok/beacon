@@ -20,14 +20,15 @@ type Rgb = [number, number, number]
 type House = { x: number; z: number; w: number; d: number; wall: number; roof: number; ridge: "x" | "z"; walls: number; tiles: number }
 
 /** Раскладка: слева от тропы пять домов, справа четыре. На плане ночи в кадре — ближние к тропе
- *  (|x| ≲ 19), дальние видны с пролётов вступления и рассвета. Высота с крышей — 4,3…6 м. */
+ *  (|x| ≲ 19), дальние видны с пролётов вступления и рассвета. Дома в кадре ночи ниже (с крышей
+ *  3,8…4,5 м) и дальше от тропы — не перетягивают взгляд с залива (#140); дальние — 4,7…6 м. */
 const HOUSES: House[] = [
-  { x: -7.6, z: -18.7, w: 4.2, d: 3.6, wall: 2.8, roof: 1.9, ridge: "z", walls: 0, tiles: 0 },
-  { x: -12.6, z: -17.6, w: 4.8, d: 4.0, wall: 3.4, roof: 2.3, ridge: "x", walls: 1, tiles: 1 },
-  { x: -17.6, z: -18.8, w: 3.8, d: 3.4, wall: 2.6, roof: 1.7, ridge: "z", walls: 2, tiles: 0 },
+  { x: -8.3, z: -18.7, w: 4.0, d: 3.6, wall: 2.5, roof: 1.4, ridge: "z", walls: 0, tiles: 0 },
+  { x: -13.3, z: -17.8, w: 4.2, d: 4.0, wall: 2.7, roof: 1.6, ridge: "z", walls: 1, tiles: 1 },
+  { x: -18.2, z: -18.8, w: 3.8, d: 3.4, wall: 2.4, roof: 1.4, ridge: "z", walls: 2, tiles: 0 },
   { x: -21.9, z: -16.2, w: 4.4, d: 4.0, wall: 3.6, roof: 2.4, ridge: "x", walls: 0, tiles: 1 },
   { x: -26.0, z: -18.9, w: 3.6, d: 3.2, wall: 2.9, roof: 1.8, ridge: "z", walls: 1, tiles: 0 },
-  { x: 18.1, z: -18.7, w: 4.0, d: 3.6, wall: 3.0, roof: 2.0, ridge: "z", walls: 1, tiles: 1 },
+  { x: 18.4, z: -18.7, w: 4.0, d: 3.6, wall: 2.6, roof: 1.5, ridge: "z", walls: 1, tiles: 1 },
   { x: 22.6, z: -17.2, w: 4.6, d: 4.0, wall: 3.5, roof: 2.3, ridge: "x", walls: 0, tiles: 0 },
   { x: 26.9, z: -18.9, w: 3.6, d: 3.2, wall: 2.7, roof: 1.8, ridge: "z", walls: 2, tiles: 1 },
   { x: 30.2, z: -15.8, w: 3.4, d: 3.6, wall: 3.2, roof: 2.0, ridge: "x", walls: 0, tiles: 0 },
@@ -40,6 +41,8 @@ const LOOK = {
   tiles: [[142, 82, 64], [112, 96, 104]] as Rgb[],
   chimney: [118, 78, 64] as Rgb,
   pane: [34, 40, 66] as Rgb,
+  /** Дверь в фасаде к маяку — тёмное дерево. */
+  door: [40, 30, 38] as Rgb,
   nightBlue: [54, 74, 128] as Rgb,
   nightMix: 0.62,
   /** Свечение силуэта ночью (sRGB) — гаснет к рассвету. */
@@ -49,10 +52,17 @@ const LOOK = {
   roughness: 0.95,
   /** На пике вспышки цвет × (1 − это): силуэт на белёсом небе. */
   flashDark: 0.75,
-  /** В густом тумане цвет на столько уходит к оттенку тумана. */
+  /** В густом тумане цвет на столько уходит к оттенку тумана × `fogShade`: туман сцены и пелены сами
+   *  высветляют дома — уводить к светлому оттенку тумана значило бы белые крыши (#140). */
   fogSink: 0.5,
+  fogShade: 0.45,
   fogFrom: 0.3,
   fogTo: 0.7,
+  /** Мокрые под дождём (`weather.rain`): крыши темнеют на `wetRoof`, стены и трубы — на `wetWall`,
+   *  свечение силуэта — на `wetGlow`. Иначе в дождь верхние грани светлели и читались как снег. */
+  wetRoof: 0.5,
+  wetWall: 0.3,
+  wetGlow: 0.6,
   /** Рассвет на ночи — с этой секунды за столько с (как `coast.ts`). */
   dawnFrom: 156,
   dawnTime: 8,
@@ -73,6 +83,11 @@ const WINDOW = {
   size: [0.9, 1.0] as [number, number],
   attic: [0.6, 0.6] as [number, number],
 }
+
+/** Дверь и фонарь у двери на фасаде к маяку (#140): горят всю ночь у каждого дома — фасады читаются
+ *  домами, а не плоской массой. `glow` — HDR под bloom, тусклее окна; в тумане и на рассвете гаснет
+ *  как окна, во вспышку — тоже. Размеры, м: дверь `door` (ширина, высота), фонарь — куб `size`. */
+const LANTERN = { glow: [5, 2.4, 0.7] as Rgb, size: 0.24, door: [0.8, 1.6] as [number, number] }
 
 /** Отклик на луч: пятно ближе `beamRadius + полуразмер дома + reach` — в окне вспышка и силуэт на
  *  `time` с, не чаще раза в `gap` с на дом; `boost` — на сколько ярче окна на пике. */
@@ -155,6 +170,9 @@ export class Village extends System<"village"> {
   private tiles: Material[] = []
   private chimney!: Material
   private pane!: Material
+  private door!: Material
+  private lantern!: Material
+  private lanternKey = -1
   private smoke!: InstancedMesh
   private smokeMat!: Material
   private linear: number[] = []
@@ -169,8 +187,12 @@ export class Village extends System<"village"> {
     this.tiles = LOOK.tiles.map(lit)
     this.chimney = lit(LOOK.chimney)
     this.pane = Material.lit({ color: hex(LOOK.pane), roughness: 0.4 })
+    this.door = Material.lit({ color: hex(LOOK.door), roughness: LOOK.roughness })
     const peak = Math.max(...WINDOW.glow)
     this.linear = WINDOW.glow.map((c) => peak * Math.pow(c / peak, 2.2))
+    this.lantern = Material.lit({ color: "#000000", emissive: hex(LANTERN.glow.map((c) => (c / peak) * 255)) })
+    const doors = new InstancedMesh(Geometry.box(1), HOUSES.length, { name: "village-door", material: this.door, castShadows: false })
+    const lanterns = new InstancedMesh(Geometry.box(1), HOUSES.length, { name: "village-lantern", material: this.lantern, castShadows: false })
 
     const box = Geometry.box(1)
     const wallSets = this.walls.map((m, i) => {
@@ -208,6 +230,13 @@ export class Village extends System<"village"> {
       const face = h.z + h.d / 2 + 0.02
       const back = h.z - h.d / 2 - 0.02
       const y = ground + h.wall * 0.66
+      // дверь посередине фасада (под средним окном у ската — не выше его низа), фонарь — над дверью
+      // между окнами у фронтона, сбоку от двери под окнами у ската
+      const doorH = Math.min(LANTERN.door[1], h.wall * 0.66 - WINDOW.size[1] / 2 - 0.12)
+      doors.setAt(i, { position: [h.x, ground + doorH / 2, face], scale: [LANTERN.door[0], doorH, 0.08] })
+      const lx = h.ridge === "z" ? h.x : h.x + LANTERN.door[0] / 2 + 0.24
+      const ly = h.ridge === "z" ? ground + doorH + 0.26 : ground + doorH - 0.15
+      lanterns.setAt(i, { position: [lx, ly, face + 0.12], scale: LANTERN.size })
       const first = slots.length
       // у фронтона — два окна на стене и чердачное в треугольнике (чуть впереди фронтона с выносом
       // крыши), у ската — три в ряд на стене
@@ -228,6 +257,8 @@ export class Village extends System<"village"> {
     for (const s of wallSets) s.commit()
     for (const s of roofSets) s.commit()
     chimneys.commit()
+    doors.commit()
+    lanterns.commit()
 
     const panes = new InstancedMesh(Geometry.box(1), slots.length, { name: "village-pane", material: this.pane, castShadows: false })
     slots.forEach((s, i) => {
@@ -250,7 +281,7 @@ export class Village extends System<"village"> {
       material: this.smokeMat,
       castShadows: false,
     })
-    this.scene.add(...wallSets, ...roofSets, chimneys, panes, this.smoke)
+    this.scene.add(...wallSets, ...roofSets, chimneys, panes, doors, lanterns, this.smoke)
 
     this.reset(seed.value, false)
     bus.on("night", (s) => this.reset(s, true))
@@ -341,22 +372,24 @@ export class Village extends System<"village"> {
     const fl = Math.round(clamp01(flash.value) * 10) / 10
 
     // дома: ночь — синие силуэты, рассвет — тёплая палитра; туман и вспышка — как мысы `coast.ts`
-    const key = Math.round(dawn * 40) + ":" + Math.round(fogK * 20) + ":" + fl + ":" + stage.value
+    const wet = Math.round(clamp01(wt.rain) * (1 - dawn) * 20) / 20
+    const key = Math.round(dawn * 40) + ":" + Math.round(fogK * 20) + ":" + fl + ":" + wet + ":" + stage.value
     if (key !== this.colorKey) {
       this.colorKey = key
-      const tint = ATMOS[stage.value].fog
-      const paint = (m: Material, c: readonly number[]): void => {
+      const tint = ATMOS[stage.value].fog.map((v) => v * (LOOK.fogShade + (1 - LOOK.fogShade) * dawn))
+      const paint = (m: Material, c: readonly number[], soak: number): void => {
         const night = mix(c, LOOK.nightBlue, LOOK.nightMix)
         const day = c.map((v, i) => v * LOOK.dawnTint[i])
         const base = mix(night, day, dawn)
-        const col = mix(base, tint, LOOK.fogSink * fogK).map((v) => v * (1 - LOOK.flashDark * fl))
+        const col = mix(base, tint, LOOK.fogSink * fogK).map((v) => v * (1 - LOOK.flashDark * fl) * (1 - soak * wet))
         m.color = hex(col)
-        m.set("emissive", LOOK.nightGlow.map((v) => Math.pow(v / 255, 2.2) * (1 - dawn) * (1 - fl)))
+        m.set("emissive", LOOK.nightGlow.map((v) => Math.pow(v / 255, 2.2) * (1 - dawn) * (1 - fl) * (1 - LOOK.wetGlow * wet)))
       }
-      this.walls.forEach((m, i) => paint(m, LOOK.walls[i]))
-      this.tiles.forEach((m, i) => paint(m, LOOK.tiles[i]))
-      paint(this.chimney, LOOK.chimney)
+      this.walls.forEach((m, i) => paint(m, LOOK.walls[i], LOOK.wetWall))
+      this.tiles.forEach((m, i) => paint(m, LOOK.tiles[i], LOOK.wetRoof))
+      paint(this.chimney, LOOK.chimney, LOOK.wetWall)
       this.pane.color = hex(mix(mix(LOOK.pane, LOOK.walls[1], dawn * 0.4), tint, LOOK.fogSink * fogK))
+      this.door.color = hex(mix(LOOK.door, LOOK.walls[0], dawn * 0.3).map((v) => v * (1 - LOOK.wetWall * wet)))
     }
 
     // окна: нарастание / угасание, вспышка отклика, рассвет и туман гасят
@@ -375,6 +408,13 @@ export class Village extends System<"village"> {
       if (w.mesh.visible !== on) w.mesh.visible = on
       if (on) w.mat.set("emissive", this.linear.map((c) => c * k))
     })
+    // фонари у дверей: всю ночь, гаснут как окна (туман, рассвет, вспышка)
+    const lk = Math.round(dim * 50) / 50
+    if (lk !== this.lanternKey) {
+      this.lanternKey = lk
+      const peak = Math.max(...LANTERN.glow)
+      this.lantern.set("emissive", LANTERN.glow.map((c) => peak * Math.pow(c / peak, 2.2) * lk))
+    }
     // силуэт в окне: проступает на вспышке, машет из стороны в сторону
     for (const hm of this.homes) {
       const show = hm.pulse > 0.12 && hm.pulse < 0.88
