@@ -13,7 +13,8 @@
 # Скриншот — в tests/.shots/verify.png (шаблон lecodes init держит его в .gitignore).
 # Вьюпорт кадра — ландшафт 844×390 («Маяк» горизонтальное); другой — VERIFY_SIZE=390x844.
 # Вьюпорт тестов задаёт сам flow-файл (`"width": 844, "height": 390` в конверте).
-# На машине одновременно не больше VERIFY_SLOTS (2) прогонов — остальные ждут слот (см. ниже).
+# На машине одновременно не больше VERIFY_SLOTS (2) прогонов verify и lq.sh — остальные ждут слот
+# (slot.sh).
 
 export LECODES_YES=1 NO_COLOR=1
 size="${VERIFY_SIZE:-844x390}"
@@ -70,34 +71,12 @@ if [ ! -f .lecodes/types/global.d.ts ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")
-slot=""
-trap 'rm -rf "$tmp"; [ -n "$slot" ] && rm -f "$slot"' EXIT
+# Очередь на всю машину — общая с lq.sh (прямые `lecodes render/test` сессий): slot.sh.
+# shellcheck source=slot.sh
+source "$(dirname "${BASH_SOURCE[0]}")/slot.sh"
+trap 'rm -rf "$tmp"; slot_release' EXIT
 trap 'jobs -p | xargs kill 2>/dev/null; exit 130' INT TERM
-
-# Очередь на всю машину: параллельные сессии гоняют verify одновременно, и при 4+ прогонах (10+
-# процессов node на 8 ядрах) render падает по таймауту 15 с. Не больше VERIFY_SLOTS прогонов сразу
-# (0 — без очереди), остальные ждут. Слот — symlink на pid владельца (`ln -s` атомарен); слот
-# умершего процесса (kill -9, закрытая сессия) забирается.
-slots_dir="${XDG_CACHE_HOME:-$HOME/.cache}/larp-lecodes/verify-slots"
-nslots="${VERIFY_SLOTS:-2}"
-if [ "$nslots" -gt 0 ] 2>/dev/null; then
-  mkdir -p "$slots_dir"
-  waited=0
-  while [ -z "$slot" ]; do
-    for ((s = 1; s <= nslots; s++)); do
-      f="$slots_dir/slot$s"
-      if ln -s "$$" "$f" 2>/dev/null; then slot="$f"; break; fi
-      owner=$(readlink "$f" 2>/dev/null)
-      if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [ "$(readlink "$f" 2>/dev/null)" = "$owner" ]; then
-        rm -f "$f"; ln -s "$$" "$f" 2>/dev/null && { slot="$f"; break; }
-      fi
-    done
-    [ -n "$slot" ] && break
-    [ $waited = 0 ] && echo "… очередь verify: занято $nslots из $nslots (другие сессии), жду слот"
-    sleep 2; waited=$((waited + 2))
-  done
-  [ $waited -gt 0 ] && echo "… слот получен через ${waited} с"
-fi
+slot_acquire 2>&1
 
 all_flows() { for f in tests/*.flow.json; do [ -f "$f" ] && basename "$f" .flow.json; done; }
 

@@ -7,7 +7,9 @@
 Перед «готово»: `bash .claude/skills/lecodes/scripts/verify.sh` зелёный + скриншот просмотрен. При
 итерациях — `verify.sh --no-png <свой flow>`, перед коммитом в ветке — `--changed` (только затронутые
 flow), полный — перед вливанием (лестница — skill `lecodes`). Снимки — headless, `render --desktop` —
-только когда вопрос в пикселях, несколько кадров одним `--script` (skill `lecodes-3d`).
+только когда вопрос в пикселях, несколько кадров одним `--script` (skill `lecodes-3d`). Прямой
+`lecodes render` / `test` — через очередь машины: `bash .claude/skills/lecodes/scripts/lq.sh lecodes …`
+(голый вызов отклоняет хук; verify.sh в очереди сам).
 
 ## О проекте
 
