@@ -54,11 +54,28 @@ const DECK = { back: -2, side: 0.2, up: 3.5, look: 40, lookUp: -3.2, fov: 50 }
 const BOW_GULL = { fwd: 3.75, up: 2.35, scale: 0.24 }
 
 /** Скала по курсу лодки (прямо по ходу в 7 с, ~20 м): проступает, когда пятно ближе `reveal` м. */
-const ROCK = { at: [-3.4, 0, -62.5] as V3, r: 1.8, reveal: 10, glow: "#4c5468" }
+const ROCK = { at: [-3.4, 0, -62.5] as V3, r: 1.8, reveal: 10 }
 
-/** Цвет скалы, как у скал ночи (`bay.ts` `LOOK.rockDark` → `rockLit`): проступая, светлеет от синей тени
- *  к лунному камню, но не до конца (`lit`) — вблизи в пятне луча полный камень пересвечен (#139). */
-const ROCK_LOOK = { dark: [52, 86, 134], lit: [196, 202, 214], max: 0.15 }
+/** Скала вблизи — тёмный мокрый камень (#139): в пятне луча светлый лунный камень скал ночи пересвечен,
+ *  поэтому база тёмная, проступая, только чуть светлеет (`dark` → `lit`); глянец мокрого (`roughness`)
+ *  даёт блики луча на гранях, едва заметное свечение (`glow`) держит силуэт вне пятна. */
+const ROCK_LOOK = { dark: [22, 28, 40], lit: [52, 62, 80], roughness: 0.42, glow: "#0c1018" }
+
+/** Огни у горизонта по курсу пролога (#139): огни судов и соседнего маяка залива (`horizon.ts`) стоят за
+ *  спиной камеры пролога — она смотрит с моря на маяк, — поэтому свои: тёплые и белые точки за островом
+ *  (x, y, z, м; `warm` — тёплый) с ядром под bloom (`core` м, HDR-оттенок) и мягким ореолом (`halo` м,
+ *  альфа); маяк-сосед — ореол, вспыхивающий раз в `period` с. Только снаружи, до входа в комнату. */
+const FAR_LIGHTS = {
+  ships: [
+    [-240, 8, 420, 1], [-80, 10, 520, 0], [-50, 6, 500, 1], [150, 7, 400, 1], [290, 9, 480, 0],
+  ] as [number, number, number, number][],
+  core: 9,
+  halo: 85,
+  haloAlpha: 0.9,
+  warm: [24, 11, 3] as V3,
+  white: [18, 18.5, 20] as V3,
+  beacon: { at: [-400, 16, 380] as V3, core: 9, halo: [60, 170], period: 6, pulse: 0.12 },
+}
 
 /** Части скалы, как у скал ночи (`bay.ts`): глыба и камень поменьше сбоку — x, z, ширина, высота
  *  (доли радиуса `ROCK.r`), поворот, °. */
@@ -179,6 +196,11 @@ export class Intro extends System<"intro"> {
   private rock!: Node
   private stone!: Material
   private stoneQ = -1
+  private far!: Node
+  private halos: Mesh[] = []
+  private beaconCore!: Mesh
+  private beaconHalo!: Mesh
+  private beaconQ = -1
   private foam!: Mesh
   private gull!: { node: Node; wings: Node[]; parts: Mesh[] }
   private gullMats!: GullMats
@@ -243,7 +265,7 @@ export class Intro extends System<"intro"> {
     this.rock.name = "intro-rock"
     this.rock.position = ROCK.at
     this.rock.visible = false
-    const stone = (this.stone = Material.lit({ color: hex(ROCK_LOOK.dark), roughness: 0.95, emissive: ROCK.glow }))
+    const stone = (this.stone = Material.lit({ color: hex(ROCK_LOOK.dark), roughness: ROCK_LOOK.roughness, emissive: ROCK_LOOK.glow }))
     const rockLoad = Model.load(asset("../../assets/models/rock_cluster.glb"))
     const rocks = kit(rockLoad)
     // загрузочный экран ждёт и модели пролога: `kit` подписан раньше — к этому моменту копии уже в сцене
@@ -272,7 +294,41 @@ export class Intro extends System<"intro"> {
     this.gullMats = gullMaterials()
     this.gull = gullRig("intro-gull", this.gullMats)
 
-    this.scene.add(this.boat, this.rock, this.foam, this.gull.node, this.glow, this.flash)
+    // огни у горизонта по курсу: ядро под bloom + ореол лицом к камере
+    this.far = new Node()
+    this.far.name = "intro-far-lights"
+    const halo = glowTexture()
+    const F = FAR_LIGHTS
+    for (const [x, y, z, warm] of F.ships) {
+      const core = Mesh.sphere({ name: "intro-far-light", radius: F.core / 2, widthSegments: 6, heightSegments: 4, position: [x, y, z], castShadows: false })
+      core.material = Material.lit({ color: "#000000", emissive: warm ? F.warm : F.white })
+      const h = Mesh.plane({
+        name: "intro-far-halo",
+        normal: [0, 0, 1],
+        position: [x, y, z],
+        scale: [F.halo, F.halo, 1],
+        material: Material.unlit({ color: (warm ? "#ffc070" : "#e6ecff") + Math.round(255 * F.haloAlpha).toString(16), map: halo, transparent: true, depthWrite: false }),
+        castShadows: false,
+        receiveShadows: false,
+      })
+      this.far.add(core, h)
+      this.halos.push(h)
+    }
+    const B = F.beacon
+    this.beaconCore = Mesh.sphere({ name: "intro-far-beacon", radius: B.core / 2, widthSegments: 6, heightSegments: 4, position: B.at, castShadows: false })
+    this.beaconCore.material = Material.lit({ color: "#000000", emissive: F.warm })
+    this.beaconHalo = Mesh.plane({
+      name: "intro-far-beacon-halo",
+      normal: [0, 0, 1],
+      position: B.at,
+      material: Material.unlit({ color: "#ffe2a8ff", map: halo, transparent: true, depthWrite: false }),
+      castShadows: false,
+      receiveShadows: false,
+    })
+    this.far.add(this.beaconCore, this.beaconHalo)
+    this.halos.push(this.beaconHalo)
+
+    this.scene.add(this.boat, this.rock, this.foam, this.gull.node, this.far, this.glow, this.flash)
     this.gullPath = GULL_PATH(this.mastWorld(BEAT.gull))
 
     // старт ночи: чайка с поручня улетает к стайке
@@ -424,8 +480,7 @@ export class Intro extends System<"intro"> {
       const q = Math.round(rv * 24)
       if (q !== this.stoneQ) {
         this.stoneQ = q
-        const k = (q / 24) * ROCK_LOOK.max
-        this.stone.color = hex(ROCK_LOOK.dark.map((d, i) => lerp(d, ROCK_LOOK.lit[i], k)))
+        this.stone.color = hex(ROCK_LOOK.dark.map((d, i) => lerp(d, ROCK_LOOK.lit[i], q / 24)))
       }
     }
     this.foam.visible = rv > 0.02
@@ -485,6 +540,7 @@ export class Intro extends System<"intro"> {
 
     // огонь маяка снаружи
     this.lampGlow(ms, power, cam, inside)
+    this.farLights(ms, cam, inside)
     this.light(Math.max(flashAt(ms), foundAt(ms)), cam)
   }
 
@@ -567,6 +623,28 @@ export class Intro extends System<"intro"> {
     }
   }
 
+  /** Огни у горизонта: ореолы лицом к камере, маяк-сосед вспыхивает раз в `period` с; в комнате скрыты. */
+  private farLights(ms: number, cam: Camera, inside: boolean): void {
+    if (this.far.visible === inside) this.far.visible = !inside
+    if (inside) return
+    const p = cam.position
+    for (const h of this.halos) h.lookAt([p.x, p.y, p.z], "z")
+    const B = FAR_LIGHTS.beacon
+    const ph = ((ms / 1000 / B.period) % 1) - 0.5
+    const pulse = Math.exp(-((ph / B.pulse) ** 2))
+    const q = Math.round(pulse * 20)
+    if (q === this.beaconQ) return
+    this.beaconQ = q
+    const k = 0.15 + 0.85 * (q / 20)
+    const g = lerp(B.halo[0], B.halo[1], q / 20)
+    this.beaconHalo.scale = [g, g, 1]
+    this.beaconHalo.material.color = "#ffe2a8" + Math.round(255 * (0.35 + 0.5 * k)).toString(16).padStart(2, "0")
+    // `set('emissive')` — линейный цвет (как `horizon.ts` `linear`)
+    const w = FAR_LIGHTS.warm
+    const peak = Math.max(...w)
+    this.beaconCore.material.set("emissive", w.map((c) => peak * Math.pow(c / peak, 2.2) * k))
+  }
+
   /** Свет кадра силой `a` 0…1 — квад в 0,3 м перед камерой; цвет перекрашиваем, только когда альфа сменилась. */
   private light(a: number, cam: Camera): void {
     const q = Math.round(a * FLASH.peak * 255)
@@ -596,6 +674,7 @@ export class Intro extends System<"intro"> {
     this.shore.show(false)
     this.flash.visible = false
     this.glow.visible = false
+    this.far.visible = false
     this.rock.visible = false
     this.foam.visible = false
     beamOverride.on = false
