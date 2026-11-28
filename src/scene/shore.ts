@@ -2,7 +2,7 @@
 // Ночью камера в фонарной комнате, и этих декораций нет: башня изнутри закрыла бы залив, мыс и
 // подложка воды не нужны. Пролёт снаружи включает их (`shore(scene).show(true)`), а на каждом кадре
 // пролёта `follow(at)` прячет башню и показывает раму фонарной комнаты, когда камера внутри.
-import { LAMP } from "../core/controls"
+import { HAMLET, LAMP } from "../core/controls"
 import { bush, broadleaf, Facets, type FloraCells, hash2, palettePixels, spruce } from "./flora"
 import { ATMOS, setFov, showLantern } from "./world"
 
@@ -104,19 +104,41 @@ const seaPixels = (near: string, horizon: readonly number[], day: boolean, px: U
   return px
 }
 
+/** Радиус луча острова — с бухточками; высота кольца — плато → бровка → урез; бугры на плато и неровная
+ *  бровка — по шуму, у края шум сильнее. */
+const islandEdge = (ray: number): number => 1 + 0.16 * (hash(ray, 1) - 0.5) + 0.08 * Math.sin(ray * 0.9)
+const PROFILE = [
+  HEADLAND.plateau + 0.8, HEADLAND.plateau, HEADLAND.plateau - 0.3, HEADLAND.plateau - 0.6,
+  HEADLAND.brow + 0.6, HEADLAND.brow, -0.2, HEADLAND.foot,
+]
+const islandY = (ring: number, ray: number): number =>
+  PROFILE[ring] + (ring === 0 ? 0 : (hash(ray % HEADLAND.rays, ring) - 0.5) * (ring < 4 ? 1.4 : 0.8))
+
+/** Высота травы острова в (x, z) — билинейно по узлам сетки (грани плоские — расхождение ≲ 0,3 м);
+ *  за краем — подошва. Для домиков хутора (`village.ts`). */
+export const headlandY = (x: number, z: number): number => {
+  const H = HEADLAND
+  const dx = (x - H.at[0]) / H.radius[0], dz = (z - H.at[2]) / H.radius[1]
+  let a = Math.atan2(dx, dz)
+  if (a < 0) a += Math.PI * 2
+  const rf = (a / (Math.PI * 2)) * H.rays
+  const r0 = Math.floor(rf) % H.rays, r1 = (r0 + 1) % H.rays, fr = rf - Math.floor(rf)
+  const e = islandEdge(r0) + (islandEdge(r1) - islandEdge(r0)) * fr
+  const gf = (Math.hypot(dx, dz) / e) * H.rings
+  if (gf >= H.rings) return H.foot
+  const g0 = Math.floor(gf), g1 = g0 + 1, fg = gf - g0
+  const y0 = islandY(g0, r0) + (islandY(g0, r1) - islandY(g0, r0)) * fr
+  const y1 = islandY(g1, r0) + (islandY(g1, r1) - islandY(g1, r0)) * fr
+  return y0 + (y1 - y0) * fg
+}
+
 /** Остров: две сетки с плоскими гранями — трава (верх) и камень (обрыв). */
 const islandGeometry = (): { grass: Geometry; rock: Geometry } => {
   const H = HEADLAND
-  // радиус луча — с бухточками; высота кольца — плато → бровка → урез
-  const edge = (a: number): number => 1 + 0.16 * (hash(a, 1) - 0.5) + 0.08 * Math.sin(a * 0.9)
-  const profile = [H.plateau + 0.8, H.plateau, H.plateau - 0.3, H.plateau - 0.6, H.brow + 0.6, H.brow, -0.2, H.foot]
   const pt = (ring: number, ray: number): V3 => {
     const a = ((ray % H.rays) / H.rays) * Math.PI * 2
-    const t = ring / H.rings
-    const r = t * edge(ray % H.rays)
-    // бугры на плато и неровная бровка — по шуму, у края шум сильнее
-    const bump = ring === 0 ? 0 : (hash(ray % H.rays, ring) - 0.5) * (ring < 4 ? 1.4 : 0.8)
-    return [H.at[0] + Math.sin(a) * r * H.radius[0], profile[ring] + bump, H.at[2] + Math.cos(a) * r * H.radius[1]]
+    const r = (ring / H.rings) * islandEdge(ray % H.rays)
+    return [H.at[0] + Math.sin(a) * r * H.radius[0], islandY(ring, ray), H.at[2] + Math.cos(a) * r * H.radius[1]]
   }
   const parts = { grass: { pos: [] as number[], nrm: [] as number[] }, rock: { pos: [] as number[], nrm: [] as number[] } }
   const tri = (a: V3, b: V3, c: V3, ring: number): void => {
@@ -164,6 +186,7 @@ const greenGeometry = (): Geometry => {
     const z = H.at[2] + Math.cos(a) * t * H.radius[1]
     if (Math.hypot(x - LAMP.x, z - LAMP.z) < G.keep) continue
     if (Math.abs(x - LAMP.x) < G.path && z < LAMP.z) continue
+    if (HAMLET.at.some((h) => Math.hypot(x - h.x, z - h.z) < HAMLET.keep)) continue
     const s = t * H.rings
     const i = Math.min(plateau.length - 2, Math.floor(s))
     const y = plateau[i] + (plateau[i + 1] - plateau[i]) * (s - i) - 0.5

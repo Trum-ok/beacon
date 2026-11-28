@@ -40,8 +40,8 @@ export const shoreZ = (x: number): number => {
 /** Откос к воде: подошва под водой (м мористее уреза, глубина), бровка (м от уреза на берег). Под
  *  причалом откос уходит под его блоки на `quayIn` м — причал лежит на берегу без щели. `rim` — м
  *  каменной кромки набережной по бровке: камера смотрит с берега, откос к ней спиной — урез читается
- *  светлой кромкой. */
-const BANK = { toe: 1.4, toeY: -1.4, brow: 0.7, browJitter: 0.35, quayIn: 1, rim: 0.9 }
+ *  светлой кромкой. Кромка рваная: ширина × 1 ± `rimJitter`, бровка оседает до `browSag` м (кроме причала). */
+const BANK = { toe: 1.4, toeY: -1.4, brow: 0.7, browJitter: 0.55, quayIn: 1, rim: 0.9, rimJitter: 0.5, browSag: 0.3 }
 
 /** Причал гавани по x (`bay.ts`: ширина `HARBOR.width + 8` от `HARBOR.x`). */
 const QUAY = { from: HARBOR.x - (HARBOR.width + 8) / 2, to: HARBOR.x + (HARBOR.width + 8) / 2 }
@@ -167,13 +167,16 @@ const landGeometry = (): Geometry => {
     const quay = x > QUAY.from && x < QUAY.to
     const z0 = shoreZ(x) - (quay ? BANK.quayIn : 0)
     const brow = z0 + BANK.brow + (quay ? 0 : (hash(ci, 2) - 0.5) * BANK.browJitter * 2)
+    // кромка не по линейке: ширина камня и осадка бровки по колонкам разные (у причала — ровно)
+    const rim = quay ? BANK.rim : BANK.rim * (1 - BANK.rimJitter + 2 * BANK.rimJitter * hash(ci, 4))
+    const sag = quay ? 0 : BANK.browSag * hash(ci, 6)
     const rows: V3[] = [
       [x, BANK.toeY, z0 - BANK.toe],
       [x, 0, z0],
-      [x, H, brow],
+      [x, H - sag, brow],
     ]
-    rows.push([x, H, brow + BANK.rim])
-    for (const s of inland) rows.push([x, H, brow + BANK.rim + (BEND.back - brow - BANK.rim) * s])
+    rows.push([x, H, brow + rim])
+    for (const s of inland) rows.push([x, H, brow + rim + (BEND.back - brow - rim) * s])
     return rows
   })
   for (let i = 0; i + 1 < cols.length; i++)

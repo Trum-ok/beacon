@@ -7,32 +7,69 @@
 // без теней; свои материалы — только у горящих окон (скрытое окно не рисуется). Раскладка фиксирована,
 // порядок окон — по сиду: тот же сид → тот же кадр.
 import { clock } from "../core/clock"
-import { beamRadius, SHORE, VILLAGE } from "../core/controls"
+import { beamRadius, HAMLET, SHORE } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { flash, glass, lamp, nightTime, phase, seed, spot, stage, weather } from "../core/state"
 import { rng } from "./bay"
+import { headlandY } from "./shore"
 import { ATMOS } from "./world"
 
 type Rgb = [number, number, number]
 
-/** Дом: центр `x`, `z`; ширина по x `w`, глубина по z `d`; высота стен `wall` и крыши `roof`, м;
- *  конёк вдоль `z` (фронтон смотрит на маяк) или `x` (скат к маяку); материалы стен / крыши. */
-type House = { x: number; z: number; w: number; d: number; wall: number; roof: number; ridge: "x" | "z"; walls: number; tiles: number }
+/** Дом: центр `x`, `z`; ширина `w` и глубина `d` (до поворота — по x и z), высота стен `wall` и крыши
+ *  `roof`, м; конёк вдоль `z` (фронтон — к фасаду) или `x` (скат к фасаду); материалы стен / крыши;
+ *  поворот `yaw`, ° (0 — фасад к маяку, +z); земля `y` (по умолчанию — `SHORE.height`). */
+type House = { x: number; z: number; w: number; d: number; wall: number; roof: number; ridge: "x" | "z"; walls: number; tiles: number; yaw: number; y?: number }
 
 /** Раскладка: слева от тропы пять домов, справа четыре. На плане ночи в кадре — ближние к тропе
  *  (|x| ≲ 19), дальние видны с пролётов вступления и рассвета. Дома в кадре ночи ниже (с крышей
- *  3,8…4,5 м) и дальше от тропы — не перетягивают взгляд с залива (#140); дальние — 4,7…6 м. */
-const HOUSES: House[] = [
-  { x: -8.3, z: -18.7, w: 4.0, d: 3.6, wall: 2.5, roof: 1.4, ridge: "z", walls: 0, tiles: 0 },
-  { x: -13.3, z: -17.8, w: 4.2, d: 4.0, wall: 2.7, roof: 1.6, ridge: "z", walls: 1, tiles: 1 },
-  { x: -18.2, z: -18.8, w: 3.8, d: 3.4, wall: 2.4, roof: 1.4, ridge: "z", walls: 2, tiles: 0 },
-  { x: -21.9, z: -16.2, w: 4.4, d: 4.0, wall: 3.6, roof: 2.4, ridge: "x", walls: 0, tiles: 1 },
-  { x: -26.0, z: -18.9, w: 3.6, d: 3.2, wall: 2.9, roof: 1.8, ridge: "z", walls: 1, tiles: 0 },
-  { x: 18.4, z: -18.7, w: 4.0, d: 3.6, wall: 2.6, roof: 1.5, ridge: "z", walls: 1, tiles: 1 },
-  { x: 22.6, z: -17.2, w: 4.6, d: 4.0, wall: 3.5, roof: 2.3, ridge: "x", walls: 0, tiles: 0 },
-  { x: 26.9, z: -18.9, w: 3.6, d: 3.2, wall: 2.7, roof: 1.8, ridge: "z", walls: 2, tiles: 1 },
-  { x: 30.2, z: -15.8, w: 3.4, d: 3.6, wall: 3.2, roof: 2.0, ridge: "x", walls: 0, tiles: 0 },
+ *  3,8…4,5 м) и дальше от тропы — не перетягивают взгляд с залива (#140); дальние — 4,7…6 м. Каждый
+ *  чуть повёрнут (`yaw` в пределах ±7°) — ряд не стоит по линейке. */
+const SHORE_HOUSES: House[] = [
+  { x: -8.3, z: -18.7, w: 4.0, d: 3.6, wall: 2.5, roof: 1.4, ridge: "z", walls: 0, tiles: 0, yaw: -4 },
+  { x: -13.3, z: -17.8, w: 4.2, d: 4.0, wall: 2.7, roof: 1.6, ridge: "z", walls: 1, tiles: 1, yaw: 5 },
+  { x: -18.2, z: -18.8, w: 3.8, d: 3.4, wall: 2.4, roof: 1.4, ridge: "z", walls: 2, tiles: 0, yaw: -7 },
+  { x: -21.9, z: -16.2, w: 4.4, d: 4.0, wall: 3.6, roof: 2.4, ridge: "x", walls: 0, tiles: 1, yaw: 6 },
+  { x: -26.0, z: -18.9, w: 3.6, d: 3.2, wall: 2.9, roof: 1.8, ridge: "z", walls: 1, tiles: 0, yaw: -3 },
+  { x: 18.4, z: -18.7, w: 4.0, d: 3.6, wall: 2.6, roof: 1.5, ridge: "z", walls: 1, tiles: 1, yaw: 4 },
+  { x: 22.6, z: -17.2, w: 4.6, d: 4.0, wall: 3.5, roof: 2.3, ridge: "x", walls: 0, tiles: 0, yaw: -6 },
+  { x: 26.9, z: -18.9, w: 3.6, d: 3.2, wall: 2.7, roof: 1.8, ridge: "z", walls: 2, tiles: 1, yaw: 7 },
+  { x: 30.2, z: -15.8, w: 3.4, d: 3.6, wall: 3.2, roof: 2.0, ridge: "x", walls: 0, tiles: 0, yaw: -3 },
 ]
+
+/** Хутор на плато острова маяка (`HAMLET`): размеры и материалы по порядку мест; земля — самая высокая
+ *  точка травы под домом (`headlandY`), низ стен уходит в бугры. */
+const HAMLET_LOOK: Omit<House, "x" | "z" | "yaw" | "y">[] = [
+  { w: 3.8, d: 3.4, wall: 2.5, roof: 1.6, ridge: "z", walls: 2, tiles: 0 },
+  { w: 4.2, d: 3.6, wall: 2.6, roof: 1.7, ridge: "x", walls: 1, tiles: 1 },
+  { w: 3.6, d: 3.2, wall: 2.4, roof: 1.5, ridge: "z", walls: 0, tiles: 1 },
+  { w: 4.0, d: 3.4, wall: 2.8, roof: 1.8, ridge: "x", walls: 2, tiles: 0 },
+  { w: 3.4, d: 3.0, wall: 2.3, roof: 1.5, ridge: "z", walls: 1, tiles: 0 },
+  { w: 3.8, d: 3.6, wall: 2.6, roof: 1.7, ridge: "z", walls: 0, tiles: 1 },
+]
+const HAMLET_HOUSES: House[] = HAMLET.at.map((p, i) => {
+  const L = HAMLET_LOOK[i % HAMLET_LOOK.length]
+  const r = (p.yaw * Math.PI) / 180
+  let y = headlandY(p.x, p.z)
+  for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const lx = (u * L.w) / 2, lz = (v * L.d) / 2
+    y = Math.max(y, headlandY(p.x + lx * Math.cos(r) + lz * Math.sin(r), p.z - lx * Math.sin(r) + lz * Math.cos(r)))
+  }
+  return { ...L, x: p.x, z: p.z, yaw: p.yaw, y }
+})
+
+const HOUSES: House[] = [...SHORE_HOUSES, ...HAMLET_HOUSES]
+
+/** Точка в системе дома (`lx` вдоль ширины, `lz` к фасаду) → мир; `ly` — как есть. */
+const at = (h: House, lx: number, ly: number, lz: number): [number, number, number] => {
+  const r = (h.yaw * Math.PI) / 180
+  const c = Math.cos(r), s = Math.sin(r)
+  return [h.x + lx * c + lz * s, ly, h.z - lx * s + lz * c]
+}
+
+/** Цоколь: каменный пояс по низу стен, шире стены на `out` м, высотой `h` м над землёй; низ стен и
+ *  цоколя уходит под землю на `sink` м (бугры острова, кромка берега — дом не висит). */
+const PLINTH = { out: 0.12, h: 0.42, sink: 0.7, color: [104, 100, 106] as Rgb }
 
 /** Вид: палитра пака гавани (тёплое дерево, песчаник, побелка; черепица приглушённая), ночью — уходит к
  *  сказочно-синему `nightBlue` на `nightMix` и чуть светится `nightGlow` (силуэт, не чёрный). */
@@ -41,6 +78,7 @@ const LOOK = {
   tiles: [[142, 82, 64], [112, 96, 104]] as Rgb[],
   chimney: [118, 78, 64] as Rgb,
   pane: [34, 40, 66] as Rgb,
+  plinth: PLINTH.color,
   /** Дверь в фасаде к маяку — тёмное дерево. */
   door: [40, 30, 38] as Rgb,
   nightBlue: [54, 74, 128] as Rgb,
@@ -153,7 +191,7 @@ const roofGeometry = (): Geometry => {
   return new Geometry(new Float32Array(pos), new Float32Array(nrm), idx, new Float32Array(n * 2))
 }
 
-type Win = { house: number; x: number; y: number; z: number; w: number; h: number; mesh: Mesh; mat: Material; lvl: number; target: number; key: number }
+type Win = { house: number; x: number; y: number; z: number; w: number; h: number; seen: boolean; mesh: Mesh; mat: Material; lvl: number; target: number; key: number }
 type Home = { h: House; win: number; fig: Mesh; pulse: number; waveAt: number; figX: number; figY: number; figZ: number; chimney: [number, number, number] }
 
 /** Деревня. Читает `spot`, `lamp`, `glass`, `weather`, `stage`, `phase`, `nightTime`, `flash`, `seed`;
@@ -169,6 +207,7 @@ export class Village extends System<"village"> {
   private walls: Material[] = []
   private tiles: Material[] = []
   private chimney!: Material
+  private plinth!: Material
   private pane!: Material
   private door!: Material
   private lantern!: Material
@@ -180,12 +219,12 @@ export class Village extends System<"village"> {
   private smokeKey = ""
 
   protected onAttach(): void {
-    const ground = SHORE.height
     const lit = (c: readonly number[]): Material =>
       Material.lit({ color: hex(c), roughness: LOOK.roughness, emissive: hex(LOOK.nightGlow) })
     this.walls = LOOK.walls.map(lit)
     this.tiles = LOOK.tiles.map(lit)
     this.chimney = lit(LOOK.chimney)
+    this.plinth = lit(LOOK.plinth)
     this.pane = Material.lit({ color: hex(LOOK.pane), roughness: 0.4 })
     this.door = Material.lit({ color: hex(LOOK.door), roughness: LOOK.roughness })
     const peak = Math.max(...WINDOW.glow)
@@ -205,19 +244,32 @@ export class Village extends System<"village"> {
       return new InstancedMesh(roofGeo, Math.max(1, n), { name: "village-roof", material: m, castShadows: false })
     })
     const chimneys = new InstancedMesh(box, HOUSES.length, { name: "village-chimney", material: this.chimney, castShadows: false })
+    const plinths = new InstancedMesh(box, HOUSES.length, { name: "village-plinth", material: this.plinth, castShadows: false })
     const figMat = Material.unlit({ color: "#1a1626" })
     const wallAt = [0, 0, 0]
     const roofAt = [0, 0]
 
-    // окна на стороне к маяку (+z): у фронтона — два на стене и чердачное, у ската — два на стене
-    type Slot = { house: number; x: number; y: number; z: number; back: number; w: number; h: number }
+    // окна на фасаде (+z дома, к маяку): у фронтона — два на стене и чердачное, у ската — три на стене
+    type Slot = { house: number; x: number; y: number; z: number; mid: [number, number, number]; span: number; yaw: number; w: number; h: number }
     const slots: Slot[] = []
     HOUSES.forEach((h, i) => {
-      wallSets[h.walls].setAt(wallAt[h.walls]++, { position: [h.x, ground + h.wall / 2, h.z], scale: [h.w, h.wall, h.d] })
+      const ground = h.y ?? SHORE.height
+      const q = Quat.fromEuler(0, h.yaw, 0)
+      const P = PLINTH
+      wallSets[h.walls].setAt(wallAt[h.walls]++, {
+        position: at(h, 0, ground + (h.wall - P.sink) / 2, 0),
+        rotation: q,
+        scale: [h.w, h.wall + P.sink, h.d],
+      })
+      plinths.setAt(i, {
+        position: at(h, 0, ground + (P.h - P.sink) / 2, 0),
+        rotation: q,
+        scale: [h.w + 2 * P.out, P.h + P.sink, h.d + 2 * P.out],
+      })
       const ow = 0.5, od = 0.45
-      const rot = h.ridge === "z" ? 0 : 90
+      const rot = h.yaw + (h.ridge === "z" ? 0 : 90)
       const sc: [number, number, number] = h.ridge === "z" ? [h.w + ow, h.roof, h.d + od] : [h.d + od, h.roof, h.w + ow]
-      roofSets[h.tiles].setAt(roofAt[h.tiles]++, { position: [h.x, ground + h.wall, h.z], rotation: Quat.fromEuler(0, rot, 0), scale: sc })
+      roofSets[h.tiles].setAt(roofAt[h.tiles]++, { position: at(h, 0, ground + h.wall, 0), rotation: Quat.fromEuler(0, rot, 0), scale: sc })
       // труба: на скате, ближе к краю; низ уходит в крышу
       const cx = h.ridge === "z" ? h.w * 0.24 * (i % 2 ? -1 : 1) : h.w * 0.28 * (i % 2 ? -1 : 1)
       const cz = h.ridge === "z" ? -h.d * 0.18 : -h.d * 0.16
@@ -226,52 +278,57 @@ export class Village extends System<"village"> {
       const surf = h.wall + h.roof * (1 - off / half)
       const top = h.wall + h.roof + 0.55
       const bottom = surf - 0.25
-      chimneys.setAt(i, { position: [h.x + cx, ground + (top + bottom) / 2, h.z + cz], scale: [0.5, top - bottom, 0.5] })
-      const face = h.z + h.d / 2 + 0.02
-      const back = h.z - h.d / 2 - 0.02
+      chimneys.setAt(i, { position: at(h, cx, ground + (top + bottom) / 2, cz), rotation: q, scale: [0.5, top - bottom, 0.5] })
+      const face = h.d / 2 + 0.02
+      const back = -h.d / 2 - 0.02
       const y = ground + h.wall * 0.66
       // дверь посередине фасада (под средним окном у ската — не выше его низа), фонарь — над дверью
       // между окнами у фронтона, сбоку от двери под окнами у ската
       const doorH = Math.min(LANTERN.door[1], h.wall * 0.66 - WINDOW.size[1] / 2 - 0.12)
-      doors.setAt(i, { position: [h.x, ground + doorH / 2, face], scale: [LANTERN.door[0], doorH, 0.08] })
-      const lx = h.ridge === "z" ? h.x : h.x + LANTERN.door[0] / 2 + 0.24
+      doors.setAt(i, { position: at(h, 0, ground + doorH / 2, face), rotation: q, scale: [LANTERN.door[0], doorH, 0.08] })
+      const lx = h.ridge === "z" ? 0 : LANTERN.door[0] / 2 + 0.24
       const ly = h.ridge === "z" ? ground + doorH + 0.26 : ground + doorH - 0.15
-      lanterns.setAt(i, { position: [lx, ly, face + 0.12], scale: LANTERN.size })
+      lanterns.setAt(i, { position: at(h, lx, ly, face + 0.12), rotation: q, scale: LANTERN.size })
       const first = slots.length
-      // у фронтона — два окна на стене и чердачное в треугольнике (чуть впереди фронтона с выносом
-      // крыши), у ската — три в ряд на стене
+      const slot = (sx: number, sy: number, f: number, bk: number, w: number, hh: number): void => {
+        const p = at(h, sx, sy, f)
+        slots.push({ house: i, x: p[0], y: sy, z: p[2], mid: at(h, sx, sy, (f + bk) / 2), span: f - bk, yaw: h.yaw, w, h: hh })
+      }
       const xs = h.ridge === "z" ? [-0.24, 0.24] : [-0.3, 0, 0.3]
-      for (const k of xs) slots.push({ house: i, x: h.x + h.w * k, y, z: face, back, w: WINDOW.size[0], h: WINDOW.size[1] })
-      if (h.ridge === "z")
-        slots.push({ house: i, x: h.x, y: ground + h.wall + h.roof * 0.36, z: face + 0.23, back: back - 0.23, w: WINDOW.attic[0], h: WINDOW.attic[1] })
+      for (const k of xs) slot(h.w * k, y, face, back, WINDOW.size[0], WINDOW.size[1])
+      // чердачное — чуть впереди фронтона с выносом крыши
+      if (h.ridge === "z") slot(0, ground + h.wall + h.roof * 0.36, face + 0.23, back - 0.23, WINDOW.attic[0], WINDOW.attic[1])
       const fig = Mesh.capsule({ name: "village-figure", radius: 0.11, length: 0.22, material: figMat, castShadows: false })
       fig.visible = false
       this.scene.add(fig)
-      const ws = slots[first]
+      const fp = at(h, h.w * xs[0], y - 0.12, face + 0.03)
       this.homes.push({
         h, win: first, fig, pulse: 0, waveAt: -99,
-        figX: ws.x, figY: ws.y - 0.12, figZ: ws.z + 0.03,
-        chimney: [h.x + cx, ground + top, h.z + cz],
+        figX: fp[0], figY: fp[1], figZ: fp[2],
+        chimney: at(h, cx, ground + top, cz),
       })
     })
     for (const s of wallSets) s.commit()
     for (const s of roofSets) s.commit()
     chimneys.commit()
+    plinths.commit()
     doors.commit()
     lanterns.commit()
 
     const panes = new InstancedMesh(Geometry.box(1), slots.length, { name: "village-pane", material: this.pane, castShadows: false })
     slots.forEach((s, i) => {
-      // окно — брусок сквозь дом: горит и на стороне к маяку, и на стороне к морю (пролёты), одним мешем
-      const mid = (s.z + s.back) / 2
-      const span = s.z - s.back
-      panes.setAt(i, { position: [s.x, s.y, mid], scale: [s.w, s.h, span] })
+      // окно — брусок сквозь дом: горит и на фасаде, и на задней стене (пролёты), одним мешем
+      const q = Quat.fromEuler(0, s.yaw, 0)
+      panes.setAt(i, { position: s.mid, rotation: q, scale: [s.w, s.h, s.span] })
       const mat = Material.lit({ color: "#000000", emissive: hex(WINDOW.glow.map((c) => (c / peak) * 255)) })
       mat.set("emissive", [0, 0, 0])
-      const mesh = Mesh.box({ name: "village-window", position: [s.x, s.y, mid], scale: [s.w * 0.92, s.h * 0.92, span + 0.03], material: mat, castShadows: false })
+      const mesh = Mesh.box({ name: "village-window", position: s.mid, scale: [s.w * 0.92, s.h * 0.92, s.span + 0.03], material: mat, castShadows: false })
+      mesh.quaternion = q
       mesh.visible = false
       this.scene.add(mesh)
-      this.wins.push({ ...s, mesh, mat, lvl: 0, target: 0, key: -1 })
+      // в кадре ночи — только окна береговых домов у тропы (хутор на острове — под камерой)
+      const seen = s.house < SHORE_HOUSES.length && Math.abs(s.x) < WINDOW.seenX
+      this.wins.push({ house: s.house, x: s.x, y: s.y, z: s.z, w: s.w, h: s.h, seen, mesh, mat, lvl: 0, target: 0, key: -1 })
     })
     panes.commit()
 
@@ -281,7 +338,7 @@ export class Village extends System<"village"> {
       material: this.smokeMat,
       castShadows: false,
     })
-    this.scene.add(...wallSets, ...roofSets, chimneys, panes, doors, lanterns, this.smoke)
+    this.scene.add(...wallSets, ...roofSets, chimneys, plinths, panes, doors, lanterns, this.smoke)
 
     this.reset(seed.value, false)
     bus.on("night", (s) => this.reset(s, true))
@@ -303,7 +360,7 @@ export class Village extends System<"village"> {
     const ids = this.wins.map((_, i) => i)
     // дежурные — одно окно в кадре ночи и одно за кадром (видно с пролётов); дальше — сначала окна
     // в кадре: каждый корабль в гавани зажигает окно, которое игрок видит
-    const seen = (w: Win): boolean => Math.abs(w.x) < WINDOW.seenX
+    const seen = (w: Win): boolean => w.seen
     const a = shuffled(ids.filter((i) => seen(this.wins[i])))
     const b = shuffled(ids.filter((i) => !seen(this.wins[i])))
     this.order = [a[0], b[0], ...a.slice(1), ...b.slice(1)]
@@ -388,6 +445,7 @@ export class Village extends System<"village"> {
       this.walls.forEach((m, i) => paint(m, LOOK.walls[i], LOOK.wetWall))
       this.tiles.forEach((m, i) => paint(m, LOOK.tiles[i], LOOK.wetRoof))
       paint(this.chimney, LOOK.chimney, LOOK.wetWall)
+      paint(this.plinth, LOOK.plinth, LOOK.wetWall)
       this.pane.color = hex(mix(mix(LOOK.pane, LOOK.walls[1], dawn * 0.4), tint, LOOK.fogSink * fogK))
       this.door.color = hex(mix(LOOK.door, LOOK.walls[0], dawn * 0.3).map((v) => v * (1 - LOOK.wetWall * wet)))
     }
@@ -419,7 +477,11 @@ export class Village extends System<"village"> {
     for (const hm of this.homes) {
       const show = hm.pulse > 0.12 && hm.pulse < 0.88
       if (hm.fig.visible !== show) hm.fig.visible = show
-      if (show) hm.fig.position = [hm.figX + 0.12 * Math.sin(this.t * 7), hm.figY, hm.figZ]
+      if (show) {
+        const r = (hm.h.yaw * Math.PI) / 180
+        const k = 0.12 * Math.sin(this.t * 7)
+        hm.fig.position = [hm.figX + k * Math.cos(r), hm.figY, hm.figZ - k * Math.sin(r)]
+      }
     }
 
     this.drawSmoke(dawn, fogK, wt.rain, wt.wind, fl)

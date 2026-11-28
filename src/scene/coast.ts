@@ -30,8 +30,10 @@ const CAPES = [
  *  стыкуется с ближним берегом (`nearshore.ts`, изгиб `BEND`) и не должен выйти в акваторию `BAY`. */
 const COVES = { amp: 14, calm: 0.25, from: 0.08, to: 0.28 }
 
-/** Сетка мыса: шагов вдоль берега и поперёк (от воды вглубь). */
-const GRID = { along: 56, across: 12 }
+/** Сетка мыса: шагов вдоль берега и поперёк (от воды вглубь). Поперёк ряды гуще у воды (доля вглубь =
+ *  (j / across)^`crowd`): склон к заливу виден с пролётов крупно — шаг ~22 м давал на нём огромные плоские
+ *  грани; вглубь, за гребнем, грани крупнее — их не видно. */
+const GRID = { along: 64, across: 16, crowd: 1.6 }
 
 /** Мелкий рельеф (м) — бугры и уступы поверх гребня: больше граней, склон читается фактурой. */
 const BUMPS = { amp: 3.2, along: 55, across: 22 }
@@ -160,7 +162,7 @@ const capeGeometry = (c: Cape): Geometry => {
   const P: V3[][] = []
   for (let i = 0; i <= GRID.along; i++) {
     const row: V3[] = []
-    for (let j = 0; j <= GRID.across; j++) row.push(capePoint(c, i / GRID.along, j / GRID.across))
+    for (let j = 0; j <= GRID.across; j++) row.push(capePoint(c, i / GRID.along, Math.pow(j / GRID.across, GRID.crowd)))
     P.push(row)
   }
   for (let i = 0; i < GRID.along; i++)
