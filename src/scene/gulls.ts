@@ -65,10 +65,14 @@ export const gullMaterials = (): GullMats => ({
   beak: Material.lit({ color: LOOK.beak, roughness: 0.8, emissive: "#3a2508" }),
 })
 
-/** Чайка из простых форм (нос — +z), масштаб уже под `GULLS.span`; в сцену не добавлена. Крылья — на
- *  шарнирах `wings` (машут по `eulerAngles` z), `parts` — меши тела под смену материала. Берёт и пролог
- *  вступления (`intro.ts`, #125). */
-export const gullRig = (name: string, mats: GullMats): { node: Node; wings: Node[]; parts: Mesh[] } => {
+/** Риг чайки: `wings` — плечи (машут по `eulerAngles` z, складываются по y), `tips` — локти (кончик
+ *  крыла, дочерний плечу), `parts` — меши тела под смену материала. */
+export type GullRig = { node: Node; wings: Node[]; tips: Node[]; parts: Mesh[] }
+
+/** Чайка из простых форм (нос — +z), масштаб уже под `GULLS.span`; в сцену не добавлена. Крыло — плечо и
+ *  локоть: кончик идёт за плечом с запаздыванием (`flapWings`) — взмах волной, а не плоской пластиной.
+ *  Берёт и пролог вступления (`intro.ts`, #125). */
+export const gullRig = (name: string, mats: GullMats): GullRig => {
   const node = new Node()
   node.name = name
   const s = 1.5 // крыло под размах 3 м; весь узел масштабируется до `GULLS.span`
@@ -77,23 +81,53 @@ export const gullRig = (name: string, mats: GullMats): { node: Node; wings: Node
   const beak = Mesh.box({ name: "gull-beak", position: [0, 0.08, 0.52], scale: [0.05, 0.05, 0.14], material: mats.beak, castShadows: false })
   const parts: Mesh[] = [body, head]
   const wings: Node[] = []
+  const tips: Node[] = []
   for (const side of [-1, 1]) {
     const hinge = new Node()
     hinge.position = [0.1 * side, 0.03, 0.04]
     // крыло: внутренняя часть шире, кончик уже и чуть назад — силуэт «галочкой»
     const inner = Mesh.box({ name: "gull-wing", position: [side * s * 0.3, 0, 0], scale: [s * 0.6, 0.04, 0.42], material: mats.body, castShadows: false })
-    const tip = Mesh.box({ name: "gull-wing", position: [side * s * 0.78, 0, -0.1], scale: [s * 0.44, 0.03, 0.26], material: mats.body, castShadows: false })
+    const elbow = new Node()
+    elbow.position = [side * s * 0.58, 0, 0]
+    const tip = Mesh.box({ name: "gull-wing", position: [side * s * 0.2, 0, -0.1], scale: [s * 0.44, 0.03, 0.26], material: mats.body, castShadows: false })
     tip.eulerAngles = [0, 14 * side, 0]
-    hinge.add(inner, tip)
+    elbow.add(tip)
+    hinge.add(inner, elbow)
     parts.push(inner, tip)
     wings.push(hinge)
+    tips.push(elbow)
   }
   const tail = Mesh.box({ name: "gull-tail", position: [0, 0, -0.42], scale: [0.26, 0.03, 0.3], material: mats.body, castShadows: false })
   parts.push(tail)
   node.add(body, head, beak, tail, ...wings)
   const k = GULLS.span / 3
   node.scale = [k, k, k]
-  return { node, wings, parts }
+  return { node, wings, parts, tips }
+}
+
+/** Взмах крыльев по фазе `ph` (рад, растёт со временем): `amp` — размах плеча, °, `glide` 0…1 — доля
+ *  парения (крылья «чайкой»: плечо чуть вверх, кончик вниз). Удар вниз быстрее подъёма, кончик идёт
+ *  за плечом с запаздыванием. Возвращает подъём тела −1…1 (тело ходит против крыла). */
+export const flapWings = (rig: { wings: Node[]; tips: Node[] }, ph: number, amp: number, glide = 0): number => {
+  // быстрый удар вниз: фаза искажена — подъём занимает ~60 % цикла, удар ~40 %
+  const w = Math.sin(ph + 0.35 * Math.sin(ph))
+  const lag = Math.sin(ph - 0.9 + 0.35 * Math.sin(ph - 0.9))
+  const f = 1 - glide
+  const sh = amp * w * f + 7 * glide
+  const tp = amp * 0.75 * lag * f - 12 * glide
+  rig.wings[0].eulerAngles = v3(0, 0, -sh)
+  rig.wings[1].eulerAngles = v3(0, 0, sh)
+  rig.tips[0].eulerAngles = v3(0, 0, -tp)
+  rig.tips[1].eulerAngles = v3(0, 0, tp)
+  return -w * f
+}
+
+/** Крылья сложены вдоль спины: плечо назад на `fold`°, кончик прижат. */
+export const foldWings = (rig: { wings: Node[]; tips: Node[] }, fold: number, droop: number): void => {
+  rig.wings[0].eulerAngles = v3(0, -fold, -droop)
+  rig.wings[1].eulerAngles = v3(0, fold, droop)
+  rig.tips[0].eulerAngles = v3(0, -fold * 0.6, 0)
+  rig.tips[1].eulerAngles = v3(0, fold * 0.6, 0)
 }
 
 /** Поручень занят чайкой пролога (`intro.ts`): пока `on`, стайка на него не садится. */
@@ -102,6 +136,7 @@ export const heldPerch = { on: false }
 type Gull = {
   node: Node
   wings: Node[]
+  tips: Node[]
   parts: Mesh[]
   cx: number
   cz: number
@@ -133,6 +168,9 @@ type Gull = {
   /** Последний записанный масштаб узла и длина крыльев (по x): геттер `scale` SDK создаёт Vec3 на чтение. */
   scl: number
   wingLen: number
+  /** Фаза взмаха (рад) и доля парения 0…1 — сглаженно, без рывков между парением и взмахами. */
+  flapAt: number
+  glide: number
 }
 
 /** Скретч для сеттеров узлов: SDK копирует компоненты сразу (`cx/cy/cz`), массив не хранит. */
@@ -173,15 +211,15 @@ export class Gulls extends System<"gulls"> {
   }
 
   private build(i: number): Gull {
-    const { node, wings, parts } = gullRig("gull-" + i, this.mats)
+    const { node, wings, tips, parts } = gullRig("gull-" + i, this.mats)
     const k = GULLS.span / 3
     this.scene.add(node)
     return {
-      node, wings, parts,
+      node, wings, tips, parts,
       cx: 0, cz: 0, r: 0, y: 0, w: 0, a0: 0, flapPhase: 0, bob: 0, ex: 0, ez: 0,
       away: 1, lit: false, startle: 0, cryAt: -99,
       perch: 0, perchDir: 0, px: 0, py: 0, pz: 0, pyaw: 0,
-      scl: k, wingLen: 1,
+      scl: k, wingLen: 1, flapAt: 0, glide: 1,
     }
   }
 
@@ -333,8 +371,7 @@ export class Gulls extends System<"gulls"> {
         // сложенные крылья — вдоль спины и вдвое короче (иначе торчат за хвост плитой)
         const fold = 80 - 40 * shake
         const len = 0.5 + 0.5 * Math.min(1, shake * 2)
-        g.wings[0].eulerAngles = v3(0, -fold, -8 - 30 * shake * Math.sin(this.t * 18))
-        g.wings[1].eulerAngles = v3(0, fold, 8 + 30 * shake * Math.sin(this.t * 18))
+        foldWings(g, fold, 8 + 30 * shake * Math.sin(this.t * 18))
         if (g.wingLen !== len) {
           g.wingLen = len
           g.wings[0].scale = v3(len, 1, 1)
@@ -367,14 +404,15 @@ export class Gulls extends System<"gulls"> {
       // крылья: изредка машет, больше парит; вспорхнула, улетает или садится — машет часто
       const busy = Math.max(g.startle, k, g.perchDir !== 0 ? 1 : 0)
       const flapping = busy > 0.05 || Math.sin(this.t * 0.35 + g.flapPhase) > 0.6
-      const rate = 6 + 6 * busy
-      const flap = flapping ? 32 * Math.sin(this.t * rate + g.flapPhase) : 6 + 3 * Math.sin(this.t * 1.3 + g.bob)
+      // фаза копится (частота меняется плавно — без рывка взмаха); парит — крылья «чайкой» и чуть играют
+      g.flapAt += dt * (7 + 5 * busy)
+      g.glide = lerp(g.glide, flapping ? 0 : 1, Math.min(1, dt * 4))
+      const lift = flapWings(g, g.flapAt, 34 + 6 * busy, g.glide * (0.92 + 0.08 * Math.sin(this.t * 1.3 + g.bob)))
       if (g.wingLen !== 1) {
         g.wingLen = 1
         for (const w of g.wings) w.scale = 1
       }
-      g.wings[0].eulerAngles = v3(0, 0, -flap)
-      g.wings[1].eulerAngles = v3(0, 0, flap)
+      g.node.position = v3(x, y + 0.12 * lift, z)
 
       // в луче: высветлить, вспорхнуть, вскрикнуть
       const lit = phase.value === "night" && k < 0.5 && p === 0 && Math.hypot(x - sp.x, z - sp.z) < litR
