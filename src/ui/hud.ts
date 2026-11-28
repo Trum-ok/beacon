@@ -51,7 +51,7 @@ export const mountHud = (scene: Scene): void => {
   const pauseBtn = UIButton(bar(), bar())
     .named("pause")
     .style({
-      width: 40, height: 40, borderRadius: 20, bgColor: "rgba(10,20,44,0.8)",
+      width: 44, height: 44, borderRadius: 22, bgColor: "rgba(10,20,44,0.8)",
       flexDirection: "row", alignItems: "center", justifyContent: "center", mr: 8,
     })
     .onClick(() => {

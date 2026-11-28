@@ -15,14 +15,23 @@ export const mountStart = (scene: Scene): void => {
   const name = UIText("Маяк").style({
     fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 40, color: GOLD,
   })
+  // пропуск — плашкой в тон HUD (тёмно-синяя, тёплый текст), но тише заголовка
   const skip = UIText("коснись, чтобы пропустить").style({
-    fontFamily: body, fontSize: 15, fontWeight: 600, color: "#dce6fa", opacity: 0.8, mt: 4,
+    fontFamily: body, fontSize: 16, fontWeight: 700, color: "#fff1d0",
+    bgColor: "rgba(10,20,44,0.62)", px: 12, py: 5, borderRadius: 14, mt: 6,
   })
-  const intro = UIButton(name, skip)
+  // мягкая тёмная вуаль под названием: «Маяк» не тонет в ярком пятне луча и огнях залива
+  const plate = UIColumn(name, skip).style({
+    alignItems: "flex-start", px: 16, pt: 4, pb: 12, ml: -16, borderRadius: 26, opacity: 0,
+    bgColor: "rgba(8,16,40,0.34)", boxShadow: "0 0 48px 24px rgba(8,16,40,0.34)",
+  })
+  const intro = UIButton(plate)
     .named("intro")
     .style({
       flex: 1, flexDirection: "column", alignItems: "flex-start", justifyContent: "flex-end",
-      pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)", pb: "max(comfort-bottom, 28px)", bgColor: "transparent",
+      pl: "max(comfort-left, 48px)", pr: "max(comfort-right, 48px)", pb: "max(comfort-bottom, 28px)",
+      // низ кадра чуть темнее — подложка под вуаль, сцена над горизонтом не тронута
+      bgGradient: "linear-gradient(to top, rgba(6,12,32,0.45), rgba(6,12,32,0) 45%)",
     })
     .onClick(() => endIntro("skip"))
   scene.widgets.append(
@@ -43,8 +52,9 @@ export const mountStart = (scene: Scene): void => {
   )
   // название проявляется, пока камера летит над заливом
   Timeline()
-    .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
-    .add(skip, { opacity: [0, 0.8], duration: 600 }, { at: 1200 })
+    .add(plate, { opacity: [0, 0, 1], duration: 1600, easing: "outCubic" })
+    .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" }, { at: 0 })
+    .add(skip, { opacity: [0, 0.92], duration: 600 }, { at: 1200 })
     .add(credit, { opacity: [0, 0.6], duration: 600 }, { at: 1400 })
     .play()
 

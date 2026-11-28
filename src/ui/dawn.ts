@@ -80,7 +80,7 @@ export const mountDawn = (scene: Scene): void => {
   // во время пролёта (`scene/finale.ts`) — только счёт; сел на пейзаж (`landscape`) — журнал и «Ещё ночь»
   const again = UIButton(UIText("Ещё ночь").style({ fontFamily: body, fontSize: 17, fontWeight: 700, color: "#fff8ec" }))
     .named("again")
-    .style({ height: 42, px: 24, borderRadius: 21, bgColor: "#d9733f", justifyContent: "center", alignItems: "center" })
+    .style({ height: 44, px: 24, borderRadius: 22, bgColor: "#d9733f", justifyContent: "center", alignItems: "center" })
     .onClick(() => startNight())
 
   // рекорд — в строку с «Рассвет»: в альбоме по высоте впритык, а кнопкам нужен отступ снизу
@@ -126,19 +126,21 @@ export const mountDawn = (scene: Scene): void => {
     const shown = pages[p] ?? []
     const more = all.length - pages.slice(0, p + 1).reduce((a, pg) => a + pg.length, 0)
     return [
-      head,
-      UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 2 }),
-      ...shown.map((x, i) =>
-        UIColumn(
-          UIText(x.text).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK }),
-          UIText(fromLifeboat(x.ship) ? `— команда «${x.ship}», из шлюпки` : `— капитан «${x.ship}»`)
-            .style({ fontFamily: body, fontSize: 14, fontWeight: 700, color: "#c2552e", mt: 1 }),
-        ).named(`dawn-note-${i}`).style({ mt: 4, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
-      ),
+      // журнал и записки прокручиваются: на низком экране (375 px, safe-bottom) панель ужимается, текст не режется
+      UIScrollable(
+        head,
+        UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 2 }),
+        ...shown.map((x, i) =>
+          UIColumn(
+            UIText(x.text).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK }),
+            UIText(fromLifeboat(x.ship) ? `— команда «${x.ship}», из шлюпки` : `— капитан «${x.ship}»`)
+              .style({ fontFamily: body, fontSize: 14, fontWeight: 700, color: "#c2552e", mt: 1 }),
+          ).named(`dawn-note-${i}`).style({ mt: 4, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
+        ),
+      ).style({ flexGrow: 1, flexShrink: 1, minHeight: 0, alignSelf: "stretch", showScrollbar: false }),
       ...(pages.length > 1
         ? [
-            // кнопка — внизу панели постоянной высоты: при листании не прыгает
-            UIBox().style({ flex: 1 }),
+            // кнопка — внизу панели постоянной высоты (под прокруткой): при листании не прыгает
             UIButton(
               UIText(more > 0 ? `и ещё ${more} ${word(more)} ›` : "‹ к первым запискам").style({
                 fontFamily: body, fontSize: 14, fontWeight: 700, color: "#b04a26",
@@ -146,7 +148,7 @@ export const mountDawn = (scene: Scene): void => {
             )
               .named("dawn-more")
               .style({
-                mt: 4, height: 34, px: 14, borderRadius: 18, alignSelf: "flex-start", justifyContent: "center",
+                mt: 6, height: 44, px: 16, borderRadius: 22, alignSelf: "flex-start", justifyContent: "center",
                 bgColor: "rgba(194,85,46,0.16)", borderWidth: 1.5, borderColor: "rgba(194,85,46,0.55)",
               })
               .onClick(() => (notePage.value = more > 0 ? p + 1 : 0)),
@@ -156,8 +158,10 @@ export const mountDawn = (scene: Scene): void => {
   }).style({
     alignSelf: "stretch", bgColor: "rgba(255,248,236,0.9)", borderRadius: 14, px: 14, py: 10, mt: 8,
     maxHeight: () => (portrait.value ? 420 : NOTES_H_WIDE),
-    // в альбоме высота постоянная — страницы записок разной длины, панель не скачет
+    // в альбоме высота постоянная — страницы записок разной длины, панель не скачет; на низком экране
+    // (или при большом safe-bottom) панель ужимается, а не выталкивает кнопки под край — текст прокручивается
     height: () => (portrait.value ? "auto" : NOTES_H_WIDE),
+    flexShrink: 1, minHeight: 96,
   })
 
   // «на стену» — записки ночи в фонарную комнату (`scene/notes-wall.ts` по событию `pin`): видна, когда
@@ -182,7 +186,7 @@ export const mountDawn = (scene: Scene): void => {
   )
     .named("pin-notes")
     .style({
-      height: 42, px: 18, borderRadius: 21, borderWidth: 2, justifyContent: "center", alignItems: "center",
+      height: 44, px: 18, borderRadius: 22, borderWidth: 2, justifyContent: "center", alignItems: "center",
       borderColor: () => (pinned.value ? "#d9733f" : dawnNotes.value ? "#d9733f" : "rgba(217,115,63,0.4)"),
       bgColor: () => (pinned.value ? "#ffdcbc" : dawnNotes.value ? "rgba(255,248,236,0.85)" : "rgba(255,240,224,0.6)"),
     })
@@ -216,11 +220,13 @@ export const mountDawn = (scene: Scene): void => {
   })
 
   // журнал и кнопки — после посадки камеры; счёт — сразу
-  const after = UIColumn(notes, UIRow(again, pinWrap).style({ mt: 10, alignItems: "center" })).style({ alignSelf: "stretch" })
+  const after = UIColumn(notes, UIRow(again, pinWrap).style({ mt: 10, alignItems: "center", flexShrink: 0 }))
+    .style({ alignSelf: "stretch", flexShrink: 1, minHeight: 0 })
 
-  // слева — итог (под ним тёплая вуаль), справа — пейзаж с маяком (`scene/finale.ts`)
+  // слева — итог (под ним тёплая вуаль), справа — пейзаж с маяком (`scene/finale.ts`). Колонка — во всю
+  // высоту панели (за вычетом safe-отступов): не переполняется, ужимается журнал
   const column = UIColumn(score, after).style({
-    alignItems: "flex-start", justifyContent: "center",
+    alignItems: "flex-start", justifyContent: "center", alignSelf: "stretch",
     width: () => (portrait.value ? "100%" : 400),
   })
   const veil = UIColumn().style({
@@ -230,9 +236,9 @@ export const mountDawn = (scene: Scene): void => {
         ? "linear-gradient(to bottom, rgba(255,226,190,0.82), rgba(255,220,190,0.7))"
         : "linear-gradient(to right, rgba(255,226,190,0.8), rgba(255,220,190,0.55) 40%, rgba(255,214,186,0) 62%)",
   })
-  // низ — под home-indicator: кнопки не ниже `max(safe-bottom, 16px)`
+  // низ — над home-indicator: кнопки на safe-bottom + 16 px от края
   const panel = UIRow(veil, column).style({
-    flex: 1, alignItems: "center", pt: "max(safe-top, 8px)", pb: "max(safe-bottom, 16px)",
+    flex: 1, alignItems: "center", pt: "calc(safe-top + 8px)", pb: "calc(safe-bottom + 16px)",
     pl: () => (portrait.value ? "max(comfort-left, 24px)" : "max(comfort-left, 48px)"),
     pr: () => (portrait.value ? "max(comfort-right, 24px)" : "max(comfort-right, 48px)"),
   })

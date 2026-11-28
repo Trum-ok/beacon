@@ -123,8 +123,10 @@ export const mountCoach = (scene: Scene): void => {
     UIBox().style({ position: "absolute", left: 4, top: 8, width: 4, height: 4, borderRadius: 2, bgColor: CREAM, opacity: 0.7 }),
     UIBox().style({ position: "absolute", right: 3, top: 3, width: 8, height: 12, borderRadius: 3, bgColor: "rgba(246,241,228,0.25)" }),
   ).style({
-    position: "absolute", left: 37, top: 30, width: 46, height: 26, borderRadius: 7, borderWidth: 2,
-    borderColor: CREAM, bgColor: "rgba(10,20,44,0.55)",
+    position: "absolute", left: 37, top: 30, width: 46, height: 26, borderRadius: 7, borderWidth: 3,
+    borderColor: CREAM, bgColor: "rgba(10,20,44,0.78)",
+    // мягкое тёплое свечение и тёмная тень — контур читается и на светлой воде, и на ночной (#109)
+    boxShadow: "0 0 10px rgba(255,213,138,0.55), 0 2px 8px rgba(4,10,28,0.6)",
   })
   const dot = UIBox().style({
     position: "absolute", left: 52, top: 4, width: 16, height: 16, borderRadius: 8,
@@ -132,7 +134,7 @@ export const mountCoach = (scene: Scene): void => {
     boxShadow: "0 0 12px rgba(255,213,138,0.8)",
   })
   const track = UIBox().style({
-    position: "absolute", left: 22, top: 11, width: 76, height: 2, borderRadius: 1, bgColor: "rgba(246,241,228,0.22)",
+    position: "absolute", left: 22, top: 11, width: 76, height: 3, borderRadius: 1.5, bgColor: "rgba(246,241,228,0.4)",
   })
   const glyph = UIBox(track, dot, phone).named("coach-tilt").style({ width: 120, height: 60, opacity: 0 })
   // телефон качается (2,2 с туда-обратно), точка-пятно ходит в такт: наклон вправо — пятно вправо
