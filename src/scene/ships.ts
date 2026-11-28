@@ -9,7 +9,7 @@ import { bus, evt } from "../core/events"
 import { STAGES } from "../core/night"
 import type { ShipInfo, ShipKind, ShipState } from "../core/report"
 import { clock } from "../core/clock"
-import { fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
+import { daylight, fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { WINDOW_DEPTH } from "./world"
 import { Wakes, lightTexture } from "./wakes"
@@ -918,6 +918,13 @@ export class Ships extends System<"ships"> {
     }
     bus.on("night", (s) => this.reset(s))
     bus.on("tap", (at) => this.onTap(at))
+    // утро: фонарь гаснет — кто ещё в море, сам идёт в гавань (`simulate`, `daylight`)
+    bus.on("stage", (s) => {
+      if (s !== "dawn") return
+      let n = 0
+      for (const b of this.boats) if (b.info.state === "lost" || b.info.state === "lit") n++
+      evt("morning", "home=" + n)
+    })
     // рассвет: кто не дошёл и не разбит — переждал шторм (`waited`)
     bus.on("dawn", () => {
       let changed = false
@@ -1179,11 +1186,13 @@ export class Ships extends System<"ships"> {
 
       const H = HANDLING[b.info.kind]
       // в луче: пятно рядом — держит курс на него ещё `memory` с после выхода
-      const inBeam = Math.hypot(b.x - s.x, b.z - s.z) < R
+      // утро (этап `dawn`): фонарь погас, но гавань видна — каждый сам правит к воротам
+      const morning = daylight.value
+      const inBeam = !morning && Math.hypot(b.x - s.x, b.z - s.z) < R
       // ответили вспышкой — идёт к пятну, как в луче, ещё `FLASH.follow` с
       b.follow = Math.max(0, b.follow - dt)
       b.ack = Math.max(0, b.ack - dt)
-      if (inBeam || b.follow > 0) {
+      if (morning || inBeam || b.follow > 0) {
         b.memory = H.memory
         if (st === "lost") this.setState(b, "lit")
       } else if (st === "lit") {
@@ -1193,7 +1202,7 @@ export class Ships extends System<"ships"> {
 
       if (b.info.state === "lit") {
         // пятно у ворот — лодка видит вход и правит прямо в него
-        const lure = Math.hypot(s.x - GATE.x, s.z - GATE.z) < BOAT.gateLure
+        const lure = morning || Math.hypot(s.x - GATE.x, s.z - GATE.z) < BOAT.gateLure
         const tx = lure ? GATE.x : s.x
         // к берегу ближе `SHORE.keepOff` не правит: пятно на суше — лодка ждёт у кромки
         const tz = lure ? GATE.z : Math.min(s.z, COAST_Z)
@@ -1248,6 +1257,15 @@ export class Ships extends System<"ships"> {
       for (let i = 0; i < rocks.length; i++) {
         const rk = rocks[i]
         const d = Math.hypot(b.x - rk.x, b.z - rk.z)
+        // утром скалы видны: корабль обходит их бортом, а не бьётся
+        if (morning) {
+          const keep = rk.r + H.hitRadius + 0.5
+          if (d < keep && d > 1e-6) {
+            b.x = rk.x + ((b.x - rk.x) / d) * keep
+            b.z = rk.z + ((b.z - rk.z) / d) * keep
+          }
+          continue
+        }
         if (d < rk.r + H.hitRadius) {
           b.speed = 0
           this.wreck(b, i)

@@ -8,13 +8,13 @@
 // Завод — храповик только по часовой (как бежит точка-подсказка): ход против часовой не заводит, ручка
 // на нём стоит.
 // Касание рукояти забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
-// Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` скрыта.
+// Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` и утром (`daylight`, этап `dawn`) скрыта.
 // Подсказка (точка бежит по кругу вокруг барабана) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
 // Ниже `CRANK.low` барабан дышит — севшая лампа читается без текста. Пока палец на рукояти — `cranking`.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { cranking, inputKind, lamp, phase } from "../core/state"
+import { cranking, daylight, inputKind, lamp, phase } from "../core/state"
 import { C } from "./theme"
 
 /** px — рамка рукояти (зона пальца) и её центр; размеры барабана — по макету «Шпиль» на кадре 844×390. */
@@ -66,9 +66,11 @@ const breathT = signal(0)
 const shakeT = signal(0)
 /** После `lampLow` рукоять подрагивает, пока её не тронут. */
 const nudging = signal(false)
-const low = computed(() => phase.value === "night" && lamp.value < CRANK.low)
+/** Рукоять в деле: идёт ночь и ещё не утро (на этапе `dawn` фонарь погашен — рукоять прячется). */
+const active = computed(() => phase.value === "night" && !daylight.value)
+const low = computed(() => active.value && lamp.value < CRANK.low)
 /** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
-const hintOn = computed(() => phase.value === "night" && (introOn.value || low.value))
+const hintOn = computed(() => active.value && (introOn.value || low.value))
 
 const wrapPi = (a: number): number => {
   while (a > Math.PI) a -= TAU
@@ -93,7 +95,7 @@ const cranked = (): void => {
 class Crank extends System<"crank"> {
   static after = [Clock]
   update(): void {
-    if (phase.value !== "night") return
+    if (!active.value) return
     const dt = clock.dt
     if (introLeft > 0) {
       introLeft = Math.max(0, introLeft - dt)
@@ -240,10 +242,10 @@ export const mountCrank = (scene: Scene): void => {
   const widget = UIWidget(crank)
     .style({
       right: `max(comfort-right, ${RIGHT}px)`, bottom: `max(safe-bottom, ${BOTTOM}px)`,
-      display: () => (phase.value === "night" ? "flex" : "none"),
+      display: () => (active.value ? "flex" : "none"),
     })
     .onTouchStart((ev) => {
-      if (phase.value !== "night") return
+      if (!active.value) return
       touched()
       cranking.value = true
       const box = crank.getBoundingClientRect()

@@ -19,6 +19,10 @@ export const loadStep = signal(0)
 /** Этап ночи. Пишет только `core/night.ts` (по таблице `STAGES`). */
 export const stage = signal<Stage>("calm")
 
+/** Утро: этап `dawn` или итог. Фонарь гаснет (`scene/beam.ts`), рукоять прячется (`ui/crank.ts`), скалы видны
+ *  без луча (`scene/bay.ts`), оставшиеся корабли сами идут в гавань (`scene/ships.ts`). Выводится из `phase` и `stage`. */
+export const daylight = computed(() => phase.value === "dawn" || stage.value === "dawn")
+
 /** Секунды с начала ночи (игровые, `clock`; на паузе стоят). Пишет только `core/night.ts`. */
 export const nightTime = signal(0)
 

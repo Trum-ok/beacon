@@ -9,7 +9,7 @@
 import { clock } from "../core/clock"
 import { beamRadius, HAMLET, SHORE } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { flash, glass, lamp, nightTime, phase, seed, spot, stage, weather } from "../core/state"
+import { daylight, flash, glass, lamp, nightTime, phase, seed, spot, stage, weather } from "../core/state"
 import { rng } from "./bay"
 import { headlandY } from "./shore"
 import { ATMOS } from "./world"
@@ -400,7 +400,7 @@ export class Village extends System<"village"> {
 
   /** Пятно у дома в ночи — вспышка окна и силуэт (не чаще `WAVE.gap` на дом). */
   private wave(): void {
-    if (phase.value !== "night") return
+    if (phase.value !== "night" || daylight.value) return
     const sp = spot.value
     const r = beamRadius(lamp.value, glass.value) + WAVE.reach
     // отзывается ближайший к пятну дом (пятно широкое — иначе вспыхивал бы весь край деревни разом)

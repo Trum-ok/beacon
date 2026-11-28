@@ -42,19 +42,19 @@
     {"expect": {"log": "[evt] reply 13"}},
     {"frames": 165,"expect": {"log": "[evt] stage dawn"}},
     {"frames": 390, "expect": {"log": "[evt] ship 13 docked"}},
-    {"frames": 810, "expect": {"log": "[evt] dawn saved=13 of=15"}},
-    {"frames": 240, "expect": {"log": "[ai] dawn notes=14", "node": "dawn-note-0", "text": "спасено 13 из 15"}},
+    {"frames": 810, "expect": {"log": "[evt] dawn saved=14 of=15"}},
+    {"frames": 240, "expect": {"log": "[ai] dawn notes=15", "node": "dawn-note-0", "text": "спасено 14 из 15"}},
     {"frames": 300, "expect": {"log": "[evt] finale land"}},
     {"frames": 90, "screenshot": "video-dawn.png"},
-    {"tap": "dawn-next", "expect": {"log": "[evt] page i=1 n=15", "node": "dawn-note-1"}},
-    {"frames": 60, "expect": {"node": "dawn-count", "text": "2 / 15"}, "screenshot": "video-dawn-page1.png"},
-    {"drag": {"x": 300, "y": 220}, "to": {"x": 110, "y": 226}, "ms": 300, "expect": {"log": "[evt] page i=2 n=15", "node": "dawn-note-2"}},
+    {"tap": "dawn-next", "expect": {"log": "[evt] page i=1 n=16", "node": "dawn-note-1"}},
+    {"frames": 60, "expect": {"node": "dawn-count", "text": "2 / 16"}, "screenshot": "video-dawn-page1.png"},
+    {"drag": {"x": 300, "y": 220}, "to": {"x": 110, "y": 226}, "ms": 300, "expect": {"log": "[evt] page i=2 n=16", "node": "dawn-note-2"}},
     {"frames": 60, "screenshot": "video-dawn-page2.png"},
-    {"tap": "dawn-next", "expect": {"log": "[evt] page i=3 n=15", "node": "dawn-note-3"}},
+    {"tap": "dawn-next", "expect": {"log": "[evt] page i=3 n=16", "node": "dawn-note-3"}},
     {"frames": 60, "screenshot": "video-dawn-page3.png"},
-    {"tap": "pin-notes", "expect": {"log": "[evt] notes pinned n=14 added=14"}},
+    {"tap": "pin-notes", "expect": {"log": "[evt] notes pinned n=15 added=15"}},
     {"frames": 20, "expect": {"node": "pin-notes", "text": "на стене"}, "screenshot": "video-pinned.png"},
-    {"tap": "again", "expect": {"log": "[evt] notes wall n=14 new=14"}},
-    {"frames": 340, "expect": {"log": "[evt] notes wall settled n=14"}, "screenshot": "video-wall.png"}
+    {"tap": "again", "expect": {"log": "[evt] notes wall n=15 new=15"}},
+    {"frames": 340, "expect": {"log": "[evt] notes wall settled n=15"}, "screenshot": "video-wall.png"}
   ]
 }

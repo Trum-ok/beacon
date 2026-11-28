@@ -3,7 +3,7 @@
 Через ядро общаются все области (сами области друг друга не импортируют, кроме scene → scene).
 Системы и слушатели перечислены только в `src/boot.ts`.
 
-- `state.ts` — signal'ы ночи, у каждого указан единственный писатель: `phase`, `stage`, `nightTime`,
+- `state.ts` — signal'ы ночи, у каждого указан единственный писатель (`daylight` — выводится: этап `dawn` или итог; утром луча и рукояти нет, скалы видны, корабли сами идут в гавань): `phase`, `stage`, `nightTime`,
   `seed`, `weather`, `flash` (пишет `night.ts`); `spot`, `inputKind` (`device/input.ts`); `lamp`, `cranking`
   (`ui/crank.ts`); `loading` — загрузочный экран до проезда (`scene/intro.ts`); `glass` — стекло фонарной 0…1 (`scene/glass.ts`); `coach` — немые подсказки (`ui/coach.ts`); `marks` — их цели на экране (`scene/marks.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `viewport` (размер экрана) и из него `portrait` (`scene/world.ts`, system `Framing`); `report`, `best`
   (`night.ts`); `dawnNotes` (`ai/`).

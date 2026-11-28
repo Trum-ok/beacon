@@ -7,7 +7,7 @@
 import { clock } from "../core/clock"
 import { BEAM, CRANK, HARBOR, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus } from "../core/events"
-import { glass, lamp, phase, spot, weather } from "../core/state"
+import { daylight, glass, lamp, phase, spot, weather } from "../core/state"
 import { CAMERA, WINDOW_DEPTH, fogVeil } from "./world"
 
 const LIGHT = {
@@ -235,7 +235,7 @@ export class Beam extends System<"beam"> {
     if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - clock.dt / LIGHT.pulseTime)
     // часы ночи на рассвете могут идти ×30 (F) — гасим по времени кадра SDK
     const on =
-      phase.value === "dawn" ? Math.max(0, this.lit - Time.dt / DAWN_OUT)
+      daylight.value ? Math.max(0, this.lit - Time.dt / DAWN_OUT)
       : beamOverride.on ? Math.round(Math.max(0, Math.min(1, beamOverride.power)) * 50) / 50
       : 1
     if (on !== this.lit) {

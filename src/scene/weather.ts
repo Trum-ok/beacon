@@ -5,7 +5,7 @@
 import { BAY, LAMP, beamBright, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
-import { flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
+import { daylight, flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { newWaveFrame, WAVE_N, WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
 import { ATMOS, type Atmos, CAMERA, MOON_AT, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
@@ -503,7 +503,7 @@ export class Weather extends System<"weather"> {
     const H = MIST_TEX
     const [sx, sz] = MIST.lowSize
     const ph = phase.value
-    const R = ph === "night" || ph === "paused" ? beamRadius(lamp.value, glass.value) : 0
+    const R = (ph === "night" || ph === "paused") && !daylight.value ? beamRadius(lamp.value, glass.value) : 0
     const s = spot.value
     // пятно в px текстуры: u = x/sx + 0,5 → столбец; v = 0,5 − z/sz, ряд данных j = (1 − v)·H − 0,5
     const ci = ((s.x - cx) / sx + 0.5) * W - 0.5
@@ -758,7 +758,7 @@ export class Weather extends System<"weather"> {
     const s = spot.value
     const w = weather.value
     // на рассвете луч гаснет (`beam.ts`) — гаснут и блики
-    this.seaLit += ((phase.value === "dawn" ? 0 : beamBright(lamp.value)) - this.seaLit) * 0.08
+    this.seaLit += ((daylight.value ? 0 : beamBright(lamp.value)) - this.seaLit) * 0.08
     const lit = this.seaLit
     m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit])
     m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
