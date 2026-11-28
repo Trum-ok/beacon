@@ -21,12 +21,12 @@ export const SEA = {
     { stage: "rain", at: [88, 98], kinds: ["spout", "dolphins"], x: [16, 24], z: [-38, -48] },
   ] as { stage: Stage; at: number[]; kinds: Kind[]; x: number[]; z: number[] }[],
   /** Кит: прыжок — длительность в воздухе, с; высота, м; спина с фонтаном — с до нырка, длительность нырка. */
-  breach: { time: 3.4, height: 9, drift: 7 },
+  breach: { time: 3.8, height: 10, drift: 7 },
   spout: { surface: 1.6, blow: [1.4, 3.6], dive: 5.2, end: 8.4 },
   /** Дельфины: сколько, прыжков у каждого, длина и высота дуги, м, длительность, с, сдвиг между ними, с. */
   dolphins: { n: 3, hops: 2, len: 7, height: 2.6, time: 1.15, stagger: 0.32 },
   /** Пул брызг и гравитация, м/с². */
-  drops: 40,
+  drops: 110,
   gravity: 14,
   /** Место сцены выбирается в момент старта: из `tries` мест по сиду (в полосе своего этапа, обе стороны)
    *  — то, где путь зверя дальше всего от кораблей (с их ходом на время сцены), скал и ворот гавани.
@@ -65,6 +65,13 @@ const v3 = (x: number, y: number, z: number): [number, number, number] => {
 }
 /** Ключи фонтанов `spout` — без склейки строк каждый кадр. */
 const BLOW_KEYS = SEA.spout.blow.map((_, i) => "blow" + i)
+/** Доли прыжка кита: струи простыни при выходе из воды, вода с тела в воздухе; с после нырка — капель с хвоста. */
+const SHEET = [0.1, 0.15, 0.2, 0.26, 0.32]
+const SHEET_KEYS = SHEET.map((_, i) => "sheet" + i)
+const STREAM = [0.4, 0.5, 0.6]
+const STREAM_KEYS = STREAM.map((_, i) => "stream" + i)
+const DRIP = [0.9, 1.4, 1.9]
+const DRIP_KEYS = DRIP.map((_, i) => "drip" + i)
 /** Ключ всплеска дельфина `i` на прыжке `hop`. */
 const IN_KEYS = Array.from({ length: SEA.dolphins.n }, (_, i) => Array.from({ length: SEA.dolphins.hops + 1 }, (_, h) => "in" + i + ":" + h))
 
@@ -97,11 +104,13 @@ const smooth = (t: number): number => t * t * (3 - 2 * clamp01(t))
  *  Подключает `src/boot.ts` после `Gulls`. */
 export class SeaLife extends System<"sea-life"> {
   private whale!: Rig
+  /** Шарниры кита: хвост (тангаж, + — вверх) и грудные плавники (крен, + — раскрыт вверх). */
+  private wtail!: Node
+  private wfins: Node[] = []
   private dolphins: Rig[] = []
   private drops: Drop[] = []
-  private ring!: Mesh
-  private ringT = -1
-  private ringAt = { x: 0, z: 0, size: 1 }
+  /** Пенные круги: два — у прыжка кита есть всплеск и широкая волна после. */
+  private rings: { m: Mesh; t: number; x: number; z: number; size: number; dur: number }[] = []
   private queue: { at: number; kind: Kind; spots: Spot[]; stage: Stage }[] = []
   private now: Scene_ | null = null
   private t = 0
@@ -119,20 +128,33 @@ export class SeaLife extends System<"sea-life"> {
     const dolphin = Material.lit({ color: LOOK.dolphin, roughness: 0.5, emissive: "#121a30" })
     const spray = Material.unlit({ color: LOOK.spray })
 
-    this.whale = this.rig("whale", [
-      Mesh.sphere({ name: "whale-body", radius: 1, scale: [2.4, 2.2, 7], material: back, castShadows: false }),
-      Mesh.sphere({ name: "whale-belly", radius: 1, position: [0, -0.75, 0.6], scale: [2.0, 1.5, 6.1], material: belly, castShadows: false }),
+    // хвост и грудные плавники — на своих шарнирах: хвост бьёт вверх-вниз, плавники раскрываются
+    const tail = new Node()
+    tail.name = "whale-tail-joint"
+    tail.position = [0, 0.1, -5]
+    tail.add(
+      Mesh.sphere({ name: "whale-tail", radius: 1, position: [0, 0, -2.6], scale: [0.9, 0.8, 3.2], material: back, castShadows: false }),
       ...[-1, 1].map((s) => {
-        const fin = Mesh.box({ name: "whale-fin", position: [2.4 * s, -0.9, 2.6], scale: [3, 0.18, 1.1], material: back, castShadows: false })
-        fin.eulerAngles = [0, 28 * s, -22 * s]
-        return fin
-      }),
-      Mesh.sphere({ name: "whale-tail", radius: 1, position: [0, 0.1, -7.6], scale: [0.9, 0.8, 3.2], material: back, castShadows: false }),
-      ...[-1, 1].map((s) => {
-        const fluke = Mesh.box({ name: "whale-fluke", position: [1.6 * s, 0.1, -10.4], scale: [3.4, 0.16, 1.4], material: back, castShadows: false })
+        const fluke = Mesh.box({ name: "whale-fluke", position: [1.6 * s, 0, -5.4], scale: [3.4, 0.16, 1.4], material: back, castShadows: false })
         fluke.eulerAngles = [0, -22 * s, 0]
         return fluke
       }),
+    )
+    this.wtail = tail
+    this.wfins = [-1, 1].map((s) => {
+      const joint = new Node()
+      joint.position = [2.0 * s, -0.9, 2.6]
+      const fin = Mesh.box({ name: "whale-fin", position: [1.3 * s, 0, 0], scale: [3, 0.18, 1.1], material: back, castShadows: false })
+      fin.eulerAngles = [0, 28 * s, 0]
+      joint.add(fin)
+      joint.eulerAngles = [0, 0, -22 * s]
+      return joint
+    })
+    this.whale = this.rig("whale", [
+      Mesh.sphere({ name: "whale-body", radius: 1, scale: [2.4, 2.2, 7], material: back, castShadows: false }),
+      Mesh.sphere({ name: "whale-belly", radius: 1, position: [0, -0.75, 0.6], scale: [2.0, 1.5, 6.1], material: belly, castShadows: false }),
+      ...this.wfins,
+      tail,
     ])
 
     for (let i = 0; i < SEA.dolphins.n; i++) {
@@ -152,22 +174,20 @@ export class SeaLife extends System<"sea-life"> {
       this.scene.add(m)
       this.drops.push({ m, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 1 })
     }
-    this.ring = Mesh.plane({
-      name: "sea-foam",
-      normal: [0, 1, 0],
-      scale: 1,
-      material: Material.unlit({ color: "#ffffffff", map: foamTexture(0.22), transparent: true }),
-      castShadows: false,
-    })
-    this.ring.visible = false
-    this.scene.add(this.ring)
+    const foamMat = Material.unlit({ color: "#ffffffff", map: foamTexture(0.22), transparent: true })
+    for (let i = 0; i < 2; i++) {
+      const m = Mesh.plane({ name: "sea-foam", normal: [0, 1, 0], scale: 1, material: foamMat, castShadows: false })
+      m.visible = false
+      this.scene.add(m)
+      this.rings.push({ m, t: -1, x: 0, z: 0, size: 1, dur: 2.6 })
+    }
 
     this.reset(1)
     bus.on("night", (s) => this.reset(s))
   }
 
   /** Узел с поворотами по отдельности: рыскание → тангаж → крен, без сюрпризов порядка углов. */
-  private rig(name: string, parts: Mesh[]): Rig {
+  private rig(name: string, parts: Node[]): Rig {
     const yaw = new Node()
     yaw.name = name
     const pitch = new Node()
@@ -274,8 +294,7 @@ export class SeaLife extends System<"sea-life"> {
     this.whale.yaw.visible = false
     for (const d of this.dolphins) d.yaw.visible = false
     for (const d of this.drops) (d.life = 0), (d.m.visible = false)
-    this.ring.visible = false
-    this.ringT = -1
+    for (const r of this.rings) (r.t = -1), (r.m.visible = false)
   }
 
   /** Поставить узел: точка, курс (°), нос вверх (°), крен (°). */
@@ -308,12 +327,29 @@ export class SeaLife extends System<"sea-life"> {
     }
   }
 
-  private foam(x: number, z: number, size: number): void {
-    this.ringAt.x = x
-    this.ringAt.z = z
-    this.ringAt.size = size
-    this.ringT = 0
-    this.ring.visible = true
+  /** Пенный круг: свободный, иначе самый старый. `dur` — сколько расходится, с. */
+  private foam(x: number, z: number, size: number, dur = 2.6): void {
+    let r = this.rings[0]
+    for (const c of this.rings) {
+      if (c.t < 0) {
+        r = c
+        break
+      }
+      if (c.t > r.t) r = c
+    }
+    r.x = x
+    r.z = z
+    r.size = size
+    r.dur = dur
+    r.t = 0
+    r.m.visible = true
+  }
+
+  /** Хвост и плавники кита, градусы. */
+  private flex(tail: number, fin: number): void {
+    this.wtail.eulerAngles = v3(tail, 0, 0)
+    this.wfins[0].eulerAngles = v3(0, 0, 22 - fin)
+    this.wfins[1].eulerAngles = v3(0, 0, fin - 22)
   }
 
   update(): void {
@@ -356,7 +392,8 @@ export class SeaLife extends System<"sea-life"> {
     this.tickDrops(dt)
   }
 
-  /** Кит выпрыгивает: из-под воды носом вверх, крутится на бок, падает — большой всплеск и пена. */
+  /** Кит выпрыгивает: хвост бьёт и выталкивает его носом вверх, вода стекает простынёй; на вершине кит
+   *  раскидывает плавники и заваливается на спину; падает плашмя — столб воды, юбка брызг, шлепок хвоста. */
   private breach(s: Scene_): void {
     const B = SEA.breach
     const u = s.t / B.time
@@ -364,23 +401,48 @@ export class SeaLife extends System<"sea-life"> {
     const fx = Math.sin((yaw * Math.PI) / 180)
     const fz = Math.cos((yaw * Math.PI) / 180)
     if (u <= 1) {
-      const y = -8 + (B.height + 8) * Math.sin(Math.PI * u) - 4 * u
+      const y = -9 + (B.height + 9) * Math.sin(Math.PI * u) - 4 * u
       const fwd = B.drift * u
+      const wx = s.x + fx * fwd
+      const wz = s.z + fz * fwd
+      const nose = 78 - 108 * smooth(u)
+      const roll = 150 * smooth(clamp01((u - 0.25) / 0.55)) * s.dir
+      // пока толкается — частые гребки хвостом; в воздухе хвост подгибается, плавники раскрыты, перед ударом прижаты
+      const push = 1 - smooth(clamp01((u - 0.18) / 0.2))
+      const air = Math.sin(Math.PI * clamp01((u - 0.3) / 0.6))
+      const tail = 28 * Math.sin(s.t * 12) * push + 22 * air * (1 - push)
+      const fin = 12 * Math.sin(s.t * 8) * push + 40 * smooth(clamp01((u - 0.28) / 0.22)) - 34 * smooth(clamp01((u - 0.66) / 0.1))
       this.whale.yaw.visible = true
-      this.pose(this.whale, s.x + fx * fwd, y, s.z + fz * fwd, yaw, 72 - 150 * smooth(u), 95 * smooth(u) * s.dir)
-      if (u > 0.08 && once(s, "out")) {
-        this.splash(s.x, 0.2, s.z, 12, [4, 9], 3, [0.35, 0.7], [0.8, 1.4])
-        this.foam(s.x, s.z, 5)
+      this.pose(this.whale, wx, y, wz, yaw, nose, roll)
+      this.flex(tail, fin)
+      if (u > 0.05 && once(s, "out")) {
+        this.splash(wx, 0.2, wz, 18, [6, 12], 3, [0.4, 0.8], [0.9, 1.5])
+        this.foam(wx, wz, 6)
       }
-      if (u > 0.82 && once(s, "in")) {
-        const x = s.x + fx * B.drift * 0.85, z = s.z + fz * B.drift * 0.85
-        this.splash(x, 0.3, z, 26, [6, 13], 5, [0.45, 1.0], [1.0, 1.8])
-        this.foam(x, z, 9)
+      // водяная простыня: пока тело выходит из воды, у кромки рвутся струи
+      for (let i = 0; i < SHEET.length; i++) {
+        if (u > SHEET[i] && once(s, SHEET_KEYS[i])) this.splash(wx, 0.3, wz, 8, [5, 10], 2.4, [0.3, 0.6], [0.7, 1.2])
+      }
+      // с тела в воздухе стекает вода
+      for (let i = 0; i < STREAM.length; i++) {
+        if (u > STREAM[i] && once(s, STREAM_KEYS[i])) this.splash(wx, Math.max(1, y), wz, 6, [-1, 2], 2.6, [0.22, 0.42], [0.8, 1.3])
+      }
+      if (u > 0.77 && once(s, "in")) {
+        // столб вверх, широкая юбка в стороны, две волны пены
+        this.splash(wx, 0.4, wz, 36, [10, 18], 3.5, [0.5, 1.1], [1.3, 2.1])
+        this.splash(wx, 0.3, wz, 30, [3, 7], 10, [0.4, 0.8], [0.9, 1.5])
+        this.foam(wx, wz, 11)
         evt("sea", "splash")
+      }
+      if (u > 0.86 && once(s, "slap")) {
+        // шлепок хвоста позади тела
+        const tx = wx - fx * 9, tz = wz - fz * 9
+        this.splash(tx, 0.3, tz, 16, [6, 11], 4, [0.35, 0.75], [0.9, 1.5])
+        this.foam(wx - fx * 4, wz - fz * 4, 17, 3.6)
       }
     } else {
       this.whale.yaw.visible = false
-      if (s.t > B.time + 2) s.done = true
+      if (s.t > B.time + 1.5) s.done = true
     }
   }
 
@@ -405,6 +467,17 @@ export class SeaLife extends System<"sea-life"> {
     }
     this.whale.yaw.visible = true
     this.pose(this.whale, x, y, z, yaw, nose, 0)
+    // плывёт — хвост и плавники мерно гребут; ныряя, кит поднимает хвост из воды
+    const dive = t < P.dive ? 0 : smooth(clamp01(((t - P.dive) / (P.end - P.dive)) * 1.8))
+    this.flex(10 * Math.sin(t * 1.8) * (1 - dive) + 34 * dive, 8 * Math.sin(t * 1.4 + 1) - 14 * dive)
+    // с поднятых лопастей стекает вода
+    for (let i = 0; i < DRIP.length; i++) {
+      if (t > P.dive + DRIP[i] && once(s, DRIP_KEYS[i])) {
+        const up = (-nose * Math.PI) / 180
+        const tx = x - fx * 9 * Math.cos(up), tz = z - fz * 9 * Math.cos(up)
+        this.splash(tx, Math.max(0.5, y + 9 * Math.sin(up)), tz, 10, [0, 2.5], 1.4, [0.2, 0.4], [0.7, 1.1])
+      }
+    }
     // фонтан из дыхала: высокий столб мелкой мороси
     for (let i = 0; i < P.blow.length; i++) {
       if (t > P.blow[i] && once(s, BLOW_KEYS[i])) {
@@ -469,17 +542,18 @@ export class SeaLife extends System<"sea-life"> {
       d.m.position = v3(d.x, d.y, d.z)
       d.m.scale = k
     }
-    if (this.ringT >= 0) {
-      this.ringT += dt
-      const k = this.ringT / 2.6
+    for (const c of this.rings) {
+      if (c.t < 0) continue
+      c.t += dt
+      const k = c.t / c.dur
       if (k >= 1) {
-        this.ring.visible = false
-        this.ringT = -1
+        c.m.visible = false
+        c.t = -1
       } else {
         // пена расходится и тонет: под водой её прячет сама вода
-        const r = this.ringAt.size * (0.5 + 0.9 * smooth(k))
-        this.ring.position = v3(this.ringAt.x, 0.12 - 0.5 * k * k, this.ringAt.z)
-        this.ring.scale = r * 2
+        const r = c.size * (0.5 + 0.9 * smooth(k))
+        c.m.position = v3(c.x, 0.12 - 0.5 * k * k, c.z)
+        c.m.scale = r * 2
       }
     }
   }
