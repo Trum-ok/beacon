@@ -1,6 +1,8 @@
+diff --git a/src/device/input.ts b/src/device/input.ts
+index 1eda993..867a909 100644
 --- a/src/device/input.ts
 +++ b/src/device/input.ts
-@@ -187,7 +187,7 @@
+@@ -382,7 +382,7 @@ class LiveSource implements AimSource {
  /** Сценарий: ключевые кадры по `clock.frame` от старта (или от события `night`). */
  class ScriptSource implements AimSource {
    readonly kind = "script" as const
@@ -9,8 +11,8 @@
    constructor(readonly script: InputScript) {}
    async start(): Promise<boolean> {
      clock.setFixedStep(1 / this.script.fps)
-@@ -217,6 +217,120 @@
-   }
+@@ -439,6 +439,121 @@ const toWater = (cam: Camera, u: number, v: number): { x: number; z: number; hit
+   return { x, z, hit: hit && x === p.x && z === p.z }
  }
  
 +
@@ -74,7 +76,8 @@
 +class AutoSource extends ScriptSource {
 +  private tgt = -1
 +  private wreckRock = -1
-+  constructor() { super({ name: "auto", seed: AUTO_SEED, fps: 60, aim: [{ f: 0, u: 0, v: 0.6 }] }) }
++  // махи по стеклу — те же, что в `video` (#90): без них стекло заливает, луч короче, ночь другая
++  constructor() { super({ name: "auto", seed: AUTO_SEED, fps: 60, aim: [{ f: 0, u: 0, v: 0.6 }], wipes: SCRIPTS.find((s) => s.name === "video")?.wipes }) }
 +  private decide(): Aim {
 +    const boats = ((globalThis as any).__boats ?? []) as any[]
 +    const rocksL = ((globalThis as any).__rocks ?? []) as { x: number; z: number; r: number }[]
@@ -130,7 +133,7 @@
  /** Точка (u, v) → мировая точка в `BAY` (за край не выходит). */
  const toBay = (a: Aim): { x: number; z: number } => ({
    x: BAY.left + ((clamp1(a.u) + 1) / 2) * (BAY.right - BAY.left),
-@@ -241,6 +355,7 @@
+@@ -463,6 +578,7 @@ const logAim = (a: Aim): void => {
  }
  
  let requested: InputScript | null | undefined
@@ -138,7 +141,7 @@
  
  /** Включить сценарий ввода (`null` — назад к живому вводу: наклон, иначе палец). Применяется в
   *  ближайшем кадре системы `Input`. */
-@@ -276,6 +391,7 @@
+@@ -499,6 +615,7 @@ export class Input extends System<"input"> {
        if (!m) return
        const n = Number(m[1])
        if (n === 0) playScript(null)
@@ -146,7 +149,7 @@
        else if (SCRIPTS[n - 1]) playScript(SCRIPTS[n - 1])
      })
    }
-@@ -296,6 +412,7 @@
+@@ -519,6 +636,7 @@ export class Input extends System<"input"> {
        if (r) void this.use(new ScriptSource(r))
        else if (this.liveSource) void this.use(this.liveSource)
      }
@@ -154,11 +157,9 @@
      if (!this.source) return
      const dt = this.source.kind === "script" ? clock.dt : realDt
      const a = this.source.read(dt)
-diff --git a/src/scene/ships.ts b/src/scene/ships.ts
-index 57c8f11..4683628 100644
 --- a/src/scene/ships.ts
 +++ b/src/scene/ships.ts
-@@ -213,6 +213,8 @@ export class Ships extends System<"ships"> {
+@@ -449,6 +449,8 @@
    private reset(s: number): void {
      for (const b of this.boats) this.removeBoat(b)
      this.boats = []
@@ -167,11 +168,11 @@ index 57c8f11..4683628 100644
      this.r = rng(s * 104729 + 17)
      // имена — по сиду, перемешаны заранее: в одной ночи не повторяются (сверх списка — «Чайка 2»)
      const nr = rng(s * 7907 + 29)
-@@ -297,6 +299,7 @@ export class Ships extends System<"ships"> {
+@@ -554,6 +556,7 @@
        splash: null,
      }
      this.boats.push(b)
 +    ;(globalThis as any).__boats = this.boats // AUTOPILOT-TMP
-     evt("ship", id, "lost", "x=" + x.toFixed(1), "z=" + z.toFixed(1), "name=" + name.replace(/ /g, "_"))
+     evt("ship", id, "lost", "x=" + x.toFixed(1), "z=" + z.toFixed(1), "name=" + name.replace(/ /g, "_"), "kind=" + kind)
      this.publish()
      bus.emit("ship", id, "lost", null)

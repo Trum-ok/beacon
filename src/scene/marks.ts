@@ -5,8 +5,7 @@ import { coach, marks, spot, type ScreenMark } from "../core/state"
 import { GATE } from "./bay"
 import { boatsNow, Ships } from "./ships"
 
-/** м над водой: верх стрелки над лодкой (×масштаб лодки — над мачтой) и над воротами. */
-const MAST = 2.4
+/** м над водой: верх стрелки над воротами (над лодкой — `boatsNow[].mast` × масштаб, у шхуны выше). */
 const GATE_TOP = 2.2
 
 /** Ставит `marks` по `coach`: лодка — потерянная, ближайшая к пятну; ворота — `GATE`. Подключает
@@ -50,7 +49,7 @@ export class Marks extends System<"marks"> {
       this.target = b ? b.id : -1
       if (b) {
         const [x, y] = toScreen(b.x, b.y, b.z)
-        const [, top] = toScreen(b.x, b.y + MAST * b.scale, b.z)
+        const [, top] = toScreen(b.x, b.y + b.mast * b.scale, b.z)
         ship = { x, y, top }
       }
     } else this.target = -1
