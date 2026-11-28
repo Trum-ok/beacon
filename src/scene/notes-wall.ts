@@ -262,8 +262,9 @@ export class NotesWall extends System<"notesWall"> {
     const m = this.mesh
     if (!m || this.notes.length === 0) return
     // снаружи (проезд вступления, пролёт рассвета) рамы нет — и бумажек нет
-    const p = this.scene.camera.position
-    const inside = Math.hypot(p.x - LAMP.x, p.z - LAMP.z) < ROOM_WITHIN
+    // скалярные геттеры — без Vec3 на кадр (`camera.position` создаёт новый)
+    const cam = this.scene.camera
+    const inside = Math.hypot(cam.x - LAMP.x, cam.z - LAMP.z) < ROOM_WITHIN
     if (m.visible !== inside) m.visible = inside
     if (this.pop < 0) return
     this.pop += realDt

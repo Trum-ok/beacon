@@ -10,7 +10,7 @@ import { STAGES } from "../core/night"
 import type { ShipInfo, ShipKind, ShipState } from "../core/report"
 import { clock } from "../core/clock"
 import { fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
-import { waveAt } from "../core/wave"
+import { waveAt, type WavePoint } from "../core/wave"
 import { WINDOW_DEPTH } from "./world"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
 
@@ -403,7 +403,25 @@ const paletteTexture = (cells: string[]): Texture => {
   return Texture.fromPixels(N, N, px)
 }
 
-const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
+/** Последняя записанная прозрачность (0…255) материала: тот же байт — не пишем, строка цвета не
+ *  собирается каждый кадр. Пишут только `tint` (база цвета у материала одна). */
+const tintSeen = new Map<Material, number>()
+const tint = (m: Material, base: string, a: number): void => {
+  const q = Math.max(0, Math.min(255, Math.round(a)))
+  if (tintSeen.get(m) === q) return
+  tintSeen.set(m, q)
+  m.color = base + q.toString(16).padStart(2, "0")
+}
+/** Общий массив для `position`/`eulerAngles`/`scale`: сеттеры узла копируют числа (SDK `Node`), массив не держат. */
+const V: [number, number, number] = [0, 0, 0]
+const v3 = (x: number, y: number, z: number): [number, number, number] => {
+  V[0] = x
+  V[1] = y
+  V[2] = z
+  return V
+}
+/** Волна под лодкой, шлюпкой, всплеском и вспышкой — один объект; поля забираем сразу после `waveAt`. */
+const wp: WavePoint = { y: 0, pitch: 0, roll: 0 }
 const rad = (d: number): number => (d * Math.PI) / 180
 const deg = (r: number): number => (r * 180) / Math.PI
 const wrap = (a: number): number => {
@@ -550,7 +568,8 @@ const farK = (z: number): number => Math.max(0, Math.min(1, (-z - 30) / 45))
 
 /** Лодки на заливе сейчас — для подсказок (`scene/marks.ts`): позиция у воды, масштаб, состояние.
  *  Обновляет `Ships` каждый кадр отрисовки; остальные только читают. */
-export const boatsNow: {
+export const boatsNow: BoatNow[] = []
+type BoatNow = {
   id: number
   x: number
   y: number
@@ -561,7 +580,10 @@ export const boatsNow: {
   /** Мигает сигналом (просит ответа); где над водой его фонарь, м. */
   signal: boolean
   lantern: number
-}[] = []
+}
+/** Записи `boatsNow` по месту в списке — одни на ночь: каждый кадр переписываются, не создаются.
+ *  Читатели держат только числа и id, не сами записи, между кадрами. */
+const boatsPool: BoatNow[] = []
 
 /** Спавнит корабли по этапу ночи (`STAGES[].ships` — сколько на заливе одновременно), ведёт их к
  *  пятну, проверяет скалы и ворота. Читает `spot`, `lamp`, `seed`, `stage`, `weather`;
@@ -592,12 +614,18 @@ export class Ships extends System<"ships"> {
   private rimSeen: number[] = []
   /** Сколько секунд место занято стоящей лодкой (кромка гаснет после `DOCK_RIM.hold`). */
   private rimHeld: number[] = []
+  /** Занятость мест за кадр — один массив на ночь, не новый на кадр. */
+  private rimBusy: number[] = []
   /** Свободные узлы пулов: спавн, крушение и шлюпка посреди ночи не создают ни мешей, ни материалов. */
   private freeRigs: Record<ShipKind, Rig[]> = { fishing: [], cargo: [] }
   private freeLives: Life[] = []
   private freeSplashes: Splash[] = []
   /** Вспышка в ответ на тап: одни узлы на ночь, прячутся между вспышками. */
   private fx!: { burst: Mesh; ring: Mesh; ray: Mesh; light: Light }
+  private fxNodes: (Mesh | Light)[] = []
+  /** Сколько кораблей держать на заливе — по этапу (`STAGES[].ships`), пересчёт только при смене этапа. */
+  private wantStage: unknown = undefined
+  private wantShips = 0
   /** с — сколько осталось вспышке (0 — нет); где она; сим-время последней (`FLASH.cooldown`). */
   private flashT = 0
   private flashAt = { x: 0, z: 0, hit: true }
@@ -643,7 +671,8 @@ export class Ships extends System<"ships"> {
       ray: Mesh.cylinder({ name: "flash-ray", radius: 0.5, edges: 6, material: fxMat(), castShadows: false }),
       light: Light.point({ color: LOOK.flash, intensity: 0, range: 30 }),
     }
-    for (const n of Object.values(this.fx)) {
+    this.fxNodes = Object.values(this.fx)
+    for (const n of this.fxNodes) {
       n.visible = false
       this.scene.add(n)
     }
@@ -847,8 +876,17 @@ export class Ships extends System<"ships"> {
     this.t += dt
     this.flashT = Math.max(0, this.flashT - dt)
     if (live) {
-      const want = STAGES.find((s) => s.stage === stage.value)?.ships ?? 0
-      const active = this.boats.filter((b) => b.info.state === "lost" || b.info.state === "lit").length
+      const sv = stage.value
+      if (sv !== this.wantStage) {
+        this.wantStage = sv
+        this.wantShips = STAGES.find((s) => s.stage === sv)?.ships ?? 0
+      }
+      const want = this.wantShips
+      let active = 0
+      for (let i = 0; i < this.boats.length; i++) {
+        const st = this.boats[i].info.state
+        if (st === "lost" || st === "lit") active++
+      }
       this.spawnIn -= dt
       if (active < want && this.spawnIn <= 0) {
         this.spawn()
@@ -859,7 +897,8 @@ export class Ships extends System<"ships"> {
     const R = beamRadius(lamp.value, glass.value)
     const cur = weather.value.current
     let changed = false
-    for (const b of this.boats) {
+    for (let bi = 0; bi < this.boats.length; bi++) {
+      const b = this.boats[bi]
       const st = b.info.state
       if (st === "wrecked") {
         this.wreckStep(b, dt)
@@ -1033,24 +1072,24 @@ export class Ships extends System<"ships"> {
   private drawFlash(t: number, wind: number): void {
     const fx = this.fx
     const on = this.flashT > 0
-    for (const n of Object.values(fx)) n.visible = on
+    const nodes = this.fxNodes
+    for (let i = 0; i < nodes.length; i++) nodes[i].visible = on
     if (!on) return
     const k = 1 - this.flashT / BOAT.flash // 0 → 1
     const a = Math.pow(1 - k, 1.6)
     const { x, z, hit } = this.flashAt
     const far = Math.max(0, Math.min(1, (-z - 30) / 45))
-    const y = hit ? waveAt(x, z, t, wind).y : 0
-    const col = (alpha: number): string => LOOK.flash + hex2(255 * Math.max(0, Math.min(1, alpha)))
+    const y = hit ? waveAt(x, z, t, wind, wp).y : 0
     fx.burst.visible = hit
     fx.ring.visible = hit
     fx.light.visible = hit
-    fx.burst.position = [x, y + 1.6, z]
+    fx.burst.position = v3(x, y + 1.6, z)
     fx.burst.scale = (0.6 + 1.4 * Math.min(1, k * 4)) * (1 + far)
-    fx.burst.material.color = col(0.8 * a)
-    fx.ring.position = [x, y + 0.3, z]
+    tint(fx.burst.material, LOOK.flash, 255 * (0.8 * a))
+    fx.ring.position = v3(x, y + 0.3, z)
     fx.ring.scale = (4 + 22 * Math.sqrt(k)) * (1 + 0.5 * far)
-    fx.ring.material.color = "#ffffff" + hex2(255 * a)
-    fx.light.position = [x, y + 5, z]
+    tint(fx.ring.material, "#ffffff", 255 * a)
+    fx.light.position = v3(x, y + 5, z)
     fx.light.intensity = FLASH_LUMENS * a
     // луч вспышки — от окна фонарной к точке (в небо — к горизонту, выше воды)
     const ty = hit ? y + 1 : 30
@@ -1063,10 +1102,10 @@ export class Ships extends System<"ships"> {
     const sz = LAMP.z + dz * k0
     const len = Math.hypot(x - sx, ty - sy, tz - sz)
     const w = 0.12 + 0.3 * (1 - k)
-    fx.ray.position = [(sx + x) / 2, (sy + ty) / 2, (sz + tz) / 2]
-    fx.ray.lookAt([x, ty, tz], "y")
-    fx.ray.scale = [w, len, w]
-    fx.ray.material.color = col(0.6 * a)
+    fx.ray.position = v3((sx + x) / 2, (sy + ty) / 2, (sz + tz) / 2)
+    fx.ray.lookAt(v3(x, ty, tz), "y")
+    fx.ray.scale = v3(w, len, w)
+    tint(fx.ray.material, LOOK.flash, 255 * (0.6 * a))
   }
 
   /** Удар о скалу `i`: вспышка и кольцо пены между лодкой и скалой, скала проступает и без луча. */
@@ -1114,12 +1153,13 @@ export class Ships extends System<"ships"> {
         normal: [0, 1, 0],
         position: [c.x, 0.1, c.z],
         scale: DOCK_RIM.scale,
-        material: Material.unlit({ color: "#ffffff" + hex2(DOCK_RIM.idle), map: tex, transparent: true }),
+        material: Material.unlit({ color: "#ffffff" + DOCK_RIM.idle.toString(16).padStart(2, "0"), map: tex, transparent: true }),
         castShadows: false,
       })
       this.rims.push(rim)
       this.rimSeen.push(DOCK_RIM.idle)
       this.rimHeld.push(0)
+      this.rimBusy.push(0)
       this.scene.add(rim)
     })
   }
@@ -1127,24 +1167,28 @@ export class Ships extends System<"ships"> {
   /** Кромки мест: над гребнем волны, вспыхивают, когда лодка встала на место, и гаснут у стоящей. */
   private drawDock(t: number, wind: number): void {
     const dt = clock.dt > 0 ? clock.dt : 1 / 60
-    const busy = this.rims.map(() => 0)
+    const busy = this.rimBusy
+    busy.fill(0)
     for (const b of this.boats) {
       if (b.info.state !== "docked" || b.dock < 0 || !b.rig || this.displaced(b)) continue
       const s = this.slotOf(b.dock)
       const c = this.slotCenter(s)
       busy[s] = Math.max(busy[s], Math.max(0, Math.min(1, 1 - (Math.hypot(b.x - c.x, b.z - c.z) - 0.5) / 3)))
     }
-    this.rims.forEach((rim, i) => {
-      const p = rim.position
-      rim.position = [p.x, waveAt(p.x, p.z, t, wind).y + DOCK_RIM.lift, p.z]
+    for (let i = 0; i < this.rims.length; i++) {
+      const rim = this.rims[i]
+      // x/z кромки не меняются — скаляры узла, без Vec3 из геттера `position`
+      const px = rim.x
+      const pz = rim.z
+      rim.position = v3(px, waveAt(px, pz, t, wind, wp).y + DOCK_RIM.lift, pz)
       this.rimHeld[i] = busy[i] >= 0.99 ? this.rimHeld[i] + dt : 0
       const out = Math.max(0, Math.min(1, (this.rimHeld[i] - DOCK_RIM.hold) / DOCK_RIM.fade))
       const top = DOCK_RIM.busy + (DOCK_RIM.rest - DOCK_RIM.busy) * out
       const a = Math.round((DOCK_RIM.idle + (top - DOCK_RIM.idle) * busy[i]) / 8) * 8
-      if (a === this.rimSeen[i]) return
+      if (a === this.rimSeen[i]) continue
       this.rimSeen[i] = a
-      rim.material.color = "#ffffff" + hex2(a)
-    })
+      tint(rim.material, "#ffffff", a)
+    }
   }
 
   /** Его место занял пришедший позже: гаснет (`BOAT.leave` с) и уходит со сцены. */
@@ -1227,7 +1271,8 @@ export class Ships extends System<"ships"> {
     const wind = weather.value.wind
     boatsNow.length = 0
     this.drawFlash(t, wind)
-    for (const b of this.boats) {
+    for (let bi = 0; bi < this.boats.length; bi++) {
+      const b = this.boats[bi]
       const st = b.info.state
       // утонул целиком или погас у причала — узлы в пул
       if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
@@ -1237,39 +1282,46 @@ export class Ships extends System<"ships"> {
         const fx = b.splash
         const k = Math.min(1, b.sunk / BOAT.splash)
         fx.flash.scale = 0.8 + 2.6 * Math.min(1, k * 6)
-        fx.flash.material.color = LOOK.splash + hex2(200 * Math.max(0, 1 - k * 3))
+        tint(fx.flash.material, LOOK.splash, 200 * Math.max(0, 1 - k * 3))
         // кольца — над пятном луча и гребнем волны; внешнее уходит за край пятна, на тёмную воду
-        const sy = waveAt(fx.at.x, fx.at.z, t, wind).y + 0.3
-        fx.ring.position = [fx.at.x, sy, fx.at.z]
-        fx.ring2.position = [fx.at.x, sy + 0.02, fx.at.z]
+        const sy = waveAt(fx.at.x, fx.at.z, t, wind, wp).y + 0.3
+        fx.ring.position = v3(fx.at.x, sy, fx.at.z)
+        fx.ring2.position = v3(fx.at.x, sy + 0.02, fx.at.z)
         fx.ring.scale = 3 + 19 * Math.sqrt(k)
-        fx.ring.material.color = "#ffffff" + hex2(255 * (1 - k))
+        tint(fx.ring.material, "#ffffff", 255 * (1 - k))
         fx.ring2.scale = 2 + 7 * k
-        fx.ring2.material.color = "#ffffff" + hex2(240 * (1 - k * k))
+        tint(fx.ring2.material, "#ffffff", 240 * (1 - k * k))
         // капли: веер по кругу, каждая своя высота; падают и прячутся под воду
         const s = b.sunk
-        fx.drops.forEach((d, i) => {
-          const a = (i / fx.drops.length) * Math.PI * 2 + 0.4
+        const drops = fx.drops
+        for (let i = 0; i < drops.length; i++) {
+          const d = drops[i]
+          const a = (i / drops.length) * Math.PI * 2 + 0.4
           const up = BOAT.dropUp * (0.7 + 0.3 * ((i * 7) % 5) / 4)
           const out = BOAT.dropOut * (0.6 + 0.4 * ((i * 3) % 4) / 3)
           const dy = 1 + up * s - 4.9 * s * s
           d.visible = s < BOAT.dropLife && dy > sy - 0.3
-          if (!d.visible) return
-          d.position = [fx.at.x + Math.cos(a) * out * s, dy, fx.at.z + Math.sin(a) * out * s]
+          if (!d.visible) continue
+          d.position = v3(fx.at.x + Math.cos(a) * out * s, dy, fx.at.z + Math.sin(a) * out * s)
           d.scale = 1 - 0.5 * (s / BOAT.dropLife)
-        })
+        }
       }
       if (b.lifeboat) {
         const lb = b.lifeboat
         const p = b.lifeboatAt
-        const lw = waveAt(p.x, p.z, t, wind)
+        waveAt(p.x, p.z, t, wind, wp)
+        const ly = wp.y
+        const lpitch = wp.pitch
+        const lroll = wp.roll
         const tz = b.lifeboatLeg === 0 ? GATE.z - 1 : GATE.z + 3
-        lb.node.position = [p.x, lw.y, p.z]
+        lb.node.position = v3(p.x, ly, p.z)
         lb.node.scale = BOAT.lifeboatSize
-        lb.node.eulerAngles = [deg(lw.pitch), deg(Math.atan2(GATE.x - p.x, tz - p.z)), deg(lw.roll)]
+        lb.node.eulerAngles = v3(deg(lpitch), deg(Math.atan2(GATE.x - p.x, tz - p.z)), deg(lroll))
         // вёсла: гребок ~0,8 Гц, вперёд-назад и чуть из воды
         const stroke = Math.sin(this.t * 5)
-        lb.oars.forEach((o, i) => (o.eulerAngles = [0, 28 * stroke * (i % 2 ? -1 : 1), -10 + 10 * Math.cos(this.t * 5)]))
+        const oars = lb.oars
+        for (let i = 0; i < oars.length; i++)
+          oars[i].eulerAngles = v3(0, 28 * stroke * (i % 2 ? -1 : 1), -10 + 10 * Math.cos(this.t * 5))
       }
     }
     this.drawDock(t, wind)
@@ -1280,10 +1332,10 @@ export class Ships extends System<"ships"> {
   private drawBoat(b: Boat, r: Rig, t: number, wind: number): void {
     const st = b.info.state
     const seen = r.seen
-    const w = waveAt(b.x, b.z, t, wind)
-    let y = w.y
-    let roll = deg(w.roll)
-    let pitch = deg(w.pitch)
+    waveAt(b.x, b.z, t, wind, wp)
+    let y = wp.y
+    let roll = deg(wp.roll)
+    let pitch = deg(wp.pitch)
     if (st === "wrecked") {
       const k = Math.min(1, b.sunk / BOAT.sink)
       roll += 52 * Math.min(1, b.sunk / 1.2)
@@ -1292,8 +1344,8 @@ export class Ships extends System<"ships"> {
     }
     // место занял новый: тонет в тени причала и гаснет
     const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
-    r.node.position = [b.x, y - 0.8 * fade, b.z]
-    r.node.eulerAngles = [pitch, deg(b.h), roll]
+    r.node.position = v3(b.x, y - 0.8 * fade, b.z)
+    r.node.eulerAngles = v3(pitch, deg(b.h), roll)
     // корпус — одного размера на всём заливе (перспектива сама делает дальний мельче); у ворот — уже к
     // размеру у причала (внутрь входит маленькой — не налезает на стоящих у молов)
     const cargo = b.info.kind === "cargo"
@@ -1303,10 +1355,17 @@ export class Ships extends System<"ships"> {
     const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + GATE_RADIUS) / GATE_RADIUS)) : 0
     const sc = (open + ((cargo ? SCH.dockSize : BOAT.dockSize) - open) * inK) * (1 - 0.6 * fade)
     if (sc !== seen.scale) r.node.scale = seen.scale = sc
-    boatsNow.push({
-      id: b.info.id, x: b.x, y, z: b.z, scale: sc, mast: cargo ? MAST.cargo : MAST.fishing, state: st,
-      signal: st === "lost" && b.signal > 0, lantern: y + (cargo ? SCH.lantern : RIG.lantern)[1] * sc,
-    })
+    const e = (boatsPool[boatsNow.length] ??= { id: 0, x: 0, y: 0, z: 0, scale: 0, mast: 0, state: st, signal: false, lantern: 0 })
+    e.id = b.info.id
+    e.x = b.x
+    e.y = y
+    e.z = b.z
+    e.scale = sc
+    e.mast = cargo ? MAST.cargo : MAST.fishing
+    e.state = st
+    e.signal = st === "lost" && b.signal > 0
+    e.lantern = y + (cargo ? SCH.lantern : RIG.lantern)[1] * sc
+    boatsNow.push(e)
     // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
     const steady = st === "lit" || st === "docked"
     const sig = st === "lost" && b.signal > 0
@@ -1344,7 +1403,7 @@ export class Ships extends System<"ships"> {
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
     const flareOn = sig && on
     if (+flareOn !== seen.flare) r.flare.visible = Boolean((seen.flare = +flareOn))
-    if (flareOn) r.flare.scale = [1, 0.75 + 0.5 * puff, 1]
+    if (flareOn) r.flare.scale = v3(1, 0.75 + 0.5 * puff, 1)
     // кольцо: пока просит — пульс раз в `ringEvery` вспышек; ответили — схлопывается за `ringCollapse` с
     const collapse = !sig && b.ack > 0 && st !== "wrecked" ? (BOAT.ack - b.ack) / BOAT.ringCollapse : 1
     const ringOn = sig || collapse < 1
@@ -1361,14 +1420,14 @@ export class Ships extends System<"ships"> {
         alpha = 1 - collapse ** 3
       }
       const hs = BOAT.signalRing * size * lf
-      r.halo.scale = [hs, hs, 1]
+      r.halo.scale = v3(hs, hs, 1)
       // плоскостью к камере (она неподвижна, смотрит к −z): снимаем курс лодки
-      r.halo.eulerAngles = [0, -deg(b.h), 0]
-      r.halo.material.color = LOOK.ring + hex2(255 * alpha)
+      r.halo.eulerAngles = v3(0, -deg(b.h), 0)
+      tint(r.halo.material, LOOK.ring, 255 * alpha)
     }
     // пена следом — только у идущего в луче; гуще на ходу
     const wakeOn = st === "lit" && b.speed > 0.8
     if (+wakeOn !== seen.wake) r.wake.visible = Boolean((seen.wake = +wakeOn))
-    if (wakeOn) r.wake.material.color = "#ffffff" + hex2(40 + 150 * Math.min(1, b.speed / HANDLING[b.info.kind].speed))
+    if (wakeOn) tint(r.wake.material, "#ffffff", 40 + 150 * Math.min(1, b.speed / HANDLING[b.info.kind].speed))
   }
 }

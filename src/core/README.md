@@ -13,7 +13,8 @@
 - `controls.ts` — все параметры управления и ощущения: `LAMP`, `BAY`, `HARBOR`, `TILT`, `FINGER`,
   `SMOOTH`, `BEAM`, `SHIP`, `ROCKS`, `CRANK`, `FLASH` (тап-вспышка, сигнал корабля), `GLASS` (заливка
   стекла, мах-протирка), `WAVE`, `beamRadius(lamp, glass)` — радиус «в луче» с заводом и стеклом, `beamBright(lamp)` — яркость от завода. Только данные — числа крутить здесь.
-- `wave.ts` — `waveAt(x, z, t, wind)` → `{ y, pitch, roll }`: одна волна для воды (`scene/weather.ts`)
+- `wave.ts` — `waveAt(x, z, t, wind, out)` заполняет и возвращает `out: WavePoint` `{ y, pitch, roll }`
+  (без аллокаций: у вызывающего свой объект, поля забирать сразу): одна волна для воды (`scene/weather.ts`)
   и качания кораблей (`scene/ships.ts`); числа — `WAVE`.
 - `report.ts` — типы `ShipState`, `ShipInfo`, `NightReport`, `Dawn`, `DawnNotes`; без SDK — его
   импортирует и `ai/*.server.ts`.

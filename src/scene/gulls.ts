@@ -87,6 +87,18 @@ type Gull = {
   py: number
   pz: number
   pyaw: number
+  /** Последний записанный масштаб узла и длина крыльев (по x): геттер `scale` SDK создаёт Vec3 на чтение. */
+  scl: number
+  wingLen: number
+}
+
+/** Скретч для сеттеров узлов: SDK копирует компоненты сразу (`cx/cy/cz`), массив не хранит. */
+const V3: [number, number, number] = [0, 0, 0]
+const v3 = (x: number, y: number, z: number): [number, number, number] => {
+  V3[0] = x
+  V3[1] = y
+  V3[2] = z
+  return V3
 }
 
 /** Шаг обновления чаек, игровые с (накопитель `acc`). */
@@ -152,6 +164,7 @@ export class Gulls extends System<"gulls"> {
       cx: 0, cz: 0, r: 0, y: 0, w: 0, a0: 0, flapPhase: 0, bob: 0, ex: 0, ez: 0,
       away: 1, lit: false, startle: 0, cryAt: -99,
       perch: 0, perchDir: 0, px: 0, py: 0, pz: 0, pyaw: 0,
+      scl: k, wingLen: 1,
     }
   }
 
@@ -249,13 +262,14 @@ export class Gulls extends System<"gulls"> {
     const sp = spot.value
     const litR = beamRadius(lamp.value, glass.value) * GULLS.litRadius
     this.schedulePerch()
-    this.gulls.forEach((g, i) => {
+    for (let i = 0; i < this.gulls.length; i++) {
+      const g = this.gulls[i]
       // прилёт / улёт
       const target = i < this.want ? 0 : 1
       g.away = target > g.away ? Math.min(target, g.away + GULLS.leave * dt) : Math.max(target, g.away - GULLS.leave * dt)
       const hidden = g.away > 0.995
       if (g.node.visible === hidden) g.node.visible = !hidden
-      if (hidden) return
+      if (hidden) continue
 
       g.startle = Math.max(0, g.startle - dt / GULLS.startleTime)
       const ang = g.a0 + g.w * this.t
@@ -285,29 +299,34 @@ export class Gulls extends System<"gulls"> {
         z = lerp(z, g.pz, p)
         y = lerp(y, g.py, p) + 2.5 * Math.sin(Math.PI * p) * (g.perch < 1 ? 1 : 0)
         const s = lerp(GULLS.span / 3, GULLS.perchScale, p)
-        g.node.scale = [s, s, s]
-      } else if (g.node.scale[0] !== GULLS.span / 3) {
+        g.scl = s
+        g.node.scale = s
+      } else if (g.scl !== GULLS.span / 3) {
         const s = GULLS.span / 3
-        g.node.scale = [s, s, s]
+        g.scl = s
+        g.node.scale = s
       }
-      g.node.position = [x, y, z]
+      g.node.position = v3(x, y, z)
 
       if (g.perch >= 1) {
         // сидит: смотрит вбок на залив, чуть покачивается, изредка встряхивает крыльями
         const shake = Math.max(0, Math.sin(this.t * 0.9 + g.bob) - 0.93) * 14
-        g.node.eulerAngles = [2 * Math.sin(this.t * 1.7 + g.bob), g.pyaw + 6 * Math.sin(this.t * 0.4 + g.flapPhase), 0]
+        g.node.eulerAngles = v3(2 * Math.sin(this.t * 1.7 + g.bob), g.pyaw + 6 * Math.sin(this.t * 0.4 + g.flapPhase), 0)
         // сложенные крылья — вдоль спины и вдвое короче (иначе торчат за хвост плитой)
         const fold = 80 - 40 * shake
         const len = 0.5 + 0.5 * Math.min(1, shake * 2)
-        g.wings[0].eulerAngles = [0, -fold, -8 - 30 * shake * Math.sin(this.t * 18)]
-        g.wings[1].eulerAngles = [0, fold, 8 + 30 * shake * Math.sin(this.t * 18)]
-        g.wings[0].scale = [len, 1, 1]
-        g.wings[1].scale = [len, 1, 1]
+        g.wings[0].eulerAngles = v3(0, -fold, -8 - 30 * shake * Math.sin(this.t * 18))
+        g.wings[1].eulerAngles = v3(0, fold, 8 + 30 * shake * Math.sin(this.t * 18))
+        if (g.wingLen !== len) {
+          g.wingLen = len
+          g.wings[0].scale = v3(len, 1, 1)
+          g.wings[1].scale = v3(len, 1, 1)
+        }
         if (g.lit) {
           g.lit = false
           this.paint(g, false)
         }
-        return
+        continue
       }
 
       // курс — по касательной к кругу (уходя — к точке улёта), крен внутрь круга
@@ -317,23 +336,27 @@ export class Gulls extends System<"gulls"> {
       let hz = lerp(tz, g.ez - cz, k * 0.9)
       if (p > 0) {
         // к поручню — носом к нему, обратно — к стайке
-        const to = g.perchDir < 0 ? [cx - g.px, cz - g.pz] : [g.px - cx, g.pz - cz]
-        const m = Math.hypot(to[0], to[1]) || 1
+        const toX = g.perchDir < 0 ? cx - g.px : g.px - cx
+        const toZ = g.perchDir < 0 ? cz - g.pz : g.pz - cz
+        const m = Math.hypot(toX, toZ) || 1
         const w = Math.min(1, p * 4)
-        hx = lerp(hx, to[0] / m, w)
-        hz = lerp(hz, to[1] / m, w)
+        hx = lerp(hx, toX / m, w)
+        hz = lerp(hz, toZ / m, w)
       }
       const bank = -Math.sign(g.w) * 18 * (1 - k) * (1 - p)
-      g.node.eulerAngles = [(-6 - 14 * k - 10 * g.startle) * (1 - p), deg(Math.atan2(hx, hz)), bank]
+      g.node.eulerAngles = v3((-6 - 14 * k - 10 * g.startle) * (1 - p), deg(Math.atan2(hx, hz)), bank)
 
       // крылья: изредка машет, больше парит; вспорхнула, улетает или садится — машет часто
       const busy = Math.max(g.startle, k, g.perchDir !== 0 ? 1 : 0)
       const flapping = busy > 0.05 || Math.sin(this.t * 0.35 + g.flapPhase) > 0.6
       const rate = 6 + 6 * busy
       const flap = flapping ? 32 * Math.sin(this.t * rate + g.flapPhase) : 6 + 3 * Math.sin(this.t * 1.3 + g.bob)
-      if (g.wings[0].scale[0] !== 1) for (const w of g.wings) w.scale = [1, 1, 1]
-      g.wings[0].eulerAngles = [0, 0, -flap]
-      g.wings[1].eulerAngles = [0, 0, flap]
+      if (g.wingLen !== 1) {
+        g.wingLen = 1
+        for (const w of g.wings) w.scale = 1
+      }
+      g.wings[0].eulerAngles = v3(0, 0, -flap)
+      g.wings[1].eulerAngles = v3(0, 0, flap)
 
       // в луче: высветлить, вспорхнуть, вскрикнуть
       const lit = phase.value === "night" && k < 0.5 && p === 0 && Math.hypot(x - sp.x, z - sp.z) < litR
@@ -349,6 +372,6 @@ export class Gulls extends System<"gulls"> {
           }
         }
       }
-    })
+    }
   }
 }

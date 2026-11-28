@@ -5,7 +5,10 @@
 import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
-import { waveAt } from "../core/wave"
+import { waveAt, type WavePoint } from "../core/wave"
+
+/** Волна под пеной скалы — один объект на все кадры (`waveAt` пишет в него). */
+const foamWave: WavePoint = { y: 0, pitch: 0, roll: 0 }
 
 /** Детерминированный ГПСЧ (mulberry32): тот же сид → те же числа. Берут скалы и корабли. */
 export const rng = (s: number): (() => number) => {
@@ -430,7 +433,7 @@ export class Bay extends System<"bay"> {
       if (v.foam.visible) {
         v.foam.scale = v.foamR * (1 + STONE.foamBreath * Math.sin(this.t * STONE.foamRate + i * 1.3))
         // над пятном луча и гребнем волны — иначе пятно её закрывает
-        v.foam.position = [v.rock.x, waveAt(v.rock.x, v.rock.z, nightTime.value, weather.value.wind).y + 0.25, v.rock.z]
+        v.foam.position = [v.rock.x, waveAt(v.rock.x, v.rock.z, nightTime.value, weather.value.wind, foamWave).y + 0.25, v.rock.z]
       }
       if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
       const inBeam = Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
@@ -473,8 +476,10 @@ export class Bay extends System<"bay"> {
     }
     // свет входа на воде — над гребнем волны (в шторм волна иначе его закрывает)
     for (const w of this.waterGlows) {
-      const p = w.position
-      w.position = [p.x, waveAt(p.x, p.z, nightTime.value, weather.value.wind).y + 0.2, p.z]
+      // скаляры узла, без Vec3 из геттера `position`
+      const px = w.x
+      const pz = w.z
+      w.position = [px, waveAt(px, pz, nightTime.value, weather.value.wind, foamWave).y + 0.2, pz]
     }
     // колокол: качнулся на приход корабля и затихает
     if (this.bell && this.bellSwing > 0) {

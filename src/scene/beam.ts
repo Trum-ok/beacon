@@ -151,6 +151,17 @@ const spotTexture = (): Texture => {
 /** с — за сколько фонарь гаснет на рассвете. */
 const DAWN_OUT = 2.5
 
+/** Скретч-векторы для сеттеров узлов и `lookAt`: SDK копирует компоненты сразу, массив не хранит. */
+const V3: [number, number, number] = [0, 0, 0]
+const UP: [number, number, number] = [0, 0, 0]
+const AIM: [number, number, number] = [0, 0, 0]
+const v3 = (o: [number, number, number], x: number, y: number, z: number): [number, number, number] => {
+  o[0] = x
+  o[1] = y
+  o[2] = z
+  return o
+}
+
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
 /** Рисует луч и пятно по `spot` и `lamp` — только читает их
@@ -215,7 +226,13 @@ export class Beam extends System<"beam"> {
     if (on !== this.lit) {
       this.lit = on
       this.brightKey = -1
-      for (const m of [this.cone, this.haze, this.disc, this.spotHaze, this.glare, this.light]) m.visible = on > 0
+      const vis = on > 0
+      this.cone.visible = vis
+      this.haze.visible = vis
+      this.disc.visible = vis
+      this.spotHaze.visible = vis
+      this.glare.visible = vis
+      this.light.visible = vis
     }
     if (on <= 0) return
     this.place()
@@ -240,24 +257,25 @@ export class Beam extends System<"beam"> {
     // залитое стекло: «в луче» короче (R), но видимый конус шире и мягче — свет рассеян
     const g = Math.round(glass.value * 50) / 50
     const Rv = beamRadius(lamp.value, 0) * (1 + LIGHT.pulseWide * p) * (1 + LIGHT.wetWide * g)
-    const from = [LAMP.x, LAMP.y, LAMP.z]
-    const dx = s.x - from[0]
-    const dy = 0 - from[1]
-    const dz = s.z - from[2]
+    const fx = LAMP.x
+    const fy = LAMP.y
+    const fz = LAMP.z
+    const dx = s.x - fx
+    const dy = 0 - fy
+    const dz = s.z - fz
     const len = Math.hypot(dx, dy, dz)
 
     // трапеция начинается у стекла окна (`WINDOW_DEPTH` от фонаря по горизонтали), а не в фонаре:
     // внутри фонарной комнаты, у самой камеры, её яркий конец резала бы стена под окном;
     // лежит вдоль луча и повёрнута плоскостью к камере (up-hint — направление на камеру)
     const k0 = Math.min(0.5, WINDOW_DEPTH / Math.max(1, Math.hypot(dx, dz)))
-    this.cone.position = [from[0] + dx * k0, from[1] + dy * k0, from[2] + dz * k0]
-    this.cone.scale = [Rv, 1, len * (1 - k0)]
-    const up: [number, number, number] = [
-      CAMERA.at[0] - (from[0] + dx / 2),
-      CAMERA.at[1] - (from[1] + dy / 2),
-      CAMERA.at[2] - (from[2] + dz / 2),
-    ]
-    this.cone.lookAt([s.x, 0, s.z], "-z", up)
+    // скретч-массивы: сеттеры и `lookAt` SDK копируют компоненты сразу
+    const cx = fx + dx * k0, cy = fy + dy * k0, cz = fz + dz * k0
+    this.cone.position = v3(V3, cx, cy, cz)
+    this.cone.scale = v3(V3, Rv, 1, len * (1 - k0))
+    const up = v3(UP, CAMERA.at[0] - (fx + dx / 2), CAMERA.at[1] - (fy + dy / 2), CAMERA.at[2] - (fz + dz / 2))
+    const aim = v3(AIM, s.x, 0, s.z)
+    this.cone.lookAt(aim, "-z", up)
     // туман (#107): тот же ореол вокруг луча и над пятном — луч светится в тумане, пятно поднимается над
     // низкими пеленами (`weather.ts`); блик на стекле — только от залитого стекла
     const fv = Math.round(fogVeil(weather.value.fog) * 50) / 50
@@ -268,37 +286,37 @@ export class Beam extends System<"beam"> {
     }
     if (this.glare.visible !== g > 0.02) this.glare.visible = g > 0.02
     if (wet) {
-      this.haze.position = this.cone.position
-      this.haze.scale = [Rv * (LIGHT.hazeWide + (LIGHT.fogWide - LIGHT.hazeWide) * fv * (1 - g)), 1, len * (1 - k0)]
-      this.haze.lookAt([s.x, 0, s.z], "-z", up)
+      this.haze.position = v3(V3, cx, cy, cz)
+      this.haze.scale = v3(V3, Rv * (LIGHT.hazeWide + (LIGHT.fogWide - LIGHT.hazeWide) * fv * (1 - g)), 1, len * (1 - k0))
+      this.haze.lookAt(aim, "-z", up)
       // блик: там, где камера видит яркое начало луча сквозь стекло (плоскость широкой грани окна)
       const kb = k0 + 0.3 * (1 - k0)
-      const P = [from[0] + dx * kb, from[1] + dy * kb, from[2] + dz * kb]
+      const px = fx + dx * kb, py = fy + dy * kb, pz = fz + dz * kb
       const C = CAMERA.at
       const planeZ = LAMP.z - WINDOW_DEPTH + 0.06
-      const t = (C[2] - planeZ) / Math.max(0.1, C[2] - P[2])
-      this.glare.position = [C[0] + (P[0] - C[0]) * t, C[1] + (P[1] - C[1]) * t, planeZ]
+      const t = (C[2] - planeZ) / Math.max(0.1, C[2] - pz)
+      this.glare.position = v3(V3, C[0] + (px - C[0]) * t, C[1] + (py - C[1]) * t, planeZ)
       const gs = LIGHT.glareSize * (0.6 + 0.4 * g)
-      this.glare.scale = [gs, gs * 0.8, 1]
+      this.glare.scale = v3(V3, gs, gs * 0.8, 1)
       this.glare.lookAt(C, "z")
     }
 
     // над гребнями: волна шторма (`WAVE`) иначе перекрывает пятно
     const amp = WAVE.calmAmp + (WAVE.stormAmp - WAVE.calmAmp) * Math.max(0, Math.min(1, weather.value.wind))
-    this.disc.position = [s.x, 0.06 + amp, s.z]
+    this.disc.position = v3(V3, s.x, 0.06 + amp, s.z)
     const depth = CAMERA.at[2] - s.z
     const t = Math.max(0, Math.min(1, (depth - LIGHT.nearDepth) / (LIGHT.fullDepth - LIGHT.nearDepth)))
     // у боковых краёв широкий кадр растягивает пятно ~1/cos² угла от оси — сжимаем
     const side = Math.cos(Math.atan2(Math.abs(s.x - CAMERA.at[0]), Math.max(1, depth)))
     const halo = (1 + (LIGHT.halo - 1) * t) * Math.max(LIGHT.minSide, side)
-    this.disc.scale = [R * 2 * halo, 1, R * 2 * halo]
+    this.disc.scale = v3(V3, R * 2 * halo, 1, R * 2 * halo)
     if (wet) {
-      this.spotHaze.position = [s.x, 0.05 + amp + LIGHT.fogLift * fv, s.z]
+      this.spotHaze.position = v3(V3, s.x, 0.05 + amp + LIGHT.fogLift * fv, s.z)
       const hs = Rv * 2 * halo * (LIGHT.spotHaze + (LIGHT.fogSpot - LIGHT.spotHaze) * fv * (1 - g))
-      this.spotHaze.scale = [hs, 1, hs]
+      this.spotHaze.scale = v3(V3, hs, 1, hs)
     }
 
-    this.light.lookAt([s.x, 0, s.z])
+    this.light.lookAt(aim)
     this.light.angle = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
 
     // яркость от завода (садится сильнее радиуса) и стекла: тусклый, но не гаснет; ниже `CRANK.low` — «чихает»

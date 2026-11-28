@@ -40,16 +40,36 @@ export const SEA = {
 type Kind = "breach" | "spout" | "dolphins"
 
 /** Где центр зверя через `t` с от начала сцены: тот же путь, что рисуют `breach` / `spout` / `leap`. */
-const pathAt = (kind: Kind, x: number, z: number, dir: number, t: number): [number, number] => {
+const pathAt = (kind: Kind, x: number, z: number, dir: number, t: number, out: [number, number] = [0, 0]): [number, number] => {
   if (kind === "dolphins") {
     const D = SEA.dolphins
     const along = Math.min(t / D.time, D.hops) * D.len
-    return [x + dir * along, z]
+    out[0] = x + dir * along
+    out[1] = z
+    return out
   }
   const yaw = ((kind === "breach" ? 70 : 80) * dir * Math.PI) / 180
   const fwd = kind === "breach" ? SEA.breach.drift * Math.min(1, t / SEA.breach.time) : 1.1 * t
-  return [x + Math.sin(yaw) * fwd, z + Math.cos(yaw) * fwd]
+  out[0] = x + Math.sin(yaw) * fwd
+  out[1] = z + Math.cos(yaw) * fwd
+  return out
 }
+
+/** Скретч для сеттеров узлов: SDK копирует компоненты сразу (`cx/cy/cz`), массив не хранит. */
+const V3: [number, number, number] = [0, 0, 0]
+const v3 = (x: number, y: number, z: number): [number, number, number] => {
+  V3[0] = x
+  V3[1] = y
+  V3[2] = z
+  return V3
+}
+/** Ключи фонтанов `spout` — без склейки строк каждый кадр. */
+const BLOW_KEYS = SEA.spout.blow.map((_, i) => "blow" + i)
+/** Ключ всплеска дельфина `i` на прыжке `hop`. */
+const IN_KEYS = Array.from({ length: SEA.dolphins.n }, (_, i) => Array.from({ length: SEA.dolphins.hops + 1 }, (_, h) => "in" + i + ":" + h))
+
+/** Первый раз для ключа сцены — true (и запомнить). */
+const once = (s: { flags: Set<string> }, k: string): boolean => (s.flags.has(k) ? false : (s.flags.add(k), true))
 
 /** с — сколько сцена занимает воду. */
 const lasts = (kind: Kind): number =>
@@ -88,6 +108,8 @@ export class SeaLife extends System<"sea-life"> {
   /** Где корабли были кадр назад — отсюда их ход (м/с), чтобы предсказать, куда придут за сцену. */
   private prev = new Map<number, { x: number; z: number }>()
   private vel = new Map<number, { vx: number; vz: number }>()
+  private seen = new Set<number>()
+  private xz: [number, number] = [0, 0]
   /** Разброс брызг — тоже по сиду: та же ночь кадр в кадр. */
   private fx: () => number = rng(1)
 
@@ -188,14 +210,26 @@ export class SeaLife extends System<"sea-life"> {
 
   /** Ход кораблей за кадр: по нему `pick` предсказывает, где они будут во время сцены. */
   private trackBoats(dt: number): void {
-    const seen = new Set<number>()
+    // без объектов на кадр: записи `prev`/`vel` правятся на месте, новые — только у нового корабля
+    const seen = this.seen
+    seen.clear()
     for (const b of boatsNow) {
       seen.add(b.id)
       const p = this.prev.get(b.id)
-      if (p) this.vel.set(b.id, { vx: (b.x - p.x) / dt, vz: (b.z - p.z) / dt })
-      this.prev.set(b.id, { x: b.x, z: b.z })
+      if (p) {
+        const vx = (b.x - p.x) / dt
+        const vz = (b.z - p.z) / dt
+        const v = this.vel.get(b.id)
+        if (v) {
+          v.vx = vx
+          v.vz = vz
+        } else this.vel.set(b.id, { vx, vz })
+        p.x = b.x
+        p.z = b.z
+      } else this.prev.set(b.id, { x: b.x, z: b.z })
     }
-    for (const id of [...this.prev.keys()]) if (!seen.has(id)) (this.prev.delete(id), this.vel.delete(id))
+    // удаление текущей записи во время обхода Map — по спецификации безопасно
+    for (const id of this.prev.keys()) if (!seen.has(id)) (this.prev.delete(id), this.vel.delete(id))
   }
 
   /** Насколько близко (м) к кораблю, скале или воротам подойдёт зверь на этом месте за всю сцену. */
@@ -230,7 +264,9 @@ export class SeaLife extends System<"sea-life"> {
   /** Самое близкое за сцену расстояние от зверя до корабля — в лог в конце сцены (`near=`). */
   private nearest(s: Scene_): void {
     if (s.t > lasts(s.kind)) return
-    const [x, z] = pathAt(s.kind, s.x, s.z, s.dir, s.t)
+    const p = pathAt(s.kind, s.x, s.z, s.dir, s.t, this.xz)
+    const x = p[0]
+    const z = p[1]
     for (const b of boatsNow) s.near = Math.min(s.near, Math.hypot(x - b.x, z - b.z))
   }
 
@@ -244,10 +280,10 @@ export class SeaLife extends System<"sea-life"> {
 
   /** Поставить узел: точка, курс (°), нос вверх (°), крен (°). */
   private pose(r: Rig, x: number, y: number, z: number, yaw: number, noseUp: number, roll: number): void {
-    r.yaw.position = [x, y, z]
-    r.yaw.eulerAngles = [0, yaw, 0]
-    r.pitch.eulerAngles = [-noseUp, 0, 0]
-    r.roll.eulerAngles = [0, 0, roll]
+    r.yaw.position = v3(x, y, z)
+    r.yaw.eulerAngles = v3(0, yaw, 0)
+    r.pitch.eulerAngles = v3(-noseUp, 0, 0)
+    r.roll.eulerAngles = v3(0, 0, roll)
   }
 
   /** Брызги: `n` капель из точки; `up` — скорость вверх, `out` — вбок, `size` — радиус капли, м. */
@@ -273,7 +309,9 @@ export class SeaLife extends System<"sea-life"> {
   }
 
   private foam(x: number, z: number, size: number): void {
-    this.ringAt = { x, z, size }
+    this.ringAt.x = x
+    this.ringAt.z = z
+    this.ringAt.size = size
     this.ringT = 0
     this.ring.visible = true
   }
@@ -322,7 +360,6 @@ export class SeaLife extends System<"sea-life"> {
   private breach(s: Scene_): void {
     const B = SEA.breach
     const u = s.t / B.time
-    const once = (k: string): boolean => (s.flags.has(k) ? false : (s.flags.add(k), true))
     const yaw = s.dir > 0 ? 70 : -70
     const fx = Math.sin((yaw * Math.PI) / 180)
     const fz = Math.cos((yaw * Math.PI) / 180)
@@ -331,11 +368,11 @@ export class SeaLife extends System<"sea-life"> {
       const fwd = B.drift * u
       this.whale.yaw.visible = true
       this.pose(this.whale, s.x + fx * fwd, y, s.z + fz * fwd, yaw, 72 - 150 * smooth(u), 95 * smooth(u) * s.dir)
-      if (u > 0.08 && once("out")) {
+      if (u > 0.08 && once(s, "out")) {
         this.splash(s.x, 0.2, s.z, 12, [4, 9], 3, [0.35, 0.7], [0.8, 1.4])
         this.foam(s.x, s.z, 5)
       }
-      if (u > 0.82 && once("in")) {
+      if (u > 0.82 && once(s, "in")) {
         const x = s.x + fx * B.drift * 0.85, z = s.z + fz * B.drift * 0.85
         this.splash(x, 0.3, z, 26, [6, 13], 5, [0.45, 1.0], [1.0, 1.8])
         this.foam(x, z, 9)
@@ -351,7 +388,6 @@ export class SeaLife extends System<"sea-life"> {
   private spout(s: Scene_): void {
     const P = SEA.spout
     const t = s.t
-    const once = (k: string): boolean => (s.flags.has(k) ? false : (s.flags.add(k), true))
     const yaw = s.dir > 0 ? 80 : -80
     const fx = Math.sin((yaw * Math.PI) / 180)
     const fz = Math.cos((yaw * Math.PI) / 180)
@@ -370,14 +406,14 @@ export class SeaLife extends System<"sea-life"> {
     this.whale.yaw.visible = true
     this.pose(this.whale, x, y, z, yaw, nose, 0)
     // фонтан из дыхала: высокий столб мелкой мороси
-    for (const [i, at] of P.blow.entries()) {
-      if (t > at && once("blow" + i)) {
+    for (let i = 0; i < P.blow.length; i++) {
+      if (t > P.blow[i] && once(s, BLOW_KEYS[i])) {
         const bx = x + fx * 3, bz = z + fz * 3
         this.splash(bx, 0.8, bz, 16, [9, 14], 1.1, [0.25, 0.55], [1.2, 1.9])
         evt("sea", "blow")
       }
     }
-    if (t > P.dive + 0.4 && once("dive")) this.foam(x, z, 6)
+    if (t > P.dive + 0.4 && once(s, "dive")) this.foam(x, z, 6)
     if (t > P.end) s.done = true
   }
 
@@ -387,13 +423,14 @@ export class SeaLife extends System<"sea-life"> {
     const yaw = s.dir > 0 ? 90 : -90
     const fx = s.dir
     let alive = false
-    this.dolphins.forEach((d, i) => {
+    for (let i = 0; i < this.dolphins.length; i++) {
+      const d = this.dolphins[i]
       const local = s.t - i * D.stagger
       const total = D.hops * D.time
       if (local < 0 || local > total) {
         d.yaw.visible = false
         if (local <= total) alive = true
-        return
+        continue
       }
       alive = true
       const hop = Math.floor(local / D.time)
@@ -404,12 +441,10 @@ export class SeaLife extends System<"sea-life"> {
       const lane = (i - (D.n - 1) / 2) * 1.6
       d.yaw.visible = true
       this.pose(d, s.x + fx * along, y, s.z + lane, yaw, 48 * Math.cos(Math.PI * u), 0)
-      const key = "in" + i + ":" + hop
-      if (u > 0.9 && !s.flags.has(key)) {
-        s.flags.add(key)
+      if (u > 0.9 && once(s, IN_KEYS[i]?.[hop] ?? "in" + i + ":" + hop)) {
         this.splash(s.x + fx * (along + 0.5), 0.1, s.z + lane, 4, [2, 4], 1.2, [0.18, 0.32], [0.5, 0.8])
       }
-    })
+    }
     if (!alive && s.t > 1) s.done = true
   }
 
@@ -431,8 +466,8 @@ export class SeaLife extends System<"sea-life"> {
         continue
       }
       const k = d.size * Math.min(1, (d.life / d.max) * 1.6)
-      d.m.position = [d.x, d.y, d.z]
-      d.m.scale = [k, k, k]
+      d.m.position = v3(d.x, d.y, d.z)
+      d.m.scale = k
     }
     if (this.ringT >= 0) {
       this.ringT += dt
@@ -443,8 +478,8 @@ export class SeaLife extends System<"sea-life"> {
       } else {
         // пена расходится и тонет: под водой её прячет сама вода
         const r = this.ringAt.size * (0.5 + 0.9 * smooth(k))
-        this.ring.position = [this.ringAt.x, 0.12 - 0.5 * k * k, this.ringAt.z]
-        this.ring.scale = [r * 2, r * 2, r * 2]
+        this.ring.position = v3(this.ringAt.x, 0.12 - 0.5 * k * k, this.ringAt.z)
+        this.ring.scale = r * 2
       }
     }
   }

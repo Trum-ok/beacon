@@ -26,16 +26,20 @@ export const waveY = (x: number, z: number, f: WaveFrame): number =>
 
 const frame: WaveFrame = { amp: 0, ta: 0, tb: 0 }
 
-/** Высота воды (м) и наклон лодки (рад) в точке (x, z) в момент `t` (секунды ночи) при ветре `wind`
- *  0…1 (`weather.wind`). Тихо — мелкая зыбь, шторм — высокая и резкая волна. Воспроизводимо: те же
- *  аргументы → тот же ответ. Для лодок и пены (несколько точек на кадр); вода — `waveFrame` + `waveY`. */
-export const waveAt = (x: number, z: number, t: number, wind: number): { y: number; pitch: number; roll: number } => {
+/** Волна в точке: высота воды (м) и наклон лодки (рад). */
+export type WavePoint = { y: number; pitch: number; roll: number }
+
+/** Заполнить `out` высотой воды (м) и наклоном лодки (рад) в точке (x, z) в момент `t` (секунды ночи)
+ *  при ветре `wind` 0…1 (`weather.wind`). Тихо — мелкая зыбь, шторм — высокая и резкая волна.
+ *  Воспроизводимо: те же аргументы → тот же ответ. Без объектов: вызывающий держит свой `out` и
+ *  забирает поля сразу. Для лодок и пены (несколько точек на кадр); вода — `waveFrame` + `waveY`. */
+export const waveAt = (x: number, z: number, t: number, wind: number, out: WavePoint): WavePoint => {
   const f = waveFrame(t, wind, frame)
   const k = WAVE.k
   const a = x * k + f.ta
   const b = z * k * WAVE_SHAPE.KZ + f.tb
-  const y = f.amp * (Math.sin(a) * WAVE_SHAPE.A + Math.sin(b) * WAVE_SHAPE.B)
-  const roll = WAVE.tilt * f.amp * Math.cos(a)
-  const pitch = WAVE.tilt * f.amp * Math.cos(b) * 0.7
-  return { y, pitch, roll }
+  out.y = f.amp * (Math.sin(a) * WAVE_SHAPE.A + Math.sin(b) * WAVE_SHAPE.B)
+  out.roll = WAVE.tilt * f.amp * Math.cos(a)
+  out.pitch = WAVE.tilt * f.amp * Math.cos(b) * 0.7
+  return out
 }

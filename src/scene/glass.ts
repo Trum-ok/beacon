@@ -214,6 +214,15 @@ const wipeTexture = (): Texture => {
   return Texture.fromPixels(W, H, px)
 }
 
+/** Скретч для сеттеров узлов: SDK копирует компоненты сразу (`cx/cy/cz`), массив не хранит. */
+const V3: [number, number, number] = [0, 0, 0]
+const v3 = (x: number, y: number, z: number): [number, number, number] => {
+  V3[0] = x
+  V3[1] = y
+  V3[2] = z
+  return V3
+}
+
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
 type Strip = { wet: Mesh; drops: Mesh; s: number; clear: number; key: number }
@@ -224,6 +233,7 @@ export class Glass extends System<"glass"> {
   private rag!: Mesh
   /** Мах: 0…1 — где «тряпка» (доля ломаной), < 0 — не идёт; направление. */
   private sweep = -1
+  private ragKey = -1
   private dir = 1
   private time = 0
   private state: "wet" | "clear" = "clear"
@@ -306,12 +316,17 @@ export class Glass extends System<"glass"> {
       else {
         const { p: xz, seg } = at(pos * TOTAL)
         const a = PTS[seg], b = PTS[seg + 1]
-        this.rag.position = [xz[0] + (LAMP.x - xz[0]) * 0.01, LAMP.y + Y0, xz[1] + (LAMP.z - xz[1]) * 0.01]
-        this.rag.eulerAngles = [0, (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI, 0]
-        this.rag.scale = [this.dir * LOOK.wipeWidth, 1, 1]
+        this.rag.position = v3(xz[0] + (LAMP.x - xz[0]) * 0.01, LAMP.y + Y0, xz[1] + (LAMP.z - xz[1]) * 0.01)
+        this.rag.eulerAngles = v3(0, (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI, 0)
+        this.rag.scale = v3(this.dir * LOOK.wipeWidth, 1, 1)
         const fade = Math.sin(Math.PI * Math.min(1, this.sweep))
         const wet = LOOK.wipeDry + (1 - LOOK.wipeDry) * Math.min(1, glass.value * 1.5)
-        this.rag.material.color = "#ffffff" + hex2(255 * LOOK.wipeAlpha * wet * (0.35 + fade * 0.65))
+        // цвет — только при смене байта альфы (строка и uniform на кадр иначе)
+        const ra = Math.max(0, Math.min(255, Math.round(255 * LOOK.wipeAlpha * wet * (0.35 + fade * 0.65))))
+        if (ra !== this.ragKey) {
+          this.ragKey = ra
+          this.rag.material.color = "#ffffff" + hex2(ra)
+        }
       }
     }
     const ragOn = this.sweep >= 0 && ph === "night"

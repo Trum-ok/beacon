@@ -193,6 +193,15 @@ const copyAtmos = (a: Atmos): Atmos => ({
   mist: [...a.mist],
 })
 
+/** Цветовые поля палитры этапа — один массив на модуль, а не литерал на кадр. */
+const ATMOS_KEYS = ["zenith", "horizon", "water", "fog", "moon", "mist"] as const
+
+/** Ступень палитры: у самой цели — ровно цель, иначе — кратное `step`. */
+const snap = (v: number, t: number, step: number): number => (Math.abs(v - t) < step / 2 ? t : Math.round(v / step) * step)
+
+/** Скретч для сеттеров узлов: SDK копирует компоненты сразу (`cx/cy/cz`), массив не хранит. */
+const V3: [number, number, number] = [0, 0, 0]
+
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
 /** Детерминированный ГПСЧ для формы молнии (тот же сид ночи → та же молния). */
@@ -410,14 +419,22 @@ export class Weather extends System<"weather"> {
   private moveMist(t: number): void {
     if (!this.mist[0]?.visible) return
     const nl = MIST.low.length
-    MIST.low.forEach((l, i) => {
+    for (let i = 0; i < nl; i++) {
+      const l = MIST.low[i]
       const a = (t / l.period) * Math.PI * 2 + l.phase
-      this.mist[i].position = [Math.sin(a) * l.sway, l.y, MIST.lowZ + Math.cos(a * 0.7) * l.drift]
-    })
-    MIST.banks.forEach((b, i) => {
+      V3[0] = Math.sin(a) * l.sway
+      V3[1] = l.y
+      V3[2] = MIST.lowZ + Math.cos(a * 0.7) * l.drift
+      this.mist[i].position = V3
+    }
+    for (let i = 0; i < MIST.banks.length; i++) {
+      const b = MIST.banks[i]
       const a = (t / b.period) * Math.PI * 2 + b.phase
-      this.mist[nl + i].position = [Math.sin(a) * b.sway, b.h / 2 - 1, b.z]
-    })
+      V3[0] = Math.sin(a) * b.sway
+      V3[1] = b.h / 2 - 1
+      V3[2] = b.z
+      this.mist[nl + i].position = V3
+    }
   }
 
   /** Альфа — `fogVeil(fog)` × `ATMOS[].veil` (ступенями 1/40), цвет — `ATMOS[].mist` этапа. */
@@ -447,7 +464,7 @@ export class Weather extends System<"weather"> {
     const dt = clock.dt > 0 ? clock.dt : 1 / 60
     const k = 1 - Math.exp(-dt / ATMOS_EASE)
     const a = this.atm
-    for (const key of ["zenith", "horizon", "water", "fog", "moon", "mist"] as const)
+    for (const key of ATMOS_KEYS)
       for (let c = 0; c < 3; c++) a[key][c] += (to[key][c] - a[key][c]) * k
     a.veil += (to.veil - a.veil) * k
     a.moonLux += (to.moonLux - a.moonLux) * k
@@ -478,9 +495,8 @@ export class Weather extends System<"weather"> {
     // ступенями; у самой цели — ровно цель (палитра этапа та же, что без ступеней)
     const to = phase.value === "dawn" ? ATMOS.dawn : ATMOS[stage.value]
     const step = phase.value === "dawn" ? GRADE_STEP_DAWN : GRADE_STEP
-    const snap = (v: number, t: number): number => (Math.abs(v - t) < step / 2 ? t : Math.round(v / step) * step)
-    const g = snap(a.temperature, to.temperature)
-    const e = snap(a.exposure, to.exposure)
+    const g = snap(a.temperature, to.temperature, step)
+    const e = snap(a.exposure, to.exposure, step)
     if (g !== this.gradeT || e !== this.gradeE) {
       this.gradeT = g
       this.gradeE = e
@@ -682,7 +698,10 @@ export class Weather extends System<"weather"> {
     // столб в луче идёт за пятном; ящик — радиус «в луче», сверху с запасом на снос ветром
     if (k > 0) {
       const s = spot.value
-      this.beamRain.position = [s.x - RAIN.windX * wk * 0.3, 0, s.z]
+      V3[0] = s.x - RAIN.windX * wk * 0.3
+      V3[1] = 0
+      V3[2] = s.z
+      this.beamRain.position = V3
       // ящик — только при смене радиуса (ступенями по 0,2 м): `lamp` убывает каждый кадр
       const R = Math.round(beamRadius(lamp.value, glass.value) * 5) / 5
       if (R !== this.beamRainR) {
