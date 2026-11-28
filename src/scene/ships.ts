@@ -13,6 +13,7 @@ import { fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../c
 import { waveAt, type WavePoint } from "../core/wave"
 import { WINDOW_DEPTH } from "./world"
 import { Wakes, lightTexture } from "./wakes"
+import { Bows, type Surf, surfOf } from "./surf"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
 
 const NAMES = [
@@ -125,6 +126,8 @@ const RIG = {
   flag: [0, 2.55, -0.3] as [number, number, number],
   side: [0.8, 1.35, 0.5] as [number, number, number],
   stern: 1.7,
+  /** м от центра до форштевня — от него бурун (`surf.ts`). */
+  bow: 1.75,
   lifeLamp: [0, 0.95, -0.7] as [number, number, number],
 }
 
@@ -144,6 +147,7 @@ const SCH = {
   flag: [0, 4.0, 1.25] as V3,
   side: [1.0, 1.3, 1.4] as V3,
   stern: 3.0,
+  bow: 3.1,
   /** Масштаб у берега (лодка — `BOAT.size`), у причала (длина там — как у лодки). */
   size: 1.7,
   dockSize: 0.58,
@@ -656,6 +660,9 @@ export class Ships extends System<"ships"> {
   private t = 0
   private ringTex!: Texture
   private wakes!: Wakes
+  /** Носовой бурун и общий прибой сцены — шлепок брызг на гребне (`surf.ts`). */
+  private bows!: Bows
+  private surf!: Surf
   private boatKit!: Kit
   private rowKit!: Kit
   private oarKit!: Kit
@@ -706,6 +713,8 @@ export class Ships extends System<"ships"> {
     this.oarKit = kit(Model.load(asset("../../assets/models/oar.glb")))
     this.ringTex = foamTexture(0.22)
     this.wakes = new Wakes(this.scene)
+    this.bows = new Bows(this.scene)
+    this.surf = surfOf(this.scene)
     for (let i = 0; i < POOL.boats; i++) this.freeRigs.fishing.push(this.newRig("fishing"))
     for (let i = 0; i < POOL.schooners; i++) this.freeRigs.cargo.push(this.newRig("cargo"))
     for (let i = 0; i < POOL.lifeboats; i++) this.freeLives.push(this.newLife())
@@ -765,6 +774,7 @@ export class Ships extends System<"ships"> {
     this.flashT = 0
     this.lastFlash = -1e9
     this.wakes.clear()
+    this.bows.clear()
     fleet.value = []
   }
 
@@ -1330,6 +1340,7 @@ export class Ships extends System<"ships"> {
     const wind = weather.value.wind
     boatsNow.length = 0
     this.drawFlash(t, wind)
+    this.bows.begin()
     for (let bi = 0; bi < this.boats.length; bi++) {
       const b = this.boats[bi]
       // кильватер — по пути корабля в мире: в луче на ходу ярко, потерянный — тускло, в гавани тает
@@ -1339,6 +1350,9 @@ export class Ships extends System<"ships"> {
       const size = cargo ? SCH.size : BOAT.size
       const stern = (cargo ? SCH.stern : RIG.stern) * size
       this.wakes.trail(b.info.id, b.x, b.z, b.h, mode, stern, cargo ? 1.25 : 1, t, st0 === "docked")
+      // бурун у форштевня — у идущих (в луче — светлый, потерянный — бледный), на гребне — шлепок брызг
+      if (b.rig && mode !== "none")
+        this.bows.bow(b.info.id, b.x, b.z, b.h, (cargo ? SCH.bow : RIG.bow) * size, size * (cargo ? 1.2 : 1), Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
       const st = b.info.state
       // утонул целиком или погас у причала — узлы в пул
       if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
@@ -1390,6 +1404,7 @@ export class Ships extends System<"ships"> {
           oars[i].eulerAngles = v3(0, 28 * stroke * (i % 2 ? -1 : 1), -10 + 10 * Math.cos(this.t * 5))
       }
     }
+    this.bows.end()
     this.wakes.draw(t, wind)
     this.drawDock(t, wind)
   }

@@ -6,6 +6,8 @@ import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
+import { type Crest, SURF, type Surf, crestHit, crestState, surfGap, surfOf } from "./surf"
+import { waveTime } from "./weather"
 
 /** Волна под пеной скалы — один объект на все кадры (`waveAt` пишет в него). */
 const foamWave: WavePoint = { y: 0, pitch: 0, roll: 0 }
@@ -164,7 +166,30 @@ const STONE = {
   foamRate: 1.7,
   /** Альфа (0…255) кольца пены над скрытой скалой в тихий вечер — подсказка, где камни. */
   foamHint: 50,
+  /** Удар гребня (`surf.ts`): кольцо пены скалы вздрагивает на долю `foamKick` и успокаивается за `kickFade` с. */
+  foamKick: 0.16,
+  kickFade: 0.9,
 }
+
+/** Прибой о скалу и гавань (`surf.ts`), сила `p` — ветер 0…1: тихо — облизывает, шторм — высокий всплеск. */
+const BREAK = {
+  /** Скала: капель `drops + dropsStorm × p`, м/с вверх `up + upStorm × p`, наружу `out + outStorm × p`. */
+  drops: 3,
+  dropsStorm: 15,
+  up: 1.6,
+  upStorm: 5.8,
+  out: 0.8,
+  outStorm: 1.9,
+  /** Вне луча скала не видна — прибой о неё бледный и вдвое реже по каплям; в тумане (`fog` ≥ `hideFog`) его нет. */
+  hideFog: 0.42,
+  hiddenWind: 0.3,
+  /** Мол и буи: брызги о мол — только с ветра `moleSpray` (о бока — с `sideSpray`, через раз). */
+  moleSpray: 0.3,
+  sideSpray: 0.45,
+}
+
+/** Точка гавани, о которую бьётся волна: конец мола у ворот, бок мола со стороны моря, буй. */
+type Breaker = { x: number; z: number; r: number; kind: "head" | "side" | "buoy"; out: number; crest: Crest; n: number }
 
 /** 1/с — как быстро скала проступает в луче и тает вне его; в тумане тает медленнее (×(1 − `REVEAL_FOG_SLOW`)). */
 const REVEAL_RATE = 8
@@ -212,7 +237,7 @@ const placeRocks = (s: number): Rock[] => {
 
 /** Скала на сцене: две копии `rock_cluster` (их меши — `stones`), кольцо пены, сколько она сейчас
  *  «проступила» (0…1), каким материалом сейчас покрашена (`lit`). */
-type RockView = { rock: Rock; node: Node; stones: Node[]; mat: Material; lit: boolean; foam: Mesh; foamR: number; shown: number; key: number }
+type RockView = { rock: Rock; node: Node; stones: Node[]; mat: Material; lit: boolean; foam: Mesh; foamR: number; shown: number; key: number; crest: Crest; kick: number }
 
 /** Расставляет скалы по `seed` на событие `night`, проявляет их в луче и при молнии, держит гавань.
  *  Только читает `spot`, `lamp`, `flash`, `seed`. Подключает `src/boot.ts`. */
@@ -233,8 +258,12 @@ export class Bay extends System<"bay"> {
   private bellSwing = 0
   private rockKit!: Kit
   private t = 0
+  /** Прибой: брызги и кольца (общий пул сцены — `surf.ts`), точки гавани, о которые бьётся волна. */
+  private surf!: Surf
+  private breakers: Breaker[] = []
 
   protected onAttach(): void {
+    this.surf = surfOf(this.scene)
     this.foamTex = foamTexture(0.18)
     this.darkRock = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95 })
     this.rockKit = kit(Model.load(asset("../../assets/models/rock_cluster.glb")))
@@ -276,12 +305,18 @@ export class Bay extends System<"bay"> {
     const top = MOLE.y + 1.2
     // молы: деревянные мостки на сваях по 2 м, у ворот — конец мостков; настил вровень с причалом
     const n = MOLE.blocks
+    this.breakers = []
     for (const side of [-1, 1]) {
       const x = HARBOR.x + side * half
       for (let i = 0; i < n; i++)
         put(i === 0 ? deckEnd : deck, "harbor-mole", [x, MOLE.deckY, HARBOR.z + ((i + 0.5) * len) / n], [MOLE.width / 1.6, 1, len / n / 2], i === 0 ? 180 : 0)
       // буй у конца мола, фонарь входа на самом конце: огонь, ореол и пятно на воде — ворота видно издалека
       put(buoy, "harbor-buoy", [x + side * 0.4, 0, HARBOR.z - 0.9], [MOLE.buoy, MOLE.buoy, MOLE.buoy])
+      // прибой: конец мола со стороны моря, сваи по наружному боку, буй
+      this.breakers.push({ x, z: HARBOR.z - 0.3, r: 0.8, kind: "head", out: 0, crest: crestState(), n: 0 })
+      for (let i = 0; i < n; i++)
+        this.breakers.push({ x: x + side * (MOLE.width / 2 + 0.15), z: HARBOR.z + ((i + 0.5) * len) / n, r: 0.45, kind: "side", out: side, crest: crestState(), n: 0 })
+      this.breakers.push({ x: x + side * 0.4, z: HARBOR.z - 0.9, r: 0.45, kind: "buoy", out: 0, crest: crestState(), n: 0 })
       const pz = HARBOR.z + MOLE.postIn
       put(post, "harbor-gate-post", [x, top, pz], [MOLE.post, MOLE.post, MOLE.post])
       const color = side < 0 ? LOOK.lampRed : LOOK.lampGreen
@@ -367,6 +402,7 @@ export class Bay extends System<"bay"> {
     this.views = []
     rocks.length = 0
     revealLeft.length = 0
+    this.surf.clear()
     rocks.push(...placeRocks(s))
     const r = rng(s * 31 + 5)
     rocks.forEach((rock, i) => {
@@ -395,7 +431,7 @@ export class Bay extends System<"bay"> {
       foam.material.color = "#ffffff00"
       foam.visible = false
       this.scene.add(node)
-      const view: RockView = { rock, node, stones: [], mat, lit: false, foam, foamR: rock.r * 3.4, shown: 0, key: -1 }
+      const view: RockView = { rock, node, stones: [], mat, lit: false, foam, foamR: rock.r * 3.4, shown: 0, key: -1, crest: crestState(), kick: 0 }
       this.views.push(view)
       // большая глыба и камень поменьше сбоку — силуэт не повторяется от скалы к скале
       const parts: [number, number, number, number, number][] = [
@@ -428,12 +464,34 @@ export class Bay extends System<"bay"> {
     const kUp = 1 - Math.exp(-REVEAL_RATE * Math.min(dt, 0.1))
     const kDown = 1 - Math.exp(-REVEAL_RATE * (1 - REVEAL_FOG_SLOW * fogK) * Math.min(dt, 0.1))
     this.t += Math.min(dt, 0.1)
+    const wind = weather.value.wind
+    const tw = waveTime()
+    const gap = surfGap(wind)
+    const surf = this.surf
+    // вне луча прибой о скалу бледный; в тумане его нет (скалы там прячутся целиком), на молнии — есть
+    const hiddenSurf = weather.value.fog < BREAK.hideFog || fl > 0.15
     this.views.forEach((v, i) => {
-      // пена контуром дышит у проявленной скалы — прибой
+      const wy = waveAt(v.rock.x, v.rock.z, nightTime.value, wind, foamWave).y
+      // гребень подошёл к скале — всплеск вверх и кольцо пены; в шторм выше и чаще, тихо — облизывает
+      v.kick = Math.max(0, v.kick - Math.min(dt, 0.1) / STONE.kickFade)
+      const hit = crestHit(v.crest, wy, nightTime.value, gap)
+      if (hit >= 0) {
+        v.kick = 1
+        const seen = v.shown > 0.5
+        const p = wind * (0.65 + 0.35 * hit)
+        // в луче — всплеск и кольцо; вне луча (не в тумане) — только бледные брызги с ветра, кольцо там —
+        // подсказка тихого вечера `rock-foam`, оно и вздрагивает
+        if (seen || (hiddenSurf && wind > BREAK.hiddenWind)) {
+          const n = Math.round((BREAK.drops + BREAK.dropsStorm * p) * (seen ? 1 : 0.5))
+          surf.burst(v.rock.x, wy, v.rock.z, v.rock.r * 0.8, n, BREAK.up + BREAK.upStorm * p, BREAK.out + BREAK.outStorm * p, SURF.drop * (0.8 + 0.8 * p), seen)
+        }
+        if (seen) surf.ring(v.rock.x, v.rock.z, v.rock.r * 0.9, v.rock.r * (1.7 + 1.1 * p), true)
+      }
+      // пена контуром дышит у проявленной скалы и вздрагивает на ударе гребня
       if (v.foam.visible) {
-        v.foam.scale = v.foamR * (1 + STONE.foamBreath * Math.sin(this.t * STONE.foamRate + i * 1.3))
+        v.foam.scale = v.foamR * (1 + STONE.foamBreath * Math.sin(this.t * STONE.foamRate + i * 1.3) + STONE.foamKick * v.kick * v.kick)
         // над пятном луча и гребнем волны — иначе пятно её закрывает
-        v.foam.position = [v.rock.x, waveAt(v.rock.x, v.rock.z, nightTime.value, weather.value.wind, foamWave).y + 0.25, v.rock.z]
+        v.foam.position = [v.rock.x, wy + 0.25, v.rock.z]
       }
       if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
       const inBeam = Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
@@ -463,6 +521,25 @@ export class Bay extends System<"bay"> {
       v.foam.visible = fa >= 1
       v.foam.material.color = "#ffffff" + hex2(fa)
     })
+    // гавань: волна бьётся о концы молов, сваи наружных боков и буи — пена у основания, о мол — брызги
+    for (const b of this.breakers) {
+      const wy = waveAt(b.x, b.z, tw, wind, foamWave).y
+      const hit = crestHit(b.crest, wy, tw, gap)
+      if (hit < 0) continue
+      const lit = Math.hypot(b.x - s.x, b.z - s.z) < R + b.r + 1
+      const p = wind * (0.65 + 0.35 * hit)
+      b.n++
+      if (b.kind === "buoy") surf.ring(b.x, b.z, 0.3, 0.8 + 0.5 * p, lit)
+      else if (b.kind === "head") {
+        surf.ring(b.x, b.z, 0.6, 1.3 + 1 * p, lit)
+        // в лоб мола — со стороны моря (−z), веером
+        if (wind > BREAK.moleSpray) surf.burst(b.x, wy, b.z - 0.4, 0.5, Math.round(3 + 8 * p), 2 + 4.5 * p, 1 + 1.4 * p, SURF.drop * (0.7 + 0.6 * p), lit, 0, -1, 0.45)
+      } else {
+        surf.ring(b.x, b.z, 0.25, 0.75 + 0.6 * p, lit)
+        if (wind > BREAK.sideSpray && b.n % 2 === 0) surf.burst(b.x, wy, b.z, 0.2, Math.round(2 + 5 * p), 1.6 + 3.5 * p, 0.8 + 1.1 * p, SURF.drop * (0.6 + 0.5 * p), lit, b.out, 0, 0.4)
+      }
+    }
+    surf.step(dt, tw, wind)
     // огни причала: вспыхивают, когда корабль вошёл в гавань, и мягко гаснут до дежурных
     if (this.quayGlow > 0) this.quayGlow = Math.max(0, this.quayGlow - Math.min(dt, 0.1) / 4)
     const qk = Math.round(this.quayGlow * 16)
