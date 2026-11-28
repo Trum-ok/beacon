@@ -4,7 +4,7 @@
 // пролёта `follow(at)` прячет башню и показывает раму фонарной комнаты, когда камера внутри.
 import { LAMP } from "../core/controls"
 import { bush, broadleaf, Facets, type FloraCells, hash2, palettePixels, spruce } from "./flora"
-import { setFov, showLantern } from "./world"
+import { ATMOS, setFov, showLantern } from "./world"
 
 export type V3 = [number, number, number]
 
@@ -25,7 +25,14 @@ const LANTERN_WITHIN = 3
 /** Подложка воды: сетка волны (`weather.ts`) — трапеция под план ночи (z < −2), а пролёт смотрит и
  *  вбок, и за маяк. Плоская, чуть ниже зыби. Ночной цвет — под глубокую синь шейдера воды (`water.mat`):
  *  матовая, без лунного блика — гладкий `lit` серел на стыке с сеткой волны. */
-const SEA = { at: [0, -0.15, -100] as V3, size: 1800, night: "#22345c", roughness: 0.9 }
+const SEA = { at: [0, -0.15, -100] as V3, size: 1800, night: "#22345c" }
+
+/** Даль подложки (#139): к краю вода светлеет до дымки цвета горизонта (`ATMOS[].horizon`) — горизонт не
+ *  режет небо жёсткой тёмной прямой; по дальней воде — блики луны (светлые чёрточки на гребнях). Текстура
+ *  `tex`² на всю подложку, по расстоянию от её центра (симметрично — не зависит от направления UV на
+ *  хосте): дымка от `from` до `to` м долей `haze`; блики — в кольце `glints` м, доля пикселей `density`,
+ *  ярче к горизонту; на рассвете (`day`) реже и тусклее. Вода — unlit: цвет ровно такой, как в текстуре. */
+const FAR = { tex: 256, from: 200, to: 840, haze: 1, glints: [160, 880], density: 0.06, glint: [214, 226, 255] as V3, dayGlint: 0.35 }
 
 /** Остров маяка — чтобы за башней была земля, а не пустота; на рассвете он крупно в кадре финала.
  *  Объёмный, low-poly как пак: травяной верх с пологими буграми, склон, каменный обрыв к воде и глыбы
@@ -69,6 +76,32 @@ const GREEN_CELLS: FloraCells = { needle: [0, 1, 2, 3], trunk: 4, leaf: [5, 6, 6
 const hash = (i: number, j: number): number => {
   const v = Math.sin(i * 127.1 + j * 311.7 + 19.3) * 43758.5453
   return v - Math.floor(v)
+}
+
+const rgb = (c: string): V3 => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]
+
+/** Пиксели подложки: `near` у берега → дымка `horizon` к краю, блики луны по дальней воде. */
+const seaPixels = (near: string, horizon: readonly number[], day: boolean, px: Uint8Array): Uint8Array => {
+  const N = FAR.tex
+  const a = rgb(near)
+  const glint = day ? FAR.dayGlint : 1
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const x = ((i + 0.5) / N - 0.5) * SEA.size
+      const z = ((j + 0.5) / N - 0.5) * SEA.size
+      const d = Math.hypot(x, z)
+      const t = Math.max(0, Math.min(1, (d - FAR.from) / (FAR.to - FAR.from)))
+      const k = t * t * (3 - 2 * t) * FAR.haze
+      // блик — короткая чёрточка поперёк взгляда: пиксель и сосед по кругу, ярче к горизонту
+      const g = d > FAR.glints[0] && d < FAR.glints[1] && hash(Math.floor(i / 2), j) < FAR.density * (0.4 + t) ? (0.35 + 0.5 * hash(j, i)) * glint : 0
+      const o = (j * N + i) * 4
+      for (let c = 0; c < 3; c++) {
+        const base = a[c] + (horizon[c] - a[c]) * k
+        px[o + c] = Math.round(base + (FAR.glint[c] - base) * g)
+      }
+      px[o + 3] = 255
+    }
+  return px
 }
 
 /** Остров: две сетки с плоскими гранями — трава (верх) и камень (обрыв). */
@@ -199,13 +232,16 @@ export const shore = (scene: Scene): Shore => {
     }
     apply()
   })
+  const seaPx = new Uint8Array(FAR.tex * FAR.tex * 4)
+  const seaTex = Texture.fromPixels(FAR.tex, FAR.tex, seaPixels(SEA.night, ATMOS.calm.horizon, false, seaPx))
   const sea = Mesh.plane({
     name: "shore-sea",
     normal: [0, 1, 0],
     position: SEA.at,
     scale: [SEA.size, 1, SEA.size],
-    material: Material.lit({ color: SEA.night, roughness: SEA.roughness }),
+    material: Material.unlit({ map: seaTex }),
     castShadows: false,
+    receiveShadows: false,
   })
   scene.add(sea, headland, cliff, green)
   let on = false
@@ -258,7 +294,7 @@ export const shore = (scene: Scene): Shore => {
       headland.material.color = h
       green.material.color = h
       cliff.material.color = d ? HEADLAND.rockDay : HEADLAND.rockNight
-      sea.material.color = s
+      seaTex.update(0, 0, FAR.tex, FAR.tex, seaPixels(s, d ? ATMOS.dawn.horizon : ATMOS.calm.horizon, d, seaPx))
       day = d
       apply()
     },

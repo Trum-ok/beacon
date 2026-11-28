@@ -4,7 +4,7 @@
 //   4–7 с   луч ищет: фонарь вспыхивает, луч скользит по воде, проходит мимо и возвращается;
 //   7–10 с  нас нашли: луч ложится на палубу (кадр теплеет), по курсу из тумана проступает скала, лодка
 //           отворачивает за пятном — луч ведёт её к огням гавани;
-//   10–14 с чайка вспархивает с мачты в луче, камера летит за ней к маяку, чайка садится на поручень
+//   10–14 с чайка вспархивает с носа лодки в луче, камера летит за ней к маяку, чайка садится на поручень
 //           галереи, камера входит сквозь свет фонаря (`FLASH`) в фонарную комнату — план ночи `CAMERA`.
 // Стык: на плане внизу огонёк нашей лодки идёт в гавань, чайка сидит на поручне, на экране старт.
 // Ведёт всё одно значение `Timeline` 0…1 (`tl.animate`) — такие треки играют на всех хостах, в headless
@@ -44,12 +44,21 @@ const BOAT_PATH: V3[] = [
   [-5.6, 0, -75.8], [-1.6, 0, -70.6], [3, 0, -65.6], [6.2, 0, -59.8],
 ]
 
-/** Камера на лодке (м от середины, в осях лодки: назад, вбок вправо, вверх) — над крышей рубки на корме,
- *  чуть правее мачты: в кадре мачта, нос и вода впереди; смотрит вперёд, горизонт чуть выше середины. */
-const DECK = { back: 2.2, side: 1.7, up: 4.9, look: 40, lookUp: 4, fov: 50 }
+/** Камера на лодке (м от середины, в осях лодки: назад, вбок вправо, вверх) — низко на баке, впереди
+ *  мачты (#139: мачта с реей во весь рост слева читалась крестом): в кадре нос с чайкой и вода впереди;
+ *  смотрит вперёд, горизонт чуть выше середины. */
+const DECK = { back: -2, side: 0.2, up: 3.5, look: 40, lookUp: -3.2, fov: 50 }
+
+/** Где сидит чайка до взлёта — на носу лодки (м в осях лодки: вперёд, вверх) и её масштаб: в паре
+ *  метров перед камерой, внизу кадра. */
+const BOW_GULL = { fwd: 3.75, up: 2.35, scale: 0.24 }
 
 /** Скала по курсу лодки (прямо по ходу в 7 с, ~20 м): проступает, когда пятно ближе `reveal` м. */
-const ROCK = { at: [-3.4, 0, -62.5] as V3, r: 2.6, reveal: 10, color: "#c4cad6", glow: "#4c5468" }
+const ROCK = { at: [-3.4, 0, -62.5] as V3, r: 1.8, reveal: 10, glow: "#4c5468" }
+
+/** Цвет скалы, как у скал ночи (`bay.ts` `LOOK.rockDark` → `rockLit`): проступая, светлеет от синей тени
+ *  к лунному камню, но не до конца (`lit`) — вблизи в пятне луча полный камень пересвечен (#139). */
+const ROCK_LOOK = { dark: [52, 86, 134], lit: [196, 202, 214], max: 0.15 }
 
 /** Части скалы, как у скал ночи (`bay.ts`): глыба и камень поменьше сбоку — x, z, ширина, высота
  *  (доли радиуса `ROCK.r`), поворот, °. */
@@ -70,7 +79,7 @@ const LEAD = { lead: 3200, leadIn: 1600, release: 12000, releaseFor: 1500 }
  *  крайнюю закрывает стойка окна. */
 const PERCH_SPOT = 1
 
-/** Полёт чайки с мачты на поручень (10–13 с): ключи сплайна; первый — топ мачты в 10 с, последний — `PERCH`. */
+/** Полёт чайки с носа лодки на поручень (10–13 с): ключи сплайна; первый — нос в 10 с, последний — `PERCH`. */
 const GULL_PATH = (mast: V3): V3[] => {
   const p = PERCH.spots[PERCH_SPOT]
   return [
@@ -105,9 +114,6 @@ const SAIL = { speed: 3.4, turn: 30, sink: 1.6 }
 
 /** Чайка на стыке сидит на поручне; на старте ночи улетает за `leave` с. */
 const PERCHED = { leave: 3 }
-
-/** Масштаб чайки на мачте: крупнее сидящей на поручне — она в паре метров над камерой и видна в кадре. */
-const MAST_GULL = 0.34
 
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x))
 const smooth = (a: number, b: number, x: number): number => {
@@ -171,6 +177,8 @@ export class Intro extends System<"intro"> {
   private boat!: Node
   private lantern!: Mesh
   private rock!: Node
+  private stone!: Material
+  private stoneQ = -1
   private foam!: Mesh
   private gull!: { node: Node; wings: Node[]; parts: Mesh[] }
   private gullMats!: GullMats
@@ -235,7 +243,7 @@ export class Intro extends System<"intro"> {
     this.rock.name = "intro-rock"
     this.rock.position = ROCK.at
     this.rock.visible = false
-    const stone = Material.lit({ color: ROCK.color, roughness: 0.95, emissive: ROCK.glow })
+    const stone = (this.stone = Material.lit({ color: hex(ROCK_LOOK.dark), roughness: 0.95, emissive: ROCK.glow }))
     const rockLoad = Model.load(asset("../../assets/models/rock_cluster.glb"))
     const rocks = kit(rockLoad)
     // загрузочный экран ждёт и модели пролога: `kit` подписан раньше — к этому моменту копии уже в сцене
@@ -260,7 +268,7 @@ export class Intro extends System<"intro"> {
     })
     this.foam.visible = false
 
-    // чайка на мачте — та же, что над заливом (`gulls.ts`)
+    // чайка на носу — та же, что над заливом (`gulls.ts`)
     this.gullMats = gullMaterials()
     this.gull = gullRig("intro-gull", this.gullMats)
 
@@ -337,22 +345,20 @@ export class Intro extends System<"intro"> {
     return { at, look }
   }
 
-  /** Топ мачты лодки в мире в `ms` — там сидит чайка до взлёта. */
+  /** Нос лодки в мире в `ms` — там сидит чайка до взлёта. */
   private mastWorld(ms: number): V3 {
     const b = boatAt(ms)
-    const L = BOAT_LOOK.lantern
-    const s = BOAT_LOOK.size
-    const p = onBoat(b[0], b[2], headingAt(ms), (L[2] - 0.1) * s, 0, (L[1] - 0.02) * s)
+    const p = onBoat(b[0], b[2], headingAt(ms), BOW_GULL.fwd, 0, BOW_GULL.up)
     waveAt(b[0], b[2], waveTime(), weather.value.wind, wp)
     p[1] += wp.y
     return p
   }
 
-  /** Чайка сидит на топе мачты в `ms`, носом по курсу. */
+  /** Чайка сидит на носу в `ms`, боком к камере. */
   private mastGull(ms: number): void {
     const g = this.gull
     g.node.position = this.mastWorld(ms)
-    g.node.scale = MAST_GULL
+    g.node.scale = BOW_GULL.scale
     g.node.eulerAngles = [0, deg(headingAt(ms)) + 70, 0]
     this.fold(ms / 1000)
   }
@@ -413,11 +419,19 @@ export class Intro extends System<"intro"> {
     const near = Math.hypot(sx - ROCK.at[0], sz - ROCK.at[2])
     const rv = power * (1 - smooth(ROCK.reveal * 0.6, ROCK.reveal, near))
     this.rock.visible = rv > 0.02
-    if (this.rock.visible) this.rock.position = [ROCK.at[0], lerp(-2.2, 0, rv), ROCK.at[2]]
+    if (this.rock.visible) {
+      this.rock.position = [ROCK.at[0], lerp(-2.2, 0, rv), ROCK.at[2]]
+      const q = Math.round(rv * 24)
+      if (q !== this.stoneQ) {
+        this.stoneQ = q
+        const k = (q / 24) * ROCK_LOOK.max
+        this.stone.color = hex(ROCK_LOOK.dark.map((d, i) => lerp(d, ROCK_LOOK.lit[i], k)))
+      }
+    }
     this.foam.visible = rv > 0.02
     if (this.foam.visible) this.foam.material.color = "#eaf2ff" + Math.round(200 * rv).toString(16).padStart(2, "0")
 
-    // чайка: на мачте → вспорхнула в луче → летит к маяку → на поручне
+    // чайка: на носу → вспорхнула в луче → летит к маяку → на поручне
     this.poseGull(ms)
 
     // камера: палуба → за чайкой → у стекла → (под светом) план ночи
@@ -429,7 +443,7 @@ export class Intro extends System<"intro"> {
       setFov(cam, CAMERA.fov)
       at = CAMERA.at
     } else if (ms < FLY.from) {
-      // на палубе; к взлёту чайки камера поднимает взгляд к мачте
+      // на палубе; к взлёту чайки камера опускает взгляд к чайке на носу
       const d = this.deck(ms)
       const up = smooth(BEAT.gull - 1100, BEAT.gull, ms)
       const m = this.mastWorld(ms)
@@ -474,7 +488,7 @@ export class Intro extends System<"intro"> {
     this.light(Math.max(flashAt(ms), foundAt(ms)), cam)
   }
 
-  /** Доля пути чайки с мачты на поручень в `ms`: разгон со взлёта, долгое скольжение, мягкая посадка. */
+  /** Доля пути чайки с носа на поручень в `ms`: разгон со взлёта, долгое скольжение, мягкая посадка. */
   private gullK(ms: number): number {
     const u = clamp01((ms - BEAT.gull) / (BEAT.perch - BEAT.gull))
     return Math.min(1, u < 0.2 ? (u * u) / 0.4 : 1 - (Math.pow(1 - u, 2) * 0.8) / 0.64)
@@ -490,7 +504,7 @@ export class Intro extends System<"intro"> {
     const g = this.gull
     const T = BEAT.perch - BEAT.gull
     if (ms < BEAT.gull) {
-      // сидит на мачте; в луче — светлая
+      // сидит на носу; в луче — светлая
       this.paintGull(ms >= BEAT.found)
       this.mastGull(ms)
       return
