@@ -425,9 +425,9 @@
 ## Тесты
 
 `notes-wall` — две ночи сценарием `guide` (Digit3) до рассвета с запиской, «на стену» (`pin-notes`) →
-`notes pinned n=4` (четыре записки ночи, с командами из шлюпок), «Ещё ночь» → влёт (`new=4`, `settled … shown=4 pile=0`), вторая ночь → `n=10 … shown=5 pile=5
-sheets=3` (на раме 5, остальные в пачке; повторное нажатие не дублирует), холодный перезапуск на том же
-`localStorage` → `notes wall n=10 load shown=5 pile=5`; кадры `notes-wall-1/2.png`
+`notes pinned n=3` (три записки ночи, с командами из шлюпок), «Ещё ночь» → влёт (`new=3`, `settled … shown=3 pile=0`), вторая ночь → `n=7 … shown=5 pile=2
+sheets=1` (на раме 5, остальные в пачке; повторное нажатие не дублирует), холодный перезапуск на том же
+`localStorage` → `notes wall n=7 load shown=5 pile=2`; кадры `notes-wall-1/2.png`
 — смотреть `lecodes render --desktop` (headless рисует 3D белым).
 
 `finale` — ночь ×30 до рассвета: `finale fly` и счёт сразу, через ~8 с `finale land`, журнал и
