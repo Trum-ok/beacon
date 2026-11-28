@@ -124,7 +124,7 @@ export const mountHud = (scene: Scene): void => {
       UIText("·").style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "rgba(255,244,220,0.55)", mx: 6 }),
       UIText(() => {
         const t = secLeft.value
-        return t > 0 ? `до рассвета ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "светает"
+        return t > 0 ? `до рассвета ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "ещё немного — и утро"
       })
         .named("hud-dawn")
         .style({ fontFamily: body, fontSize: 15, fontWeight: 700, color: "#ffe3a8" }),

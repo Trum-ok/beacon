@@ -84,6 +84,7 @@ export const installCues = (): void => {
   bus.on("crank", () => sound.once("ratchet"))
   bus.on("lampLow", () => sound.once("click"))
   bus.on("wipe", () => sound.once("wipe"))
+  bus.on("pin", () => sound.once("click")) // записки на стену — щелчок кнопки
   bus.on("glass", (state) => {
     if (state === "wet") sound.once("drip")
   })

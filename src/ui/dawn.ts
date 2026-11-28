@@ -18,6 +18,8 @@ const NOTES_CHARS = 240
 /** В альбоме журнал делит экран с пейзажем — записок меньше. */
 const NOTES_SHOWN_WIDE = 2
 const NOTES_CHARS_WIDE = 170
+/** px — высота панели журнала в альбоме: счёт + журнал + кнопки + отступы = 390. */
+const NOTES_H_WIDE = 232
 
 /** мс — за сколько проявляется счёт (на `dawn`) и журнал с кнопкой (на `landscape`). */
 const FADE_MS = 1400
@@ -81,12 +83,15 @@ export const mountDawn = (scene: Scene): void => {
     .style({ height: 42, px: 24, borderRadius: 21, bgColor: "#d9733f", justifyContent: "center", alignItems: "center" })
     .onClick(() => startNight())
 
+  // рекорд — в строку с «Рассвет»: в альбоме по высоте впритык, а кнопкам нужен отступ снизу
   const score = UIColumn(
-    UIText("Рассвет").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: INK }),
+    UIRow(
+      UIText("Рассвет").style({ fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 30, color: INK }),
+      UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({ fontFamily: body, fontSize: 14, color: SOFT, ml: 12, mb: 5 }),
+    ).style({ alignItems: "flex-end" }),
     UIText(() => `спасено ${saved()} из ${of()}`)
       .named("dawn-saved")
-      .style({ fontFamily: body, fontSize: 26, fontWeight: 700, color: "#c2552e", mt: 2 }),
-    UIText(() => (best.value > 0 ? `лучшая ночь: спасено ${best.value}` : "")).style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 2 }),
+      .style({ fontFamily: body, fontSize: 26, fontWeight: 700, color: "#c2552e" }),
   ).style({ alignItems: "flex-start" })
 
   // журнал смотрителя и записки капитанов: ответ ИИ / фоллбэк, а до него — строка журнала
@@ -122,13 +127,13 @@ export const mountDawn = (scene: Scene): void => {
     const more = all.length - pages.slice(0, p + 1).reduce((a, pg) => a + pg.length, 0)
     return [
       head,
-      UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 3 }),
+      UIText(n.log).named("dawn-log").style({ fontFamily: body, fontSize: 14, color: SOFT, mt: 2 }),
       ...shown.map((x, i) =>
         UIColumn(
           UIText(x.text).style({ fontFamily: title, fontStyle: "italic", fontSize: 14, color: INK }),
           UIText(fromLifeboat(x.ship) ? `— команда «${x.ship}», из шлюпки` : `— капитан «${x.ship}»`)
             .style({ fontFamily: body, fontSize: 14, fontWeight: 700, color: "#c2552e", mt: 1 }),
-        ).named(`dawn-note-${i}`).style({ mt: 6, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
+        ).named(`dawn-note-${i}`).style({ mt: 4, pl: 10, borderLeftWidth: 2, borderColor: "rgba(194,85,46,0.45)" }),
       ),
       ...(pages.length > 1
         ? [
@@ -141,7 +146,7 @@ export const mountDawn = (scene: Scene): void => {
             )
               .named("dawn-more")
               .style({
-                mt: 6, height: 36, px: 14, borderRadius: 18, alignSelf: "flex-start", justifyContent: "center",
+                mt: 4, height: 34, px: 14, borderRadius: 18, alignSelf: "flex-start", justifyContent: "center",
                 bgColor: "rgba(194,85,46,0.16)", borderWidth: 1.5, borderColor: "rgba(194,85,46,0.55)",
               })
               .onClick(() => (notePage.value = more > 0 ? p + 1 : 0)),
@@ -149,37 +154,69 @@ export const mountDawn = (scene: Scene): void => {
         : []),
     ]
   }).style({
-    alignSelf: "stretch", bgColor: "rgba(255,248,236,0.9)", borderRadius: 14, px: 14, py: 10, mt: 10,
-    maxHeight: () => (portrait.value ? 420 : 236),
+    alignSelf: "stretch", bgColor: "rgba(255,248,236,0.9)", borderRadius: 14, px: 14, py: 10, mt: 8,
+    maxHeight: () => (portrait.value ? 420 : NOTES_H_WIDE),
     // в альбоме высота постоянная — страницы записок разной длины, панель не скачет
-    height: () => (portrait.value ? "auto" : 236),
+    height: () => (portrait.value ? "auto" : NOTES_H_WIDE),
   })
 
   // «на стену» — записки ночи в фонарную комнату (`scene/notes-wall.ts` по событию `pin`): видна, когда
   // кто-то спасён; активна, когда записки пришли; после нажатия — «на стене»
   const pinned = signal(false)
   const hasNotes = () => (dawnNotes.value?.notes.length ?? 0) > 0
+  // галочка — нарисована рамкой (в шрифте может не быть «✓»), в цвет надписи
+  const tick = UIBox().style({
+    width: 7, height: 13, mr: 9, mb: 3, borderRightWidth: 2.5, borderBottomWidth: 2.5, borderColor: "#b04a26",
+    transform: "rotate(45deg)",
+    display: () => (pinned.value ? "flex" : "none"),
+  })
   const pin = UIButton(
-    UIText(() => (pinned.value ? "На стене" : "Записки на стену")).style({
-      fontFamily: body, fontSize: 16, fontWeight: 700, color: () => (pinned.value ? SOFT : "#8a3a1c"),
-    }),
+    UIRow(
+      tick,
+      UIText(() => (pinned.value ? "На стене" : "Записки на стену")).style({
+        fontFamily: body, fontSize: 16, fontWeight: 700,
+        // пока записок нет — бледная терракота, не серая
+        color: () => (pinned.value ? "#b04a26" : dawnNotes.value ? "#8a3a1c" : "rgba(138,58,28,0.5)"),
+      }),
+    ).style({ alignItems: "center" }),
   )
     .named("pin-notes")
     .style({
-      height: 42, px: 18, ml: 10, borderRadius: 21, borderWidth: 2, justifyContent: "center", alignItems: "center",
-      borderColor: () => (pinned.value ? "rgba(107,90,120,0.35)" : "#d9733f"),
-      bgColor: () => (pinned.value ? "rgba(255,248,236,0.5)" : "rgba(255,248,236,0.85)"),
-      opacity: () => (dawnNotes.value ? 1 : 0.45),
-      display: () => (hasNotes() || (!dawnNotes.value && saved() > 0) ? "flex" : "none"),
+      height: 42, px: 18, borderRadius: 21, borderWidth: 2, justifyContent: "center", alignItems: "center",
+      borderColor: () => (pinned.value ? "#d9733f" : dawnNotes.value ? "#d9733f" : "rgba(217,115,63,0.4)"),
+      bgColor: () => (pinned.value ? "#ffdcbc" : dawnNotes.value ? "rgba(255,248,236,0.85)" : "rgba(255,240,224,0.6)"),
     })
     .onClick(() => {
       if (pinned.value || !hasNotes()) return
       pinned.value = true
       bus.emit("pin")
+      // отклик в ту же секунду: кнопка вспыхивает, бумажка записки улетает вверх — к стене фонарной
+      pin.animateTo({ transform: ["scale(1)", "scale(1.1)", "scale(1)"], duration: 360, easing: "outBack" })
+      paper.animateTo({
+        opacity: [0, 1, 1, 0],
+        transform: [
+          "translate(0px, 0px) rotate(-6deg) scale(1)",
+          "translate(6px, -34px) rotate(4deg) scale(0.95)",
+          "translate(18px, -96px) rotate(14deg) scale(0.7)",
+          "translate(26px, -150px) rotate(22deg) scale(0.45)",
+        ],
+        duration: 1000, easing: "outCubic",
+      })
     })
+  // бумажка-записка: кремовый листок со строчками, прячется за кнопкой до нажатия
+  const line = (w: number) => UIBox().style({ width: w, height: 2, borderRadius: 1, bgColor: "rgba(58,44,74,0.45)", mt: 3 })
+  const paper = UIColumn(line(16), line(20), line(12)).style({
+    position: "absolute", left: 22, top: 4, width: 28, height: 32, px: 4, pt: 4, borderRadius: 3,
+    bgColor: "#fff8ec", borderWidth: 1, borderColor: "rgba(194,85,46,0.5)",
+    opacity: 0, transform: "translate(0px, 0px) rotate(-6deg) scale(1)", pointerEvents: "none",
+  })
+  const pinWrap = UIBox(pin, paper).style({
+    ml: 10,
+    display: () => (hasNotes() || (!dawnNotes.value && saved() > 0) ? "flex" : "none"),
+  })
 
   // журнал и кнопки — после посадки камеры; счёт — сразу
-  const after = UIColumn(notes, UIRow(again, pin).style({ mt: 10, alignItems: "center" })).style({ alignSelf: "stretch" })
+  const after = UIColumn(notes, UIRow(again, pinWrap).style({ mt: 10, alignItems: "center" })).style({ alignSelf: "stretch" })
 
   // слева — итог (под ним тёплая вуаль), справа — пейзаж с маяком (`scene/finale.ts`)
   const column = UIColumn(score, after).style({
@@ -193,8 +230,9 @@ export const mountDawn = (scene: Scene): void => {
         ? "linear-gradient(to bottom, rgba(255,226,190,0.82), rgba(255,220,190,0.7))"
         : "linear-gradient(to right, rgba(255,226,190,0.8), rgba(255,220,190,0.55) 40%, rgba(255,214,186,0) 62%)",
   })
+  // низ — под home-indicator: кнопки не ниже `max(safe-bottom, 16px)`
   const panel = UIRow(veil, column).style({
-    flex: 1, alignItems: "center", py: 16,
+    flex: 1, alignItems: "center", pt: "max(safe-top, 8px)", pb: "max(safe-bottom, 16px)",
     pl: () => (portrait.value ? "max(comfort-left, 24px)" : "max(comfort-left, 48px)"),
     pr: () => (portrait.value ? "max(comfort-right, 24px)" : "max(comfort-right, 48px)"),
   })
