@@ -54,17 +54,24 @@ const RAIN = {
 /** Вспышка: во сколько раз растут лунный свет и окружение при `flash` = 1, засветка неба и кадра. */
 const FLASH = {
   moon: 9,
-  env: 3,
+  env: 1.2,
   sky: 0.55,
-  veil: 0.22,
+  veil: 0.06,
   /** Зигзаг виден, пока `flash` выше этой доли силы удара (первые доли секунды). */
   bolt: 0.45,
   /** Удар: первые `peakFrames` кадров засветка сильнее (небо и кадр почти белые, свет ×2) — на видео
    *  и на телефоне вспышку видно, а не только догадываешься по зигзагу. */
   peakFrames: 3,
   peakSky: 0.4,
-  peakVeil: 0.38,
+  peakVeil: 0.14,
+  /** Контровой свет вспышки: бьёт от горизонта к камере, холодный — вода вспыхивает бликом, скалы и
+   *  корабли на ней читаются чёткими силуэтами («на миг виден весь залив»), а не тонут в серой засветке. */
+  backDir: [-0.15, -0.32, 0.94] as [number, number, number],
+  backColor: "#d4e2ff",
 }
+
+/** Лунный свет вне вспышки — сзади-сбоку, как его ставит `world.ts`. */
+const MOON_DIR: [number, number, number] = [0.35, -0.45, -0.8]
 
 /** Время волны, с: ночью — `nightTime` (корабли качаются в такт, `ships.ts` берёт то же), вне ночи
  *  вода идёт дальше от него же. Пишет только `Weather`. */
@@ -144,6 +151,8 @@ export class Weather extends System<"weather"> {
   private gradeE = NaN
   private moonKey = -1
   private moonShowKey = -1
+  /** Луна сейчас светит контровым светом вспышки. */
+  private backlit = false
   /** Радиус, под который сейчас ящик дождя в луче. */
   private beamRainR = -1
 
@@ -306,7 +315,7 @@ export class Weather extends System<"weather"> {
       grade(this.scene, g, e)
     }
     const mk = rgbKey(a.moon)
-    if (this.moon && mk !== this.moonKey) {
+    if (this.moon && !this.backlit && mk !== this.moonKey) {
       this.moonKey = mk
       this.moon.color = hex(a.moon)
     }
@@ -326,7 +335,19 @@ export class Weather extends System<"weather"> {
   /** Лунный свет и окружение: база этапа × вспышка молнии. */
   private lights(): void {
     const k = (Math.max(0, this.flashKey) / 20) * (this.peakKey > 0 ? 2 : 1)
-    if (this.moon) this.moon.intensity = Math.round(this.atm.moonLux * (1 + FLASH.moon * k))
+    if (this.moon) {
+      this.moon.intensity = Math.round(this.atm.moonLux * (1 + FLASH.moon * k))
+      const back = k > 0
+      if (back !== this.backlit) {
+        this.backlit = back
+        this.moon.direction = back ? FLASH.backDir : MOON_DIR
+        if (back) this.moon.color = FLASH.backColor
+        else {
+          this.moonKey = rgbKey(this.atm.moon)
+          this.moon.color = hex(this.atm.moon)
+        }
+      }
+    }
     this.scene.environmentIntensity = Math.round(this.atm.env * (1 + FLASH.env * k))
   }
 

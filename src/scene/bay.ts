@@ -324,15 +324,17 @@ export class Bay extends System<"bay"> {
       if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
       const inBeam = Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
       v.shown += ((inBeam || revealLeft[i] > 0 ? 1 : 0) - v.shown) * k
-      const vis = Math.max(v.shown, Math.min(1, fl * 1.6))
-      const vk = Math.round(vis * 32)
-      const key = vk + 33 * fogQ
+      // в луче скала светлеет; во вспышке молнии встаёт из воды тёмным силуэтом на блике (контровой свет,
+      // `weather.ts`) — видна целиком, но не раскрашена
+      const bk = Math.round(v.shown * 32)
+      const vk = Math.max(bk, Math.round(Math.min(1, fl * 1.6) * 32))
+      const key = vk + 33 * (fogQ + 9 * bk)
       if (key === v.key) return
       v.key = key
       const q = vk / 32
       const sink = (1 - q) * (fogQ / 8)
-      v.mat.color = mix(LOOK.rockDark, LOOK.rockLit, q)
-      const lit = vk >= 4
+      v.mat.color = mix(LOOK.rockDark, LOOK.rockLit, bk / 32)
+      const lit = bk >= 4
       if (lit !== v.lit) {
         v.lit = lit
         for (const m of v.stones) m.setMaterial(lit ? v.mat : this.darkRock)

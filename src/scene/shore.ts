@@ -14,6 +14,10 @@ export type Key = { at: V3; look: V3; fov: number }
  *  модели — вокруг `LAMP`. Изнутри её стены закрыли бы залив — ближе `hideWithin` она скрыта. */
 const TOWER = { scale: 6, y: -5.2, hideWithin: 4 }
 
+/** Ночью башня — одноцветный силуэт в лунном свете (красная крыша не выбивается из синей ночи); на
+ *  рассвете — в своих цветах. */
+const TOWER_LOOK = { night: "#4a5574", roughness: 0.85 }
+
 /** Рама и стекло фонарной комнаты (`world.ts`) видны, только когда камера ближе — уже внутри башни. */
 const LANTERN_WITHIN = 3
 
@@ -30,8 +34,8 @@ export type Shore = {
   /** Камера пролёта в `at`: башня скрыта изнутри, рама фонарной комнаты — только внутри. `inside` —
    *  решить «внутри» самому (вступление меняет башню на раму разом, под вспышкой), иначе — по расстоянию. */
   follow(at: V3, inside?: boolean): void
-  /** Цвета берега (мыс, подложка воды) — ночь синяя, рассвет тёплый. */
-  paint(headland: string, sea: string): void
+  /** Цвета берега (мыс, подложка воды) — ночь синяя, рассвет тёплый; `day` — башня в своих цветах. */
+  paint(headland: string, sea: string, day?: boolean): void
 }
 
 let one: Shore | null = null
@@ -58,18 +62,30 @@ export const shore = (scene: Scene): Shore => {
   scene.add(sea, headland)
   let on = false
   let towerOn = false
+  // две башни: ночная — копия модели в одном приглушённом материале, дневная — в родных цветах GLB
   let tower: Model | null = null
+  let nightTower: Model | null = null
+  let day = false
   const apply = (): void => {
     headland.visible = on
     sea.visible = on
-    if (tower) tower.visible = on && towerOn
+    if (tower) tower.visible = on && towerOn && day
+    if (nightTower) nightTower.visible = on && towerOn && !day
   }
   void Model.load(asset("../../assets/models/lighthouse.glb")).then((m) => {
-    m.name = "shore-tower"
-    m.position = [LAMP.x, TOWER.y, LAMP.z]
-    m.scale = [TOWER.scale, TOWER.scale, TOWER.scale]
-    tower = m
-    scene.add(m)
+    const place = (t: Model, name: string): Model => {
+      t.name = name
+      t.position = [LAMP.x, TOWER.y, LAMP.z]
+      t.scale = [TOWER.scale, TOWER.scale, TOWER.scale]
+      scene.add(t)
+      return t
+    }
+    nightTower = place(m.clone(), "shore-tower-night")
+    const mat = Material.lit({ color: TOWER_LOOK.night, roughness: TOWER_LOOK.roughness })
+    nightTower.traverse((n) => {
+      if (n !== nightTower) n.setMaterial(mat)
+    })
+    tower = place(m, "shore-tower")
     apply()
   })
   apply()
@@ -85,9 +101,11 @@ export const shore = (scene: Scene): Shore => {
       apply()
       showLantern(inside === undefined ? d < LANTERN_WITHIN : inside)
     },
-    paint(h, s) {
+    paint(h, s, d = false) {
       headland.material.color = h
       sea.material.color = s
+      day = d
+      apply()
     },
   }
   return one

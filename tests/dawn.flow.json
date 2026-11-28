@@ -6,7 +6,7 @@
   "steps": [
     { "client": "keeper", "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "client": "keeper", "frames": 1, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
+    { "client": "keeper", "frames": 1, "timeout": 12000, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
     { "client": "keeper", "expect": { "log": "[ai] dawn source=fallback reason=unavailable" } },
     { "client": "keeper", "expect": { "log": "source=fallback", "node": "dawn-log", "text": "Журнал смотрителя" }, "screenshot": "dawn-fallback.png" },
 

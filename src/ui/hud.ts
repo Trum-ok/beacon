@@ -2,7 +2,7 @@
 // меню паузы: «Продолжить» → `continueNight()` → `recenter`, «Новая ночь» → `startNight()`.
 import { bus, type Stage } from "../core/events"
 import { continueNight, pauseNight, startNight, STAGES } from "../core/night"
-import { docked, flash, nightTime, phase, stage } from "../core/state"
+import { docked, fleet, flash, nightTime, phase, stage } from "../core/state"
 
 const title = font("lora", { weights: [700], italic: true })
 const body = font("nunito")
@@ -20,6 +20,17 @@ const STAGE_CARD: Record<Stage, [string, string]> = {
   rain: ["Дождь", "течение сносит тех, кто без света"],
   storm: ["Шторм", "молния на миг покажет весь залив"],
   dawn: ["Светает", "ещё немного — и утро"],
+}
+
+/** Карточка этапа и плашка крушения, с часов ночи: появляется за `fadeIn`, держится `hold` / `wreckHold`
+ *  на полной яркости, гаснет за `fadeOut`. */
+const CARD = { fadeIn: 0.4, hold: 3.6, wreckHold: 3.4, fadeOut: 0.6 }
+
+/** Прозрачность по возрасту `age` (с часов ночи): 0 → 1 → держится `hold` → 0; ступенями по 0,05. */
+const fadeK = (age: number, hold: number): number => {
+  if (!(age >= 0)) return 0
+  const k = age < CARD.fadeIn ? age / CARD.fadeIn : Math.max(0, 1 - (age - CARD.fadeIn - hold) / CARD.fadeOut)
+  return Math.round(Math.min(1, k) * 20) / 20
 }
 
 /** Погода сейчас — постоянно в плашке ночи: короткое имя и цвет отрезка дорожки. */
@@ -135,8 +146,13 @@ export const mountHud = (scene: Scene): void => {
     fontFamily: title, fontStyle: "italic", fontWeight: 700, fontSize: 20, color: "#ffe3a8",
   })
   const cardLine = UIText("").style({ fontFamily: body, fontSize: 14, fontWeight: 600, color: "#fff4dc", mt: 0 })
+  // видимость — по часам ночи, а не по настенным: покадровый рендер ролика медленнее реального времени,
+  // и анимация по `duration` проскакивала бы мимо кадров; в паузе карточка стоит вместе с ночью
+  const cardAt = signal(-1)
+  const cardK = computed(() => fadeK(nightTime.value - cardAt.value, CARD.hold))
   const card = UIColumn(cardTitle, cardLine).style({
-    alignItems: "center", opacity: 0, px: 18, py: 5, borderRadius: 14,
+    alignItems: "center", px: 18, py: 5, borderRadius: 14,
+    opacity: () => cardK.value,
     // молния заливает небо светом — на время `flash` фон плотнеет, текст не тонет
     bgColor: () => `rgba(10,20,44,${(0.84 + 0.12 * flashK.value).toFixed(2)})`,
   })
@@ -152,7 +168,34 @@ export const mountHud = (scene: Scene): void => {
     cardTitle.text = t
     cardLine.text = line
     cardLine.style.display = line ? "flex" : "none"
-    card.animateTo({ opacity: [0, 1, 1, 1, 0], transform: ["translateY(8px)", "translateY(0px)", "translateY(0px)", "translateY(0px)", "translateY(-6px)"], duration: 3600 })
+    cardAt.value = nightTime.value
+  })
+
+  // крушение — короткая плашка под карточкой этапа: что случилось понятно и без звука
+  const wreckAt = signal(-1)
+  const wreckK = computed(() => fadeK(nightTime.value - wreckAt.value, CARD.wreckHold))
+  const wreckText = UIText("").named("hud-wreck").style({ fontFamily: body, fontSize: 16, fontWeight: 700, color: "#ffd2b0" })
+  const wreckWidget = UIWidget(
+    UIRow(
+      UIBox().style({ width: 10, height: 10, borderRadius: 5, bgColor: "#ff7a36", mr: 8 }),
+      wreckText,
+    ).style({
+      alignItems: "center", px: 16, py: 6, borderRadius: 14, bgColor: "rgba(40,14,10,0.86)",
+      borderWidth: 1, borderColor: "rgba(255,122,54,0.7)",
+      opacity: () => wreckK.value,
+    }),
+  ).style({
+    top: 64, left: 160, right: 160, alignItems: "center",
+    display: () => (phase.value === "night" && wreckAt.value >= 0 ? "flex" : "none"),
+  })
+  bus.on("ship", (id, state) => {
+    if (state !== "wrecked") return
+    const name = fleet.value.find((s) => s.id === id)?.name ?? "Корабль"
+    wreckText.text = `«${name}» на камнях — команда в шлюпке`
+    wreckAt.value = nightTime.value
+  })
+  bus.on("night", () => {
+    wreckAt.value = -1
   })
 
   // меню паузы — ночь стоит, залив виден под вуалью: продолжить или начать новую ночь
@@ -188,5 +231,6 @@ export const mountHud = (scene: Scene): void => {
   scene.widgets.append(harbor)
   scene.widgets.append(toDawn)
   scene.widgets.append(stageWidget)
+  scene.widgets.append(wreckWidget)
   scene.widgets.append(resume)
 }

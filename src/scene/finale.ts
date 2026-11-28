@@ -97,7 +97,7 @@ export class Finale extends System<"finale"> {
 
   private start(): void {
     this.cancel()
-    this.shore.paint(DAWN_SHORE.headland, DAWN_SHORE.sea)
+    this.shore.paint(DAWN_SHORE.headland, DAWN_SHORE.sea, true)
     this.shore.show(true)
     this.showSun(true)
     this.pose(0)

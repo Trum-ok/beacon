@@ -55,7 +55,7 @@ const BOAT = {
   /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) у берега; к горизонту
    *  крупнее — ×(1 + farScale) у дальнего края: силуэт читается и там. */
   size: 1.8,
-  lifeboatSize: 2.5,
+  lifeboatSize: 3.4,
   farScale: 0.9,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
   dockSize: 0.95,
@@ -87,7 +87,7 @@ const LOOK = {
   /** Шлюпка — спасательно-оранжевая, со своим свечением: видна на тёмной воде без луча. */
   lifeboat: "#ff7a36",
   lifeboatGlow: "#6a2a0c",
-  lifeGlow: "#ffd06a30",
+  lifeGlow: "#ffd06a58",
   splash: "#fff3d8",
   /** Сигнал: белый-горячий огонь с крупным тёплым ореолом. */
   lanternSignal: "#fff4c8",
@@ -390,7 +390,7 @@ const lifeRig = (mats: Record<string, Material>, row: Kit, oar: Kit): Life => {
   const life: Life = { node, oars: [] }
   node.add(
     Mesh.sphere({ name: "lifeboat-lamp", radius: 0.2, position: RIG.lifeLamp, material: mats.lifeLamp, castShadows: false }),
-    Mesh.sphere({ name: "lifeboat-glow", radius: 0.34, position: RIG.lifeLamp, material: mats.lifeGlow, castShadows: false }),
+    Mesh.sphere({ name: "lifeboat-glow", radius: 0.6, position: RIG.lifeLamp, material: mats.lifeGlow, castShadows: false }),
   )
   row.use((m) => {
     m.name = "lifeboat-hull"
@@ -1089,8 +1089,8 @@ export class Ships extends System<"ships"> {
     let pitch = deg(w.pitch)
     if (st === "wrecked") {
       const k = Math.min(1, b.sunk / BOAT.sink)
-      roll += 38 * Math.min(1, b.sunk / 1.2)
-      pitch += 14 * k
+      roll += 52 * Math.min(1, b.sunk / 1.2)
+      pitch += 18 * k
       y -= 3.4 * k * k
     }
     // место занял новый: тонет в тени причала и гаснет

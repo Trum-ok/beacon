@@ -28,8 +28,8 @@ export type Atmos = {
   moonShow: number
 }
 
-/** Палитра этапов: тихо — сказочно-синяя; туман — белёсый горизонт; дождь — глуше; шторм — заметно
- *  темнее; рассвет — светлый и тёплый. Переход между ними — `weather.ts` (`ATMOS_EASE`). */
+/** Палитра этапов: тихо — сказочно-синяя; туман — белёсый горизонт; дождь — глуше, луна в тучах; шторм —
+ *  заметно темнее, горизонт тонет; рассвет — светлый и тёплый. Переход между ними — `weather.ts` (`ATMOS_EASE`). */
 export const ATMOS: Record<Stage, Atmos> = {
   calm: {
     zenith: [14, 24, 66], horizon: [112, 142, 204], water: [30, 66, 118], fog: [86, 116, 182],
@@ -41,11 +41,11 @@ export const ATMOS: Record<Stage, Atmos> = {
   },
   rain: {
     zenith: [16, 24, 54], horizon: [84, 104, 152], water: [24, 50, 90], fog: [64, 84, 138],
-    moonLux: 6000, env: 7000, moon: [170, 190, 230], temperature: -0.18, exposure: -0.1, moonShow: 0.3,
+    moonLux: 6000, env: 7000, moon: [170, 190, 230], temperature: -0.18, exposure: -0.1, moonShow: 0,
   },
   storm: {
-    zenith: [6, 10, 28], horizon: [54, 68, 104], water: [14, 32, 64], fog: [44, 58, 100],
-    moonLux: 3500, env: 4200, moon: [160, 180, 220], temperature: -0.22, exposure: -0.3, moonShow: 0.12,
+    zenith: [4, 6, 18], horizon: [34, 42, 70], water: [10, 24, 50], fog: [34, 44, 78],
+    moonLux: 3000, env: 3800, moon: [160, 180, 220], temperature: -0.25, exposure: -0.35, moonShow: 0,
   },
   dawn: {
     zenith: [74, 98, 168], horizon: [255, 192, 148], water: [72, 104, 156], fog: [240, 196, 180],
@@ -61,8 +61,8 @@ const FRAME = { moonDisc: "#f6f1dc" }
 /** Камера: в фонарной комнате, чуть выше и впереди фонаря; смотрит на залив, горизонт у верхнего края. */
 export const CAMERA = {
   at: [LAMP.x, LAMP.y + 1.5, LAMP.z - 0.4] as [number, number, number],
-  lookAt: [LAMP.x, 0, LAMP.z - 37] as [number, number, number],
-  fov: 62,
+  lookAt: [LAMP.x, 0, LAMP.z - 43] as [number, number, number],
+  fov: 52,
 }
 
 /** Туман: плотность при `weather.fog` = 0 и = 1, и как сильно молния (`flash` = 1) его прореживает.
@@ -105,6 +105,8 @@ export const paintMoon = (show: number, horizon: readonly number[]): void => {
   moonDisc.material.color = hex(disc.map((c, i) => horizon[i] + (c - horizon[i]) * (0.25 + 0.75 * k)))
   moonGlow.material.color = "#ffffff" + Math.round(255 * k).toString(16).padStart(2, "0")
   moonGlow.visible = k > 0.02
+  // в тучах дождя и шторма луны нет совсем — диск не просвечивает
+  moonDisc.visible = k > 0.02
 }
 
 /** Ореол луны: радиальный градиент, яркое ядро гаснет к краю. */
