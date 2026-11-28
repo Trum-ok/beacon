@@ -448,6 +448,12 @@ const paletteTexture = (cells: string[]): Texture => {
   return Texture.fromPixels(N, N, px)
 }
 
+/** Материал корпуса лодки в палитре `BOAT_PALETTE` — и для лодки пролога (`intro.ts`, #125). */
+export const boatHull = (): Material => Material.lit({ map: paletteTexture(BOAT_PALETTE), roughness: 0.85, doubleSided: true })
+
+/** Лодка для пролога (`intro.ts`): масштаб модели и где на ней фонарь на мачте (до масштаба, нос — +z). */
+export const BOAT_LOOK = { size: BOAT.size, lantern: RIG.lantern, lanternLit: LOOK.lanternLit }
+
 /** Последняя записанная прозрачность (0…255) материала: тот же байт — не пишем, строка цвета не
  *  собирается каждый кадр. Пишут только `tint` (база цвета у материала одна). */
 const tintSeen = new Map<Material, number>()
@@ -684,7 +690,7 @@ export class Ships extends System<"ships"> {
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
       lifeLamp: Material.unlit({ color: LOOK.lifeLamp }),
       drop: Material.unlit({ color: LOOK.splash }),
-      hull: Material.lit({ map: paletteTexture(BOAT_PALETTE), roughness: 0.85, doubleSided: true }),
+      hull: boatHull(),
       sail: Material.lit({ color: LOOK.sail, roughness: 0.9, emissive: LOOK.sailGlow, doubleSided: true }),
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.8, emissive: LOOK.lifeboatGlow }),
       lifeGlow: Material.unlit({ color: LOOK.lifeGlow, transparent: true }),

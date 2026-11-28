@@ -41,6 +41,10 @@ export type GameEvents = {
   warn: (id: number) => void
   /** Чайка попала в луч и вскрикнула (не чаще `GULLS.cryGap` на чайку). Шлёт `scene/gulls.ts`; ловит audio. */
   gull: (id: number) => void
+  /** Такт пролога вступления (#125): `dark` — мы на палубе в темноте, `lamp` — маяк вспыхнул, `found` —
+   *  луч лёг на палубу, `gull` — чайка вспорхнула с мачты, `enter` — камера вошла в фонарную комнату.
+   *  Шлёт `scene/intro.ts`; ловит audio (ветер, гудок, крик). */
+  intro: (beat: "dark" | "lamp" | "found" | "gull" | "enter") => void
   /** Рукоять провернули на оборот. Шлёт `ui/crank.ts`; ловят audio (храповик), device (вибрация). */
   crank: (charge: number) => void
   /** Долго нет касаний — лампа тускнеет, подсказка, щелчок. Шлёт `ui/crank.ts`; ловит audio. */

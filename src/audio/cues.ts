@@ -13,6 +13,8 @@ import { sound } from "./player"
 const MIX = { seaBase: 0.6, seaWind: 0.3, wind: 0.75, rain: 0.75, dawnSea: 0.3 }
 /** Музыка: громкость темы во вступлении, в тихом вечере (стихает под эмбиент), на рассвете; фейды, с. */
 const MUSIC = { intro: 1, evening: 0.6, dawn: 1, introFade: 3, eveningFade: 4, outFade: 10, stormFade: 8, dawnFade: 6 }
+/** Пролог вступления: ветер на палубе (снаружи громче, чем в фонарной комнате). */
+const PROLOGUE = { wind: 0.5 }
 /** Гром после вспышки: lead + (1 − сила) × spread, игровые с. */
 const THUNDER = { lead: 0.5, spread: 1.4 }
 /** Один корабль, мелькающий на краю луча, гудит не чаще раза в столько игровых секунд. */
@@ -90,6 +92,14 @@ export const installCues = (): void => {
   bus.on("reply", () => sound.once("flash"))
   bus.on("warn", () => sound.once("horn-warn"))
   bus.on("gull", () => sound.once("gull"))
+  // пролог вступления (#125): на палубе — ветер громче, луч нашёл — лодка гудит в ответ, чайка кричит;
+  // в фонарной комнате ветер снова от погоды
+  bus.on("intro", (beat) => {
+    if (beat === "dark") sound.loop("ambient-wind", { volume: PROLOGUE.wind, fade: 1 })
+    else if (beat === "found") sound.once("horn-near")
+    else if (beat === "gull") sound.once("gull")
+    else if (beat === "enter") sound.volume("ambient-wind", q(weather.value.wind * MIX.wind), { fade: 1.5 })
+  })
   bus.on("lightning", (power) => {
     thunder.push(clock.now + THUNDER.lead + (1 - power) * THUNDER.spread)
   })

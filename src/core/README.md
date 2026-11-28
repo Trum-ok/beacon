@@ -25,7 +25,7 @@
 
 ## Ночь-дуга (`night.ts`)
 
-- При загрузке `phase` = `intro` (проезд камеры, `scene/intro.ts`); `endIntro("end" | "skip")` — доехал
+- При загрузке `phase` = `intro` (пролог ~14 с и проезд камеры, `scene/intro.ts`; такты — событие `intro`); `endIntro("end" | "skip")` — доехал
   или пропущен касанием (`ui/start.ts`) → `phase` = `start`, `[evt] intro end|skip` (только из `intro`).
   `startNight(seed?)` → сид
   (случайный, если не дан), `phase` = `night`, `clock.reset()`, `nightTime` = 0, `report` = `null`;

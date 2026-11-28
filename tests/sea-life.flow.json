@@ -3,6 +3,7 @@
   "width": 844,
   "height": 390,
   "steps": [
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 960, "expect": { "log": "[evt] sea breach" } },
     { "frames": 240, "expect": { "log": "[evt] sea splash" } },

@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] sound loop music-theme", "audio": { "playing": 0 } } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] sound unlock" } },
     { "frames": 2, "expect": { "audio": { "played": "beach" } } },
     { "frames": 1, "expect": { "audio": { "played": "theme" } } },

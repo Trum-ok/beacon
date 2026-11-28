@@ -162,6 +162,11 @@ const v3 = (o: [number, number, number], x: number, y: number, z: number): [numb
   return o
 }
 
+/** Пролог вступления (`intro.ts`, #125) ведёт луч сам: пока `on`, луч светит в точку `x`, `z` на воде
+ *  силой `power` 0…1 (0 — фонарь погашен), а не в `spot`; конус повёрнут к настоящей камере (она снаружи).
+ *  До старта ночи луч на игру не влияет: `spot` не трогается. */
+export const beamOverride = { on: false, x: 0, z: 0, power: 0 }
+
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
 /** Рисует луч и пятно по `spot` и `lamp` — только читает их
@@ -222,7 +227,10 @@ export class Beam extends System<"beam"> {
   update(): void {
     if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - clock.dt / LIGHT.pulseTime)
     // часы ночи на рассвете могут идти ×30 (F) — гасим по времени кадра SDK
-    const on = phase.value === "dawn" ? Math.max(0, this.lit - Time.dt / DAWN_OUT) : 1
+    const on =
+      phase.value === "dawn" ? Math.max(0, this.lit - Time.dt / DAWN_OUT)
+      : beamOverride.on ? Math.round(Math.max(0, Math.min(1, beamOverride.power)) * 50) / 50
+      : 1
     if (on !== this.lit) {
       this.lit = on
       this.brightKey = -1
@@ -249,9 +257,16 @@ export class Beam extends System<"beam"> {
     return 1 - (1 - BEAM.sputter) * Math.min(1, 0.4 + depth) * dip
   }
 
+  private cam: [number, number, number] = [0, 0, 0]
+  /** Где камера (пролог снаружи маяка). */
+  private camAt(): [number, number, number] {
+    const p = this.scene.camera.position
+    return v3(this.cam, p.x, p.y, p.z)
+  }
+
   /** Конус, прожектор и пятно — к текущему `spot`, радиус и яркость — от `lamp`. */
   private place(): void {
-    const s = spot.value
+    const s = beamOverride.on ? beamOverride : spot.value
     const p = this.pulse
     const R = beamRadius(lamp.value, glass.value) * (1 + LIGHT.pulseWide * p)
     // залитое стекло: «в луче» короче (R), но видимый конус шире и мягче — свет рассеян
@@ -273,7 +288,8 @@ export class Beam extends System<"beam"> {
     const cx = fx + dx * k0, cy = fy + dy * k0, cz = fz + dz * k0
     this.cone.position = v3(V3, cx, cy, cz)
     this.cone.scale = v3(V3, Rv, 1, len * (1 - k0))
-    const up = v3(UP, CAMERA.at[0] - (fx + dx / 2), CAMERA.at[1] - (fy + dy / 2), CAMERA.at[2] - (fz + dz / 2))
+    const C0 = beamOverride.on ? this.camAt() : CAMERA.at
+    const up = v3(UP, C0[0] - (fx + dx / 2), C0[1] - (fy + dy / 2), C0[2] - (fz + dz / 2))
     const aim = v3(AIM, s.x, 0, s.z)
     this.cone.lookAt(aim, "-z", up)
     // туман (#107): тот же ореол вокруг луча и над пятном — луч светится в тумане, пятно поднимается над

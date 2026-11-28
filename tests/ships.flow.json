@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },
     { "frames": 10, "expect": { "log": "[evt] ship 1 lost x=-11.9 z=-79.0" } },

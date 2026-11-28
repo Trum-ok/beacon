@@ -3,6 +3,7 @@
   "width": 844,
   "height": 390,
   "steps": [
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 90, "expect": { "log": "[evt] coach tilt=1 ship=1 harbor=0" }, "screenshot": "coach-start.png" },
     { "key": "Digit3", "ms": 16, "expect": { "log": "[evt] night 7" } },

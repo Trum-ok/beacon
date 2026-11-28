@@ -56,6 +56,49 @@ const LOOK = {
   beak: "#e7b04a",
 }
 
+export type GullMats = { body: Material; lit: Material; beak: Material }
+
+/** Материалы чайки: ночная серо-голубая, в луче — тёплая светлая, клюв. */
+export const gullMaterials = (): GullMats => ({
+  body: Material.lit({ color: LOOK.body, roughness: 0.9, emissive: LOOK.glow, doubleSided: true }),
+  lit: Material.unlit({ color: LOOK.lit, doubleSided: true }),
+  beak: Material.lit({ color: LOOK.beak, roughness: 0.8, emissive: "#3a2508" }),
+})
+
+/** Чайка из простых форм (нос — +z), масштаб уже под `GULLS.span`; в сцену не добавлена. Крылья — на
+ *  шарнирах `wings` (машут по `eulerAngles` z), `parts` — меши тела под смену материала. Берёт и пролог
+ *  вступления (`intro.ts`, #125). */
+export const gullRig = (name: string, mats: GullMats): { node: Node; wings: Node[]; parts: Mesh[] } => {
+  const node = new Node()
+  node.name = name
+  const s = 1.5 // крыло под размах 3 м; весь узел масштабируется до `GULLS.span`
+  const body = Mesh.sphere({ name: "gull-body", radius: 0.2, scale: [0.75, 0.6, 1.9], material: mats.body, castShadows: false })
+  const head = Mesh.sphere({ name: "gull-head", radius: 0.12, position: [0, 0.1, 0.36], material: mats.body, castShadows: false })
+  const beak = Mesh.box({ name: "gull-beak", position: [0, 0.08, 0.52], scale: [0.05, 0.05, 0.14], material: mats.beak, castShadows: false })
+  const parts: Mesh[] = [body, head]
+  const wings: Node[] = []
+  for (const side of [-1, 1]) {
+    const hinge = new Node()
+    hinge.position = [0.1 * side, 0.03, 0.04]
+    // крыло: внутренняя часть шире, кончик уже и чуть назад — силуэт «галочкой»
+    const inner = Mesh.box({ name: "gull-wing", position: [side * s * 0.3, 0, 0], scale: [s * 0.6, 0.04, 0.42], material: mats.body, castShadows: false })
+    const tip = Mesh.box({ name: "gull-wing", position: [side * s * 0.78, 0, -0.1], scale: [s * 0.44, 0.03, 0.26], material: mats.body, castShadows: false })
+    tip.eulerAngles = [0, 14 * side, 0]
+    hinge.add(inner, tip)
+    parts.push(inner, tip)
+    wings.push(hinge)
+  }
+  const tail = Mesh.box({ name: "gull-tail", position: [0, 0, -0.42], scale: [0.26, 0.03, 0.3], material: mats.body, castShadows: false })
+  parts.push(tail)
+  node.add(body, head, beak, tail, ...wings)
+  const k = GULLS.span / 3
+  node.scale = [k, k, k]
+  return { node, wings, parts }
+}
+
+/** Поручень занят чайкой пролога (`intro.ts`): пока `on`, стайка на него не садится. */
+export const heldPerch = { on: false }
+
 type Gull = {
   node: Node
   wings: Node[]
@@ -122,11 +165,7 @@ export class Gulls extends System<"gulls"> {
   private perchRng: () => number = rng(7)
 
   protected onAttach(): void {
-    this.mats = {
-      body: Material.lit({ color: LOOK.body, roughness: 0.9, emissive: LOOK.glow, doubleSided: true }),
-      lit: Material.unlit({ color: LOOK.lit, doubleSided: true }),
-      beak: Material.lit({ color: LOOK.beak, roughness: 0.8, emissive: "#3a2508" }),
-    }
+    this.mats = gullMaterials()
     for (let i = 0; i < GULLS.max; i++) this.gulls.push(this.build(i))
     this.reset(1, true)
     bus.on("night", (s) => this.reset(s, false))
@@ -134,30 +173,8 @@ export class Gulls extends System<"gulls"> {
   }
 
   private build(i: number): Gull {
-    const node = new Node()
-    node.name = "gull-" + i
-    const s = 1.5 // крыло под размах 3 м; весь узел масштабируется до `GULLS.span`
-    const body = Mesh.sphere({ name: "gull-body", radius: 0.2, scale: [0.75, 0.6, 1.9], material: this.mats.body, castShadows: false })
-    const head = Mesh.sphere({ name: "gull-head", radius: 0.12, position: [0, 0.1, 0.36], material: this.mats.body, castShadows: false })
-    const beak = Mesh.box({ name: "gull-beak", position: [0, 0.08, 0.52], scale: [0.05, 0.05, 0.14], material: this.mats.beak, castShadows: false })
-    const parts: Mesh[] = [body, head]
-    const wings: Node[] = []
-    for (const side of [-1, 1]) {
-      const hinge = new Node()
-      hinge.position = [0.1 * side, 0.03, 0.04]
-      // крыло: внутренняя часть шире, кончик уже и чуть назад — силуэт «галочкой»
-      const inner = Mesh.box({ name: "gull-wing", position: [side * s * 0.3, 0, 0], scale: [s * 0.6, 0.04, 0.42], material: this.mats.body, castShadows: false })
-      const tip = Mesh.box({ name: "gull-wing", position: [side * s * 0.78, 0, -0.1], scale: [s * 0.44, 0.03, 0.26], material: this.mats.body, castShadows: false })
-      tip.eulerAngles = [0, 14 * side, 0]
-      hinge.add(inner, tip)
-      parts.push(inner, tip)
-      wings.push(hinge)
-    }
-    const tail = Mesh.box({ name: "gull-tail", position: [0, 0, -0.42], scale: [0.26, 0.03, 0.3], material: this.mats.body, castShadows: false })
-    parts.push(tail)
-    node.add(body, head, beak, tail, ...wings)
+    const { node, wings, parts } = gullRig("gull-" + i, this.mats)
     const k = GULLS.span / 3
-    node.scale = [k, k, k]
     this.scene.add(node)
     return {
       node, wings, parts,
@@ -231,6 +248,7 @@ export class Gulls extends System<"gulls"> {
       }
       return
     }
+    if (heldPerch.on) this.perchAt = Math.max(this.perchAt, this.t + 2)
     if (!may || this.t < this.perchAt) return
     const free = this.gulls.filter((g, i) => i < this.want && g.away < 0.01 && g.startle === 0)
     if (!free.length) {

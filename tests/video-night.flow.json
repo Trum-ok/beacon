@@ -5,7 +5,10 @@
   "steps": [
     {"frames": 1, "expect": {"log": "[evt] intro play"}},
     {"frames": 150, "screenshot": "video-intro.png"},
-    {"frames": 150, "expect": {"log": "[evt] intro end"}},
+    {"frames": 170, "expect": {"log": "[evt] intro lamp"}, "screenshot": "video-intro-sweep.png"},
+    {"frames": 150, "expect": {"log": "[evt] intro found"}, "screenshot": "video-intro-found.png"},
+    {"frames": 190, "expect": {"log": "[evt] intro gull"}, "screenshot": "video-intro-gull.png"},
+    {"frames": 200, "expect": {"log": "[evt] intro end"}},
     {"frames": 60, "expect": {"text": "Держи телефон перед собой — ты светишь"}, "screenshot": "video-start.png"},
     {"keyDown": "Digit4"},
     {"keyUp": "Digit4"},

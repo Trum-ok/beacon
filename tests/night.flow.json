@@ -3,6 +3,7 @@
   "width": 844,
   "height": 390,
   "steps": [
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "frames": 10, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "night-start.png" },
     { "tap": "start", "expect": { "log": "[evt] stage calm", "notText": "Держи телефон перед собой — ты светишь" } },
     { "frames": 75, "expect": { "node": "hud-docked", "text": "в гавани 0" }, "screenshot": "night-hud.png" },

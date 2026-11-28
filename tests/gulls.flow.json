@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] gulls n=2" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 900, "expect": { "log": " perched " }, "screenshot": "gulls-perch.png" },
     { "key": "Digit2", "ms": 16, "expect": { "log": "[evt] input script hold" } },

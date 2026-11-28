@@ -214,7 +214,7 @@ const cr = (p0: number, p1: number, p2: number, p3: number, t: number): number =
 }
 
 /** Точка сплайна по ключам `pick(i)` при k ∈ 0…1 (концы — без перелёта). */
-const along = (pick: (i: number) => V3, n: number, k: number): V3 => {
+export const along =(pick: (i: number) => V3, n: number, k: number): V3 => {
   const s = Math.max(0, Math.min(1, k)) * (n - 1)
   const i = Math.min(n - 2, Math.floor(s))
   const t = s - i

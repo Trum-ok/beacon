@@ -3,6 +3,7 @@
   "width": 844,
   "height": 390,
   "steps": [
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "frames": 75, "expect": { "node": "pause", "text": "в гавани 0" }, "screenshot": "pause-hud.png" },
     { "tap": "pause", "expect": { "log": "[evt] pause menu", "node": "continue", "text": "Ночь ждёт", "notNode": "pause" } },

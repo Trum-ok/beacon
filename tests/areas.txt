@@ -17,12 +17,12 @@ src/device/torch.ts     flash sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport gulls
 src/scene/bay.ts        ships night video*
-src/scene/ships.ts      ships night video* coach flash schooner
+src/scene/ships.ts      ships night video* coach flash schooner intro
 src/scene/weather.ts    weather
-src/scene/intro.ts      intro intro-skip night finale
+src/scene/intro.ts      intro intro-skip night finale video*
 src/scene/shore.ts      intro intro-skip finale
 src/scene/finale.ts     finale dawn* intro
-src/scene/beam.ts       beam finale glass
+src/scene/beam.ts       beam finale glass intro
 src/scene/notes-wall.ts notes-wall
 src/ui/*                night pause
 src/ui/dawn.ts          dawn* viewport finale notes-wall
@@ -33,6 +33,6 @@ src/ui/start.ts         intro intro-skip input beam viewport
 src/ai/*                dawn*
 src/audio/*             smoke sound glass
 assets/audio/*          smoke sound
-src/scene/gulls.ts      gulls sound
+src/scene/gulls.ts      gulls sound intro
 src/scene/glass.ts      glass
 src/scene/sea-life.ts   sea-life

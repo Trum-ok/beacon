@@ -43,6 +43,7 @@ freesound (`_raw/audio/*_src.*`, кладёт пользователь; без �
 | `ship` → `wrecked` | `wreck` |
 | `lightning` | `thunder` через 0,5 + (1 − сила) × 1,4 игровых с (по кадрам, не таймером) |
 | `gull` | `gull` — один крик (не чаще `GULLS.cryGap` на чайку, `scene/gulls.ts`) |
+| `intro` (пролог, `scene/intro.ts`) | `dark` — ветер `ambient-wind` 0,5 (на палубе), `found` — лодка гудит `horn-near`, `gull` — крик `gull`, `enter` — ветер снова от погоды |
 | `crank` | `ratchet` |
 | `lampLow` | `click` |
 | `wipe` | `wipe` — шорох тряпки и скрип по стеклу |

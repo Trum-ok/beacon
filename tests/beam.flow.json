@@ -4,6 +4,7 @@
   "height": 390,
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
+    { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "drag": { "x": 422, "y": 195 }, "to": { "x": 100, "y": 330 }, "ms": 300 },
     { "frames": 120, "expect": { "log": "[evt] spot x=-28.5 z=-24.5" }, "screenshot": "beam-1.png" },

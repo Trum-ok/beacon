@@ -9,19 +9,19 @@
 | Файл | Что | Экспорты / события |
 |---|---|---|
 | `world.ts` | небо, луна, фонарная комната, постобработка, палитры этапов, камера, fov под экран | `createWorld`, system `Framing`, `ATMOS`, `CAMERA`, `WATER_COLOR`, `WINDOW_DEPTH`, `paintSky`, `paintMoon`, `grade`, `fogOptions`, `fogVeil`, `showLantern`, `fitFov`, `setFov`, `hex`; пишет `viewport` |
-| `shore.ts` | берег снаружи маяка (башня, мыс, вода) и полёт камеры по ключам | `shore(scene)` → `Shore`, `fly(cam, path, k)`, `Key`, `V3` |
+| `shore.ts` | берег снаружи маяка (башня, мыс, вода) и полёт камеры по ключам | `shore(scene)` → `Shore`, `fly(cam, path, k)`, `along`, `Key`, `V3` |
 | `coast.ts` | берега залива по краям кадра и огни деревни (декорация за игровой зоной) | `coast(scene)` (зовёт `createWorld`) |
-| `intro.ts` | проезд камеры к фонарной комнате на `phase` = `intro` | system `Intro`; зовёт `endIntro("end")` |
+| `intro.ts` | пролог на `phase` = `intro`: палуба лодки, луч находит, чайка уносит в фонарную комнату (#125) | system `Intro`; зовёт `endIntro("end")`; шлёт `intro` |
 | `finale.ts` | пролёт рассвета к пейзажу с маяком, солнце | system `Finale`; шлёт `landscape` |
-| `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam` |
+| `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam`, `beamOverride` (луч пролога) |
 | `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
-| `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn` |
+| `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога) |
 | `wakes.ts` | кильватер кораблей по пройденному пути, текстура ходовых огней (#127) | `Wakes`, `WAKE`, `lightTexture` (ведёт `Ships`) |
 | `weather.ts` | атмосфера этапа, вода-волна, дождь, молния, туман и его видимые пелены и гряды | system `Weather`, `waveTime` |
 | `marks.ts` | где на экране цели немых подсказок (лодка, ворота, фонарь сигнала) | system `Marks` (после `Ships`); единственный писатель `marks` |
 | `glass.ts` | стекло фонарной: дождь заливает, мах протирает (#90) | system `Glass` (перед `Beam`); писатель `glass`; шлёт `glass` |
 | `notes-wall.ts` | стена записок прошлых ночей (#91) | system `NotesWall` |
-| `gulls.ts` | стайка чаек по этапу (фон, их мало), отзываются на луч, изредка садятся на поручень | system `Gulls`, `GULLS`; шлёт `gull` |
+| `gulls.ts` | стайка чаек по этапу (фон, их мало), отзываются на луч, изредка садятся на поручень | system `Gulls`, `GULLS`, `gullRig`, `gullMaterials`, `heldPerch`; шлёт `gull` |
 | `sea-life.ts` | редкие сцены вдали: кит выпрыгивает, фонтан и хвост, дельфины | system `SeaLife`, `SEA` |
 
 Подробно — ниже, тесты — в конце.
@@ -71,17 +71,25 @@
   всегда, за игровой зоной. `effect` на `weather`/`flash`/`nightTime`/`phase`/`stage`: в тумане (`LIGHTS.fogFrom…fogTo`)
   мысы уходят к оттенку тумана, огни гаснут; на вспышке мысы темнеют — силуэт на белёсом небе; с `LIGHTS.dawnFrom`
   и на итоге — тёплые сиреневые, огни приглушены (`LIGHTS.dawn`).
-- `intro.ts` — system `Intro` (после `Clock`): вступление на `phase` = `intro` — проезд камеры ~4,4 с
-  (`Timeline` со свободным значением 0…1 → `fly` по ключам `PATH`): с воды на маяк, вдоль берега,
-  мимо фонарной комнаты снаружи и внутрь — садится ровно на план `CAMERA`, потом `endIntro("end")`
-  (`core/night.ts`) → `start`. Снаружи — берег `shore.ts` (ночные цвета). После проезда берег скрыт,
-  ночью кадр прежний. Если `phase` ушла из `intro` раньше (касание — `ui/start.ts`, сценарий
-  ввода), проезд обрывается и камера встаёт на план. Вход — через свет фонаря (`FLASH`): у стекла кадр
-  заливает тёплым светом (квад `intro-flash` перед камерой, без глубины), под полным светом башня разом
-  сменяется рамой комнаты (`follow(at, inside)`, без пролёта сквозь стены модели), свет гаснет внутри.
-  Первый кадр показывает раму и квад, чтобы их загрузка в GPU прошла над заливом, а не в миг входа.
-  Лог `[evt] intro play ms=…`, `[evt] intro enter ms=…`, `[evt] intro end|skip`.
-  На повторе («Ещё ночь») проезда нет.
+- `intro.ts` — system `Intro` (после `Clock`): пролог на `phase` = `intro` (#125), ~14 с, одно значение
+  `Timeline` 0…1 → позы как функции времени пролога (кадр в кадр и в headless):
+  0–4 с — камера на крыше рубки лодки `intro-boat` (`fishing_boat.glb` в палитре `boatHull`, `DECK`), впереди тёмный
+  маяк на мысу и огни гавани; 4 с (`BEAT.lamp`) — фонарь вспыхивает (ореол `intro-lamp` снаружи), луч
+  скользит по воде (`SWEEP`), проходит мимо и возвращается; 7 с (`found`) — луч на палубе, кадр теплеет
+  (`FOUND`), по курсу проступает скала `intro-rock` (две копии `rock_cluster`, как у `bay.ts`, с пеной `intro-rock-foam`;
+  видна, только пока пятно ближе `ROCK.reveal`), пятно ведёт лодку по её пути на `LEAD.lead` мс вперёд — лодка
+  отворачивает к огням гавани; 10 с (`gull`) — камера поднимает взгляд к мачте, чайка `intro-gull` (`gullRig`)
+  вспархивает в луче и летит к маяку (`GULL_PATH`), камера — следом (`FLY`: позади по ходу и выше); 13 с
+  (`perch`) — чайка садится на поручень галереи (`PERCH.spots[1]` — на плане ночи крайнюю точку закрывает стойка окна),
+  камера подходит к стеклу и входит сквозь свет фонаря (`FLASH`, квад `intro-flash`): под полным светом башня
+  сменяется рамой комнаты и камера разворачивается на план `CAMERA`; 14 с — `endIntro("end")` → `start`.
+  Луч ведёт сам через `beamOverride` (`beam.ts`): точка и сила, `spot` не трогает; с 12 с пятно уходит к
+  `spot` — на плане луч там, где его ждёт ввод. Стык: лодка сама идёт к воротам `GATE` (`SAIL`), за ними
+  уменьшается и прячется за молами (`[evt] intro boat harbor`); чайка сидит на поручне (`heldPerch` — стайка
+  туда не садится), на старте ночи улетает. Касание (`endIntro("skip")`) — сразу стык. Звук — событие `intro`
+  (`dark` / `lamp` / `found` / `gull` / `enter`, `audio/cues.ts`). Первый кадр показывает раму и квад, чтобы их
+  загрузка в GPU прошла до входа. Лог `[evt] intro play ms=14000`, `intro lamp|found|gull|perch|enter ms=…`,
+  `intro end|skip`. На повторе («Ещё ночь») пролога нет.
 - `finale.ts` — system `Finale` (после `Intro`): пролёт рассвета. На событие `dawn` камера за `DURATION`
   (~8 с, `Timeline({ clock: "game" })` — кадр в кадр в тестах и на видео) по ключам `PATH` вылетает из
   фонарной комнаты, проходит над ждущими лодками и гаванью, разворачивается за ней и садится на пейзаж
@@ -304,10 +312,11 @@
 `finale` — ночь ×30 до рассвета: `finale fly` и счёт сразу, через ~8 с `finale land`, журнал и
 «Ещё ночь» (кадры `finale-fly`, `finale-landscape` — пейзаж смотреть `lecodes render --desktop --script
 tests/finale.flow.json --width 844 --height 390 --frames 1`), «Ещё ночь» → `finale off` и новая ночь;
-`intro` — проезд (`intro play`, середина без фразы) → вход под светом (`intro enter`, кадр `intro-enter.png`) → `intro end` → старт → касание → `night`;
-рассвет → «Ещё ночь» без проезда (кадры `intro-0/mid/start.png` — `lecodes render --desktop --script
-tests/intro.flow.json --width 844 --height 390 --frames 1`); `intro-skip` — касание `intro` пропускает
-(`intro skip`) → старт → ночь;
+`intro` — пролог: `intro play` → такты `lamp`, `found`, `gull`, `perch`, `enter` (кадры `intro-dark/sweep/found/gull/perch/enter.png`)
+→ `intro end` → старт → касание → `night` → лодка пролога в гавани (`intro boat harbor`); рассвет → «Ещё ночь» без
+пролога. Пиксели — `lecodes render --desktop --script tests/intro.flow.json --width 844 --height 390 --frames 1`
+(на desktop время пролога убегает от кадров на ~0,5 с — кадр такта снимать с запасом); `intro-skip` — касание `intro` пропускает
+(`intro skip`) → старт → ночь. Остальные flow пропускают пролог касанием (`ui/README.md`);
 `glass` — сценарий `glass` (`Digit5`, сид 7, пятно в центре): F ×30 до дождя — `[evt] glass wet`, до
 шторма, F ×1, кадр залитого стекла (`glass-wet`), три маха (`wipe n=1…3`, кадр `glass-wipe` — посреди
 первого маха) → `[evt] glass clear` (кадр `glass-clear`); пиксели — `lecodes render --desktop --script
