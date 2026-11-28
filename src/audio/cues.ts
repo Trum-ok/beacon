@@ -10,7 +10,7 @@ import { nightTime, weather } from "../core/state"
 import { sound } from "./player"
 
 /** Баланс фона: море = base + wind × ветер; слои ветра и дождя — их доля × сила погоды. */
-const MIX = { seaBase: 0.6, seaWind: 0.35, wind: 0.9, rain: 0.85, dawnSea: 0.3 }
+const MIX = { seaBase: 0.6, seaWind: 0.3, wind: 0.75, rain: 0.75, dawnSea: 0.3 }
 /** Музыка: громкость темы во вступлении, в тихом вечере (стихает под эмбиент), на рассвете; фейды, с. */
 const MUSIC = { intro: 1, evening: 0.6, dawn: 1, introFade: 3, eveningFade: 4, outFade: 10, stormFade: 8, dawnFade: 6 }
 /** Гром после вспышки: lead + (1 − сила) × spread, игровые с. */

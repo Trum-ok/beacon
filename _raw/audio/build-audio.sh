@@ -81,6 +81,28 @@ done
 cp "$TMP/sfx/wind.wav" "$TMP/sfx/rain.wav" "$OUT/"
 fi
 
+if want live; then
+# --- Живые записи поверх синтеза: _raw/audio/<src>_src.* (freesound, ссылки — ASSETS.md) → MP3 ---
+# Нет исходника — остаётся синтез из блока sfx. Каждый: с отступа OFF (с), длиной до DUR, в конце
+# фейд 0,3 с; громкость −18 LUFS (баланс — catalog.ts). EXTRA — доп. фильтр до нормализации.
+live() { # out src OFF DUR [EXTRA]
+  local src
+  src=$(ls "$RAW/$2"_src.* 2>/dev/null | head -1 || true)
+  [ -n "$src" ] || { echo "… нет $RAW/$2_src.* → $1 остаётся синтезом"; return 0; }
+  local extra=${5:-anull}
+  ffmpeg -hide_banner -loglevel error -y -ss "$3" -t "$4" -i "$src" -filter_complex "\
+[0:a]aformat=channel_layouts=mono,$extra,afade=t=in:d=0.01,afade=t=out:st=$(python3 -I -c "print(max(0,$4-0.3))"):d=0.3,\
+loudnorm=I=-18:TP=-2:LRA=11[o]" -map "[o]" -ar 22050 -c:a libmp3lame -b:a 64k "$OUT/$1.mp3"
+  echo "✓ $1 ← $src"
+}
+# колокол: удар и второй тише через 0,45 с — «динь-дилинь»
+live bell bell 0 3 "asplit[a][b];[b]adelay=450,volume=0.55[d];[a][d]amix=inputs=2:normalize=0:duration=longest"
+live thunder thunder 0 6
+live horn-near horn "${HORN_OFF:-0}" 2.2
+live horn-far hornfar 0 5
+live wreck wreck 0 3
+fi
+
 if want music; then
 # --- Музыка: тема (вступление, рассвет) и тревожный слой шторма → MP3 ---
 # Длинные петли — MP3 (WAV на минуты — мегабайты); паддинг энкодера на стыке музыки не слышен:

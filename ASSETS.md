@@ -33,13 +33,19 @@ Download на странице пака; в проект взяты GLB из п�
 
 ## Звук
 
-Сборка звуков — `bash _raw/audio/build-audio.sh`, выборочно — `ONLY="beach" bash …` / `ONLY="sfx" bash …`
+Сборка звуков — `bash _raw/audio/build-audio.sh`, выборочно — `ONLY="beach" bash …` / `ONLY="sfx live" bash …` / `ONLY="music" bash …`
 (исходники — `_raw/audio/*_src.*`, в git не идут: скачать по ссылкам ниже). Без исходника звук собирается
 процедурной заглушкой. Звуки событий (`sfx`) синтезирует `_raw/audio/gen_sfx.py` — строки в «Своё».
 
 | Файл в проекте | Источник (ссылка) | Автор | Лицензия | Изменения |
 |---|---|---|---|---|
 | `assets/audio/beach.wav` | https://freesound.org/people/amholma/sounds/376795/ «Gentle Waves – Quiet Beach» | amholma | CC0 1.0 | **файл кладёт пользователь** (`_raw/audio/beach_src.wav`); моно, loudnorm −20 LUFS (linear), кроссфейд-цикл 40 с из 0:10–0:54, WAV 32 кГц |
+| `assets/audio/theme.mp3` (тема: вступление, рассвет) | https://incompetech.com/music/royalty-free/mp3-royaltyfree/Gymnopedie%20No%201.mp3 «Gymnopedie No 1» (музыка — Erik Satie, общественное достояние) | Kevin MacLeod (incompetech.com) | CC BY 4.0 — подпись во вступлении (`src/ui/start.ts`, `music-credit`): «Gymnopedie No 1 — Kevin MacLeod (incompetech.com), CC BY 4.0» | `_raw/audio/theme_src.mp3`; моно, loudnorm −20 LUFS, MP3 44,1 кГц 96k (`build-audio.sh`, блок music) |
+| `assets/audio/bell.mp3` (если есть `_raw/audio/bell_src.wav`) | https://freesound.org/people/Sojan/sounds/353233/ «Ship Bell Single Ring» | Sojan | CC0 1.0 | **файл кладёт пользователь**; удар + второй тише через 0,45 с, до 3 с, −18 LUFS, MP3 моно 22 кГц 64k (блок live) |
+| `assets/audio/thunder.mp3` (если есть `_raw/audio/thunder_src.ogg`) | https://freesound.org/people/xUMR/sounds/486557/ «thunder.rumble.ogg» | xUMR | CC0 1.0 | **файл кладёт пользователь**; первые 6 с, фейд, то же |
+| `assets/audio/horn-near.mp3` (если есть `_raw/audio/horn_src.mp3`) | https://freesound.org/people/schaarsen/sounds/69663/ «sfx nebelhorn.mp3» | schaarsen | CC0 1.0 | **файл кладёт пользователь**; один гудок 2,2 с с отступа `HORN_OFF`, то же |
+| `assets/audio/horn-far.mp3` (если есть `_raw/audio/hornfar_src.m4a`) | https://freesound.org/people/coalcon/sounds/636075/ «Ship Horn - Fog Horn - Cruise Ship Grand Princess» | coalcon | CC0 1.0 | **файл кладёт пользователь**; 5 с, то же |
+| `assets/audio/wreck.mp3` (если есть `_raw/audio/wreck_src.wav`) | https://freesound.org/people/Kodack/sounds/257752/ «Wooden Ship Break» | Kodack | CC0 1.0 | **файл кладёт пользователь**; 3 с, то же |
 
 ## Шрифты, иконки, прочее
 
@@ -54,8 +60,9 @@ Download на странице пака; в проект взяты GLB из п�
 | Файл в проекте | Источник | Автор | Лицензия | Изменения |
 |---|---|---|---|---|
 | `assets/audio/horn-near.mp3`, `horn-far.mp3`, `horn-warn.mp3` (гудки) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` (python3, стандартная библиотека) | автор проекта | собственное | MP3 моно 22 кГц 64k (`build-audio.sh`, блок sfx) |
-| `assets/audio/bell.mp3`, `wreck.mp3`, `thunder.mp3`, `gulls.mp3` (колокол, крушение, гром, чайки) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
+| `assets/audio/bell.mp3`, `wreck.mp3`, `thunder.mp3`, `gulls.mp3` (колокол, крушение, гром, чайки; первые три — пока нет живых записей выше) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
 | `assets/audio/wipe.mp3`, `drip.mp3` (протирка стекла, капли по стеклу) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
 | `assets/audio/ratchet.mp3`, `click.mp3` (рукоять, лампа) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
 | `assets/audio/flash.mp3`, `signal.mp3` (вспышка фонаря, сигнал корабля) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | то же |
+| `assets/audio/storm.mp3` (тревожный слой шторма), `theme.mp3` — только без `theme_src` | сгенерировано процедурно, `_raw/audio/gen_sfx.py` (дрон ля; шкатулка) | автор проекта | собственное | MP3 моно 44,1 кГц 96k (блок music) |
 | `assets/audio/wind.wav`, `rain.wav` (петли ветра и дождя) | сгенерировано процедурно, `_raw/audio/gen_sfx.py` | автор проекта | собственное | WAV моно 22 кГц, петли 8 и 6 с с кроссфейдом |

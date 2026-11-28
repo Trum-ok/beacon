@@ -35,17 +35,17 @@ export const CATALOG = {
   "ambient-rain": { src: asset("../../assets/audio/rain.wav"), volume: 0.8, loop: true },
 
   /** Корабль попал в луч: короткий тёплый гудок. */
-  "horn-near": { src: asset("../../assets/audio/horn-near.mp3"), volume: 0.6, voices: 3 },
+  "horn-near": { src: asset("../../assets/audio/horn-near.mp3"), volume: 0.75, voices: 3 },
   /** Потерянный зовёт: гудок вдали, с эхом. */
   "horn-far": { src: asset("../../assets/audio/horn-far.mp3"), volume: 0.7 },
   /** Корабль идёт на скалу: «ду-ду, ду-ду». */
   "horn-warn": { src: asset("../../assets/audio/horn-warn.mp3"), volume: 0.45 },
   /** Корабль в гавани: колокол «динь-дилинь». */
-  bell: { src: asset("../../assets/audio/bell.mp3"), volume: 0.8 },
+  bell: { src: asset("../../assets/audio/bell.mp3"), volume: 0.95 },
   /** Крушение: удар о скалу и треск дерева. */
   wreck: { src: asset("../../assets/audio/wreck.mp3"), volume: 0.9 },
   /** Гром — с задержкой после вспышки (`cues.ts`). */
-  thunder: { src: asset("../../assets/audio/thunder.mp3"), volume: 0.9, bus: "thunder" },
+  thunder: { src: asset("../../assets/audio/thunder.mp3"), volume: 0.75, bus: "thunder" },
   /** Оборот заводной рукояти: храповик. */
   ratchet: { src: asset("../../assets/audio/ratchet.mp3"), volume: 0.6, voices: 3, bus: "inside" },
   /** Лампа тускнеет: тихий щелчок. */

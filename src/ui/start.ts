@@ -31,10 +31,21 @@ export const mountStart = (scene: Scene): void => {
       display: () => (phase.value === "intro" ? "flex" : "none"),
     }),
   )
+  // подпись музыки (CC BY, ASSETS.md) — мелко в углу, пока звучит тема вступления
+  const credit = UIText("музыка: «Gymnopedie No 1» — Kevin MacLeod (incompetech.com), CC BY 4.0")
+    .named("music-credit")
+    .style({ fontFamily: body, fontSize: 11, fontWeight: 600, color: "#c6d3ee", opacity: 0 })
+  scene.widgets.append(
+    UIWidget(credit).style({
+      right: "max(comfort-right, 24px)", bottom: "max(comfort-bottom, 14px)",
+      display: () => (phase.value === "intro" ? "flex" : "none"),
+    }),
+  )
   // название проявляется, пока камера летит над заливом
   Timeline()
     .add(name, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
     .add(skip, { opacity: [0, 0.8], duration: 600 }, { at: 1200 })
+    .add(credit, { opacity: [0, 0.6], duration: 600 }, { at: 1400 })
     .play()
 
   // ── старт: одна фраза поверх плана ночи ──
