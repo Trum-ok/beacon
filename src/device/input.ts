@@ -19,7 +19,7 @@ import { clock, Clock } from "../core/clock"
 import { BAY, FINGER, FLASH, GLASS, SMOOTH, TILT } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
-import { cranking, inputKind, phase, spot, type InputKind } from "../core/state"
+import { inputKind, phase, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
 import { aim, deadzone, startMotion, wrapDeg } from "./tilt"
 import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
@@ -161,6 +161,25 @@ const SNAP = 0.01
 
 const clamp1 = (x: number): number => Math.max(-1, Math.min(1, x))
 
+/** Подставной наклон (`KeyT`, только тесты — в headless датчика нет): рыскание по секундам от включения.
+ *  Окна под `tests/tilt.flow.json`, каждое кончается раньше, чем его увидел бы старый ввод: вправо —
+ *  только пока крутят рукоять (#117), влево — сразу после тапа, до прежних 1,5 с удержания пальца (#119),
+ *  вправо — только на паузе. */
+const FAKE_TILT: { from: number; yaw: number }[] = [
+  { from: 0, yaw: 0 },
+  { from: 1.5, yaw: 22 },
+  { from: 4.0, yaw: 0 },
+  { from: 5.8, yaw: -22 },
+  { from: 6.8, yaw: 0 },
+  { from: 8.5, yaw: 22 },
+  { from: 10.5, yaw: 0 },
+]
+const fakeYaw = (t: number): number => {
+  let y = 0
+  for (const k of FAKE_TILT) if (t >= k.from) y = k.yaw
+  return y
+}
+
 /** Наклон: поза в момент «ноля» — центр, `TILT.range*` градусов — край. До «ноля» молчит. */
 class TiltSource implements AimSource {
   readonly kind = "tilt" as const
@@ -174,12 +193,31 @@ class TiltSource implements AimSource {
   /** с подряд без годного отсчёта (нет данных / «плашмя») — для лога `[evt] tilt idle …`. */
   private idle = 0
   private idleLogged = false
-  read(dt: number): Aim | null {
+  /** Подставной наклон для тестов (клавиша `KeyT`): поза по времени от включения вместо датчика. */
+  private fake: { t: number } | null = null
+  /** Включить подставной наклон (`FAKE_TILT`); «ноль» снимается заново, как после старта. */
+  fakeOn(): void {
+    this.fake = { t: 0 }
+    this.zero = null
+    this.settle = TILT.settle
+  }
+  get faked(): boolean {
+    return this.fake !== null
+  }
+  private pose(dt: number): { a: { yaw: number; pitch: number; flat: boolean }; noData: boolean } | null {
+    if (this.fake) {
+      this.fake.t += dt
+      return { a: { yaw: fakeYaw(this.fake.t), pitch: 0, flat: false }, noData: false }
+    }
     const m = device.motion
     if (!m.enabled) return null
     const q = m.attitude
-    const a = aim(q)
-    const noData = q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1
+    return { a: aim(q), noData: q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1 }
+  }
+  read(dt: number): Aim | null {
+    const p = this.pose(dt)
+    if (!p) return null
+    const { a, noData } = p
     if (noData || a.flat) {
       this.idle += dt
       if (this.idle > 2 && !this.idleLogged) {
@@ -203,7 +241,7 @@ class TiltSource implements AimSource {
     return { u: clamp1(dy / TILT.rangeYaw), v: clamp1(dp / TILT.rangePitch) }
   }
   recenter(): void {
-    if (device.motion.enabled) device.motion.recenter()
+    if (device.motion.enabled && !this.fake) device.motion.recenter()
     this.zero = null
     this.settle = TILT.settle
   }
@@ -220,6 +258,11 @@ class FingerSource implements AimSource {
   /** с реального времени — часы для порогов жестов (касания приходят между кадрами). */
   private now = 0
   private found: Gesture[] = []
+  /** Сколько пальцев сейчас на сцене: неподвижный палец событий не шлёт, но пятно держит. */
+  private down = 0
+  get pressed(): boolean {
+    return this.down > 0
+  }
   /** Любое касание сцены (даже когда палец не ведёт пятно) — повод ещё раз включить датчик. */
   onTouch: (() => void) | null = null
   constructor(private readonly scene: Scene) {
@@ -228,12 +271,17 @@ class FingerSource implements AimSource {
       // жесты — и когда палец не ведёт пятно (на телефоне пятно ведёт наклон, палец свободен)
       const g = new Stroke(ev.clientX, ev.clientY, this.now)
       if (this.on) this.point(ev.clientX, ev.clientY)
+      this.down++
       ev.track({
         onMove: (p) => {
           if (this.on) this.point(p.clientX, p.clientY)
           if (g.move(p.clientX, this.now, this.size()[0])) this.found.push({ kind: "wipe" })
         },
+        onCancel: () => {
+          this.down = Math.max(0, this.down - 1)
+        },
         onEnd: (p) => {
+          this.down = Math.max(0, this.down - 1)
           if (this.on) this.point(p.clientX, p.clientY)
           if (g.move(p.clientX, this.now, this.size()[0])) this.found.push({ kind: "wipe" })
           if (g.isTap(p.clientX, p.clientY, this.now)) {
@@ -274,6 +322,7 @@ class FingerSource implements AimSource {
   stop(): void {
     this.on = false
     this.at = null
+    this.down = 0
   }
 }
 
@@ -323,15 +372,16 @@ class Stroke {
   }
 }
 
-/** Живой ввод: наклон и палец сразу. Палец главнее — пока касается и ещё `FINGER_HOLD` с после, пятно
- *  ведёт он; потом снова наклон. Так пятно двигается, даже если датчик есть, но молчит (нет данных,
- *  телефон плашмя), и палец работает на телефоне без отдельного переключателя. */
-const FINGER_HOLD = 1.5
-
+/** Живой ввод: наклон и палец сразу. Палец главнее — пока касается и ещё `FINGER.hold` с после, пятно
+ *  ведёт он; потом за `FINGER.blend` с пятно плавно переходит от точки пальца к наклону (#119). Так
+ *  пятно двигается, даже если датчик есть, но молчит (нет данных, телефон плашмя), и палец работает на
+ *  телефоне без отдельного переключателя. Наклон читается каждый кадр — «ноль» и датчик не отстают. */
 class LiveSource implements AimSource {
   kind: InputKind = "finger"
   private tiltOn = false
   private sinceFinger = Infinity
+  /** Последняя точка пальца — откуда начинается переход к наклону. */
+  private lastFinger: Aim | null = null
   private starting = false
   constructor(
     private readonly tilt: TiltSource,
@@ -356,19 +406,37 @@ class LiveSource implements AimSource {
     void this.startTilt()
     return true
   }
+  /** Тесты: подставной наклон вместо датчика (`KeyT`). */
+  fakeTilt(): void {
+    this.tilt.fakeOn()
+    this.tiltOn = true
+    evt("tilt", "on", "fake")
+  }
   read(dt: number): Aim | null {
     this.finger.tick(dt)
+    const t = this.tiltOn ? this.tilt.read(dt) : null
     const f = this.finger.read()
     if (f) {
       this.sinceFinger = 0
+      this.lastFinger = f
       this.kind = "finger"
       return f
     }
+    if (this.finger.pressed) {
+      this.sinceFinger = 0
+      return null
+    }
     this.sinceFinger += dt
-    if (this.sinceFinger < FINGER_HOLD || !this.tiltOn) return null
-    const t = this.tilt.read(dt)
-    if (t) this.kind = "tilt"
-    return t
+    if (this.sinceFinger < FINGER.hold || !t) return null
+    this.kind = "tilt"
+    const from = this.lastFinger
+    const k = FINGER.blend > 0 ? Math.min(1, (this.sinceFinger - FINGER.hold) / FINGER.blend) : 1
+    if (!from || k >= 1) {
+      this.lastFinger = null
+      return t
+    }
+    const s = k * k * (3 - 2 * k)
+    return { u: from.u + (t.u - from.u) * s, v: from.v + (t.v - from.v) * s }
   }
   gestures(): Gesture[] {
     return this.finger.gestures()
@@ -497,6 +565,11 @@ export class Input extends System<"input"> {
       if (this.source instanceof ScriptSource) this.source.restart()
     })
     onKeyDown((code) => {
+      // тесты: подставной наклон вместо датчика (`FAKE_TILT`), в headless его нет
+      if (code === "KeyT" && this.liveSource instanceof LiveSource) {
+        this.liveSource.fakeTilt()
+        return
+      }
       const m = /^Digit(\d)$/.exec(code)
       if (!m) return
       const n = Number(m[1])
@@ -528,12 +601,33 @@ export class Input extends System<"input"> {
       inputKind.value = this.source.kind
       evt("input", this.source.kind)
     }
-    // пока крутят рукоять, наклон пятно не ведёт: свайп качает телефон, а луч должен стоять
-    if (a && !(cranking.value && this.source.kind === "tilt")) this.target = toBay(a)
+    // пауза: ночь стоит — и пятно тоже, что бы ни делали телефон и палец (ввод читаем вхолостую)
+    const paused = phase.value === "paused"
+    if (paused !== (this.pausedAt !== null)) this.onPause(paused)
+    if (paused) return
+    // рукоять наклону не мешает (#117): палец на диске забран UI, пятно ведёт наклон
+    if (a) this.target = toBay(a)
     this.follow(dt)
     const gs = this.source.gestures?.() ?? []
     if (phase.value === "night") for (const g of gs) this.gesture(g)
     if (a && this.source instanceof ScriptSource && this.source.script.logAim) logAim(a)
+  }
+
+  /** Пятно на входе в паузу. */
+  private pausedAt: { x: number; z: number } | null = null
+  /** Вход в паузу / выход: на выходе `[evt] spot held moved=…` — на сколько м сдвинулось пятно за паузу
+   *  (должно быть 0). Жесты паузы выбрасываем, цель — с того места, где стояло пятно. */
+  private onPause(on: boolean): void {
+    if (on) {
+      this.pausedAt = { ...spot.value }
+      return
+    }
+    const p = this.pausedAt
+    this.pausedAt = null
+    if (!p) return
+    const moved = Math.hypot(spot.value.x - p.x, spot.value.z - p.z)
+    evt("spot", "held", "moved=" + moved.toFixed(1))
+    this.target = { ...spot.value }
   }
 
   /** Жест → шина: `tap` с точкой на воде (луч камеры через точку экрана), `wipe` с номером маха. */

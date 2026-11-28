@@ -1,0 +1,18 @@
+{
+  "name": "tilt",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    { "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "key": "KeyT", "ms": 16, "expect": { "log": "[evt] tilt on fake" } },
+    { "frames": 40, "expect": { "log": "[evt] tilt zero" } },
+    { "drag": { "x": 703, "y": 336 }, "to": { "x": 813, "y": 336 }, "ms": 3900, "expect": { "log": "[evt] spot x=2" } },
+    { "frames": 55 },
+    { "tap": { "x": 422, "y": 195 }, "expect": { "log": "[evt] tap u=0.00 v=0.00" } },
+    { "frames": 60, "expect": { "log": "[evt] spot x=-2" } },
+    { "frames": 80, "expect": { "log": "[evt] input tilt" } },
+    { "key": "Escape", "ms": 16, "expect": { "log": "[evt] pause menu", "text": "Ночь ждёт" } },
+    { "frames": 200, "screenshot": "tilt-paused.png" },
+    { "tap": "continue", "expect": { "log": "[evt] spot held moved=0.0" } }
+  ]
+}
