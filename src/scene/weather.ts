@@ -2,12 +2,12 @@
 // плавно к `ATMOS[этап]`), волна (вода — сетка, которую двигает волна `core/wave.ts`), дождь (частицы: плотные у
 // камеры и в луче, редкие над заливом) и вспышка молнии на весь залив (лунный свет и окружение вверх,
 // засветка неба и кадра, зигзаг молнии у горизонта, туман редеет и светлеет — `fogOptions`).
-import { BAY, LAMP, WAVE, beamRadius } from "../core/controls"
+import { BAY, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
 import { flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
-import { ATMOS, type Atmos, CAMERA, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
+import { ATMOS, type Atmos, CAMERA, MOON_AT, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
  *  перекрашивать небо, воду, туман и свет; ступени цветокоррекции (каждая — перепечка LUT). */
@@ -40,6 +40,10 @@ const WATER = {
   /** Во сколько раз круче нормали, чем настоящий склон: серые формы читают волну только светом. */
   normalGain: 3,
 }
+
+/** Шейдер моря (`assets/shaders/water.mat`): во сколько раз круче настоящего склона нормаль большой волны —
+ *  мягче, чем у lit (`WATER.normalGain`): там волну читает только свет, здесь ещё рябь и отражение неба. */
+const SEA = { normalGain: 1.3 }
 
 /** Дождь: три системы частиц — у камеры, в луче, над заливом. Частота — частиц/с при `rain` = 1. */
 const RAIN = {
@@ -237,6 +241,9 @@ export class Weather extends System<"weather"> {
   private rg!: Float32Array
   private waveRows = 0
   private wf: WaveFrame = { amp: 0, ta: 0, tb: 0 }
+  /** Шейдер моря (`assets/shaders/water.mat`), пока не загрузился или не собрался — null (вода на `Material.lit`). */
+  private sea: Material | null = null
+  private seaLit = 1
   private near!: Particles
   private beamRain!: Particles
   private bayRain!: Particles
@@ -378,6 +385,7 @@ export class Weather extends System<"weather"> {
       this.moveMist(waveTime())
     }
 
+    this.seaFrame()
     this.rain(w.rain, w.wind)
     this.atmosphere()
     this.lightning(flash.value)
@@ -492,6 +500,7 @@ export class Weather extends System<"weather"> {
       this.waterKey = water
       this.water.material.color = hex(a.water)
     }
+    this.seaColors()
     // ступенями; у самой цели — ровно цель (палитра этапа та же, что без ступеней)
     const to = phase.value === "dawn" ? ATMOS.dawn : ATMOS[stage.value]
     const step = phase.value === "dawn" ? GRADE_STEP_DAWN : GRADE_STEP
@@ -595,6 +604,55 @@ export class Weather extends System<"weather"> {
       castShadows: false,
     })
     this.water.culling = false
+    // море — свой шейдер; не загрузился (хост без .mat, ошибка сборки) — остаётся lit, игра та же
+    Material.load(asset("../../assets/shaders/water.mat")).then(
+      (m) => {
+        this.sea = m
+        m.set("shape", [WAVE_SHAPE.A, WAVE_SHAPE.B, WAVE_SHAPE.KZ, SEA.normalGain])
+        this.water.material = m
+        this.seaColors()
+        this.seaWave(waveTime())
+        this.seaFrame()
+        evt("water", "shader")
+      },
+      (e) => evt("water", "lit", String(e).slice(0, 80).replace(/\s+/g, "_")),
+    )
+  }
+
+  /** Цвета моря — атмосфера этапа (sRGB 0…1); зовётся из `applyAtmos` раз в `ATMOS_EVERY` кадров. */
+  private seaColors(): void {
+    const m = this.sea
+    if (!m) return
+    const a = this.atm
+    const c = (v: readonly number[]): number[] => v.map((x) => Math.max(0, Math.min(1, x / 255)))
+    m.set("deep", c(a.water))
+    m.set("horizon", c(a.horizon))
+    m.set("zenith", c(a.zenith))
+    m.set("moonTint", c(a.moon))
+  }
+
+  /** Волна для нормалей шейдера — та же `waveFrame`, что двигает сетку; фазы свёрнуты в 0…2π. */
+  private seaWave(t: number): void {
+    const m = this.sea
+    if (!m) return
+    const f = this.wf
+    const tau = Math.PI * 2
+    m.set("wave", [f.amp, ((f.ta % tau) + tau) % tau, ((f.tb % tau) + tau) % tau, WAVE.k])
+    m.set("fade", [LAMP.z, WATER.fullTo, WATER.zeroAt, t])
+  }
+
+  /** Каждый кадр: пятно луча (за ним идут тёплые блики), луна, ветер, вспышка, туман, дождь. */
+  private seaFrame(): void {
+    const m = this.sea
+    if (!m) return
+    const s = spot.value
+    const w = weather.value
+    // на рассвете луч гаснет (`beam.ts`) — гаснут и блики
+    this.seaLit += ((phase.value === "dawn" ? 0 : beamBright(lamp.value)) - this.seaLit) * 0.08
+    const lit = this.seaLit
+    m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit])
+    m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
+    m.set("misc", [w.wind, Math.max(0, Math.min(1, flash.value)), w.fog, w.rain])
   }
 
   /** Постоянное для волны на сетке: синусы по x, вес и фаза по z на ряд, множители наклона. Наклон —
@@ -673,6 +731,7 @@ export class Weather extends System<"weather"> {
   private moveWater(t: number, wind: number): void {
     this.fillWater(t, wind)
     this.water.setGeometry(this.geo)
+    this.seaWave(t)
   }
 
   // ── дождь ─────────────────────────────────────────────────────────────────

@@ -1,0 +1,135 @@
+// water.mat — ночное море залива (`src/scene/weather.ts`, `Weather.buildWater`). Стилизация, unlit:
+// свет считаем сами — глубина у камеры, у горизонта небо этапа (френель), рябь по ветру, лунная
+// дорожка, тёплые блики под пятном луча, пена на гребнях шторма, засветка молнии.
+// Высоты сетки двигает CPU по `core/wave.ts` (лодки качаются по ней же); здесь — та же волна для нормали.
+// Цвета — sRGB 0…1 (переводим в линейные сами). Не загрузился — weather.ts остаётся на Material.lit.
+
+material {
+    name : water,
+    shadingModel : unlit,
+    parameters : [
+        { type : float4, name : wave },      // @vec amp (м), ta, tb, k — waveFrame + WAVE.k
+        { type : float4, name : shape },     // @vec A, B, KZ, normalGain — WAVE_SHAPE и WATER.normalGain
+        { type : float4, name : fade },      // @vec LAMP.z, fullTo, zeroAt, время волны (с)
+        { type : float4, name : beam },      // @vec пятно x, z, радиус (м), яркость 0…1
+        { type : float4, name : moon },      // @vec луна x, y, z (м), видимость 0…1
+        { type : float4, name : misc },      // @vec ветер, вспышка, туман, дождь — 0…1
+        { type : float3, name : deep },      // @color цвет глубины (вода этапа), sRGB
+        { type : float3, name : horizon },   // @color небо у горизонта, sRGB
+        { type : float3, name : zenith },    // @color небо в зените, sRGB
+        { type : float3, name : moonTint }   // @color цвет луны, sRGB
+    ]
+}
+
+fragment {
+    vec3 toLinear(vec3 c) {
+        return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 Pw = getWorldPosition();
+        highp vec3 camW = getWorldCameraPosition();
+        highp vec3 P = getUserWorldPosition();
+        highp vec3 cam = P + (camW - Pw);
+        vec3 V = normalize(camW - Pw);
+        float dist = length(camW - Pw);
+        highp vec2 xz = P.xz;
+        // метров на пиксель: мелкая рябь гаснет там, где её частота выше пикселя (без мерцания вдали)
+        float fp = max(length(fwidth(xz)), 1e-4);
+
+        vec4 W = materialParams.wave;
+        vec4 S = materialParams.shape;
+        vec4 Fd = materialParams.fade;
+        vec4 M = materialParams.misc;
+        float wind = M.x;
+        float t = Fd.w;
+
+        // волна core/wave.ts: y = amp·g·(A·sin(x·k + ta) + B·sin(z·k·KZ + tb))
+        float d = abs(P.z - Fd.x);
+        float g = 1.0 - clamp((d - Fd.y) / max(Fd.z - Fd.y, 1.0), 0.0, 1.0);
+        float a = xz.x * W.w + W.y;
+        float b = xz.y * W.w * S.z + W.z;
+        float hN = (S.x * sin(a) + S.y * sin(b)) / (S.x + S.y);
+        vec2 grad = W.x * g * S.w * vec2(S.x * W.w * cos(a), S.y * W.w * S.z * cos(b));
+
+        // рябь: пять бегущих по ветру волн разных направлений; круче в шторм и под дождём
+        float steep = mix(0.05, 0.11, wind) + 0.03 * M.w;
+        float sp = 0.8 + 0.9 * wind;
+        float h = 0.0;
+        vec2 rg = vec2(0.0);
+        vec2 dr[5];
+        dr[0] = vec2(0.96, 0.28);
+        dr[1] = vec2(0.62, -0.78);
+        dr[2] = vec2(-0.34, 0.94);
+        dr[3] = vec2(0.86, 0.51);
+        dr[4] = vec2(-0.80, 0.60);
+        float fr[5];
+        fr[0] = 0.9; fr[1] = 1.55; fr[2] = 2.6; fr[3] = 4.3; fr[4] = 7.1;
+        float am[5];
+        am[0] = 1.0; am[1] = 0.7; am[2] = 0.5; am[3] = 0.34; am[4] = 0.22;
+        for (int i = 0; i < 5; i++) {
+            float fade = clamp(1.6 - fp * fr[i] * 0.7, 0.0, 1.0);
+            float ph = dot(dr[i], xz) * fr[i] - t * sp * sqrt(fr[i]) * 1.7 + float(i) * 1.7;
+            float ai = am[i] * fade;
+            h += ai * sin(ph);
+            rg += dr[i] * (fr[i] * ai * cos(ph));
+        }
+        // −1…1, вдали (рябь погашена) → 0
+        float crest = h / 2.76;
+        grad += rg * steep;
+
+        vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+        float NdV = clamp(dot(N, V), 0.0, 1.0);
+        float fres = 0.03 + 0.97 * pow(1.0 - NdV, 5.0);
+
+        // небо этапа в отражении — тот же градиент, что купол (world.ts paintSky)
+        vec3 R = reflect(-V, N);
+        float elev = degrees(asin(clamp(R.y, 0.0, 1.0)));
+        // градиент мягче купола (16° → 26°): у низкой камеры рассвета рябь иначе режет воду полосами
+        float ks = smoothstep(0.0, 26.0, elev);
+        vec3 hor = toLinear(materialParams.horizon);
+        vec3 zen = toLinear(materialParams.zenith);
+        vec3 sky = mix(hor, zen, pow(ks, 0.7));
+        sky += (vec3(1.0) - sky) * exp(-elev / 2.5) * 0.12;
+
+        // глубина: цвет воды этапа, у камеры темнее; гребни чуть светлее (свет сквозь волну)
+        vec3 deep = toLinear(materialParams.deep);
+        deep *= mix(0.5, 1.0, clamp(dist / 90.0, 0.0, 1.0)) * (1.0 + 0.25 * hN * g + 0.12 * crest);
+        vec3 col = mix(deep, sky, fres);
+
+        // лунная дорожка: блик отражения + столб по азимуту луны, разбитый рябью
+        vec4 Mo = materialParams.moon;
+        vec3 Lm = normalize(Mo.xyz - P);
+        float ex = mix(1400.0, 320.0, clamp(fp * 1.5, 0.0, 1.0));
+        float spec = pow(clamp(dot(R, Lm), 0.0, 1.0), ex);
+        vec2 vm = normalize(Mo.xz - cam.xz);
+        vec2 vp = normalize(xz - cam.xz);
+        float cs = dot(vm, vp);
+        float wide = mix(1600.0, 600.0, wind);
+        float path = exp(-(1.0 - cs) * wide) * smoothstep(30.0, 160.0, dist);
+        float glint = smoothstep(0.25, 0.8, crest + 0.3 * hN);
+        vec3 moonC = toLinear(materialParams.moonTint);
+        col += moonC * Mo.w * (spec * 1.4 + path * (0.06 + 0.94 * glint) * 0.45);
+
+        // пена на гребнях: с ветра ~0,3, гуще в шторм
+        float foam = smoothstep(0.5, 0.9, hN + 0.35 * crest) * smoothstep(0.3, 0.95, wind) * g;
+        foam += smoothstep(0.82, 1.0, crest) * smoothstep(0.5, 1.0, wind) * 0.5;
+        vec3 foamC = mix(hor, vec3(0.8, 0.86, 0.95), 0.4) * 0.9;
+        col = mix(col, foamC, clamp(foam, 0.0, 1.0) * 0.85);
+
+        // пятно луча: тёплая заливка и золотые блики на гребнях ряби, ореол шире самого пятна
+        vec4 B = materialParams.beam;
+        float bd = length(xz - B.xy) / max(B.z, 0.1);
+        float pool = exp(-bd * bd * 1.4) * B.w;
+        float halo = exp(-bd * bd * 0.45) * B.w;
+        float sparkle = smoothstep(0.4, 0.85, crest + 0.2 * hN);
+        vec3 warm = vec3(1.0, 0.6, 0.2);
+        col += warm * (pool * (0.14 + 0.6 * foam) + halo * 2.2 * sparkle * sparkle);
+
+        // молния: залив вспыхивает отражением неба
+        col += M.y * vec3(0.5, 0.58, 0.78) * (0.2 + fres);
+
+        material.baseColor = vec4(col, 1.0);
+    }
+}
