@@ -44,6 +44,10 @@ const LOOK = {
   dry: 0.33,
 }
 
+/** Дымка залитого стекла: цвет (sRGB), альфа сверху / прибавка к подоконнику / потолок. Было 178,196,232 и
+ *  0,2 / 0,14 / 0,4 — молочно-серый кадр в дождь и шторм. Потёки и капли поверх — прежние. */
+const HAZE = { color: [104, 136, 206], base: 0.12, low: 0.1, max: 0.26 }
+
 type P2 = [number, number]
 const around = (deg: number): P2 => {
   const a = (deg * Math.PI) / 180
@@ -150,11 +154,12 @@ const wetTexture = (): Texture => {
     runs.push({ x: rnd() * TW, top: 30 + rnd() * (TH - 10), len, w: 0.55 + rnd() * 0.5, ph: rnd() * 6.28 })
   }
   const wob = (r: (typeof runs)[0], j: number): number => r.x + 1.4 * Math.sin(j * 0.07 + r.ph) + 0.6 * Math.sin(j * 0.19 + r.ph * 2)
-  // дымка: крупные пятна низкой частоты, гуще к низу
+  // дымка: крупные пятна низкой частоты, гуще к низу. Синяя и редкая (`HAZE`): светло-серая во всё окно
+  // делала ночь в дождь и шторм молочной — пятно луча и корабли теряли контраст (#107)
   const blobs = Array.from({ length: 14 }, () => ({ x: rnd() * TW, y: rnd() * TH, r: 40 + rnd() * 90, a: rnd() }))
   for (let j = 0; j < TH; j++)
     for (let i = 0; i < TW; i++) {
-      let m = 0.2 + 0.14 * Math.pow(1 - j / TH, 2)
+      let m = HAZE.base + HAZE.low * Math.pow(1 - j / TH, 2)
       for (const b of blobs) {
         const d = Math.hypot(i - b.x, (j - b.y) * 1.6) / b.r
         if (d < 1) m += 0.08 * (b.a - 0.4) * (1 - d * d)
@@ -164,7 +169,7 @@ const wetTexture = (): Texture => {
         const d = Math.abs(i - wob(r, j))
         if (d < r.w + 3) m *= 0.25 + 0.75 * Math.min(1, (d - r.w) / 3 + 0.2)
       }
-      cv.over(i, j, 178, 196, 232, Math.max(0, Math.min(0.4, m)))
+      cv.over(i, j, HAZE.color[0], HAZE.color[1], HAZE.color[2], Math.max(0, Math.min(HAZE.max, m)))
     }
   // потёк: тонкая светлая дорожка с тёмным краем, внизу — тяжёлая капля, по пути — бусины
   for (const r of runs) {

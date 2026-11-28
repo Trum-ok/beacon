@@ -26,6 +26,10 @@ export type Atmos = {
   exposure: number
   /** Сколько видно луну и её ореол, 0…1: в тучах шторма она почти пропадает. */
   moonShow: number
+  /** Видимый туман (`weather.ts`, `MIST`): цвет пелен и гряд (sRGB) и множитель их альфы к `fogVeil`.
+   *  В дождь и шторм пелены тоньше и синее — кадр не молочно-серый, пятно луча светлее всего (#107). */
+  mist: Rgb
+  veil: number
 }
 
 /** Палитра этапов: тихо — сказочно-синяя; туман — белёсый горизонт; дождь — глуше, луна в тучах; шторм —
@@ -34,22 +38,27 @@ export const ATMOS: Record<Stage, Atmos> = {
   calm: {
     zenith: [14, 24, 66], horizon: [112, 142, 204], water: [30, 66, 118], fog: [86, 116, 182],
     moonLux: 12000, env: 9000, moon: [184, 205, 242], temperature: -0.15, exposure: 0, moonShow: 1,
+    mist: [121, 151, 212], veil: 1,
   },
   fog: {
     zenith: [30, 44, 88], horizon: [104, 128, 184], water: [24, 44, 82], fog: [70, 96, 156],
     moonLux: 7000, env: 11000, moon: [190, 204, 230], temperature: -0.08, exposure: 0, moonShow: 0.35,
+    mist: [114, 140, 195], veil: 1,
   },
   rain: {
-    zenith: [16, 24, 54], horizon: [84, 104, 152], water: [24, 50, 90], fog: [64, 84, 138],
+    zenith: [16, 24, 54], horizon: [84, 104, 152], water: [24, 50, 90], fog: [52, 76, 138],
     moonLux: 6000, env: 7000, moon: [170, 190, 230], temperature: -0.18, exposure: -0.1, moonShow: 0,
+    mist: [62, 90, 156], veil: 0.4,
   },
   storm: {
-    zenith: [4, 6, 18], horizon: [34, 42, 70], water: [10, 24, 50], fog: [34, 44, 78],
+    zenith: [4, 6, 18], horizon: [34, 42, 70], water: [10, 24, 50], fog: [22, 34, 72],
     moonLux: 3000, env: 3800, moon: [160, 180, 220], temperature: -0.25, exposure: -0.35, moonShow: 0,
+    mist: [28, 42, 88], veil: 0.25,
   },
   dawn: {
     zenith: [74, 98, 168], horizon: [255, 192, 148], water: [72, 104, 156], fog: [240, 196, 180],
     moonLux: 26000, env: 16000, moon: [255, 214, 176], temperature: 0.3, exposure: 0.15, moonShow: 0.35,
+    mist: [241, 193, 165], veil: 1,
   },
 }
 
@@ -70,7 +79,8 @@ export const CAMERA = {
 const FOG = {
   min: 0.004, max: 0.065, start: [6, 22], flashThin: 0.85, heightFalloff: 0.1, cutoff: 980, flashColor: [214, 226, 255],
   /** Видимый туман (полосы над водой, свечение в луче): с `veilFrom` проступает, к `veilFull` — во всю
-   *  силу; степень `veilPow` — на дождь (0,55) и шторм (0,5) он заметно реже, а в тихо (0,2) его нет. */
+   *  силу; степень `veilPow` — на дождь (0,55) и шторм (0,5) он заметно реже, а в тихо (0,2) его нет.
+   *  Пелены в дождь и шторм ещё и тоньше по `ATMOS[].veil`; свечение луча — по `fogVeil` как есть. */
   veilFrom: 0.25, veilFull: 0.7, veilPow: 1.6,
 }
 

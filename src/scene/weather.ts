@@ -73,12 +73,10 @@ const FLASH = {
 /** Видимый туман (#107): две низкие пелены над водой (лежат плоско, клочьями, дрейфуют) и три полосы-гряды
  *  поперёк залива (стоят к камере, дальняя закрывает горизонт). Все — unlit transparent, без света и
  *  теней, `renderPriority` 3: пятно, луч и огни рисуются поверх. Сила — `fogVeil(weather.fog)`; при 0
- *  узлы скрыты (в тихо заливки нет). Цвет — горизонт этапа, приподнятый к `toward` на `lift` (в шторм
- *  темнее сам). Дрейф — синус по x (и чуть по z) от `waveTime`: та же ночь кадр в кадр. */
+ *  узлы скрыты (в тихо заливки нет). Цвет и множитель альфы — `ATMOS[этап].mist` / `.veil` (`world.ts`):
+ *  в тумане голубой во всю силу, в дождь (×0,4) и шторм (×0,25) тоньше и синее — ночь не молочно-серая.
+ *  Дрейф — синус по x (и чуть по z) от `waveTime`: та же ночь кадр в кадр. */
 const MIST = {
-  lift: 0.16,
-  /** К какому цвету приподнят горизонт: голубой, не белый — туман сказочно-синий, не молочно-серый. */
-  toward: [168, 200, 255],
   /** Низкие пелены: центр по z, размер (x, z), высота над водой, альфа при силе 1, дрейф ±м и период, с. */
   lowZ: -62,
   lowSize: [190, 96] as [number, number],
@@ -192,6 +190,7 @@ const copyAtmos = (a: Atmos): Atmos => ({
   water: [...a.water],
   fog: [...a.fog],
   moon: [...a.moon],
+  mist: [...a.mist],
 })
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
@@ -421,10 +420,10 @@ export class Weather extends System<"weather"> {
     })
   }
 
-  /** Альфа — `fogVeil(fog)` (ступенями 1/40), цвет — горизонт этапа, приподнятый к голубому. */
+  /** Альфа — `fogVeil(fog)` × `ATMOS[].veil` (ступенями 1/40), цвет — `ATMOS[].mist` этапа. */
   private paintMist(fog: number): void {
-    const v = Math.round(fogVeil(fog) * 40)
-    const c = this.atm.horizon.map((h, i) => h + (MIST.toward[i] - h) * MIST.lift)
+    const v = Math.round(fogVeil(fog) * this.atm.veil * 40)
+    const c = this.atm.mist
     const key = v * 0x1000000 + rgbKey(c)
     if (key === this.mistKey) return
     const was = this.mistKey >= 0x1000000
@@ -448,8 +447,9 @@ export class Weather extends System<"weather"> {
     const dt = clock.dt > 0 ? clock.dt : 1 / 60
     const k = 1 - Math.exp(-dt / ATMOS_EASE)
     const a = this.atm
-    for (const key of ["zenith", "horizon", "water", "fog", "moon"] as const)
+    for (const key of ["zenith", "horizon", "water", "fog", "moon", "mist"] as const)
       for (let c = 0; c < 3; c++) a[key][c] += (to[key][c] - a[key][c]) * k
+    a.veil += (to.veil - a.veil) * k
     a.moonLux += (to.moonLux - a.moonLux) * k
     a.env += (to.env - a.env) * k
     a.temperature += (to.temperature - a.temperature) * k

@@ -359,9 +359,20 @@ const DOCK_SLOTS: [number, number][] = [[-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1]
 const DOCK_ROTATE = [2, 3]
 /** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
 const DOCK = { bow: 0.35, row: 3.8 }
-/** Светлая кромка пены у каждого места (кольцо чуть шире лодки): силуэты у причала не слипаются и в
- *  шторм. Свободное место — бледный след, занятое — светлое; тёплый огонь на мачте у стоящих. */
-const DOCK_RIM = { scale: [3.8, 1, 6.2] as [number, number, number], idle: 16, busy: 200, lantern: "#ffc764" }
+/** Кромка пены у каждого места (кольцо чуть шире лодки), низко над гребнем (`lift` м). Свободное место —
+ *  бледный след; лодка встала — кромка вспыхивает до `busy` («пришвартовалась»), через `hold` с за
+ *  `fade` с гаснет до `rest`: у стоящей лодки мягкий контур, а не белые «крючки» в шторм (#106). Тёплый
+ *  огонь на мачте у стоящих. */
+const DOCK_RIM = {
+  scale: [3.3, 1, 5.5] as [number, number, number],
+  lift: 0.05,
+  idle: 16,
+  busy: 150,
+  rest: 32,
+  hold: 1,
+  fade: 1,
+  lantern: "#ffc764",
+}
 
 /** Палитра пака (8 × 4 клетки, `CBP_Palette`) с тёмным корпусом: белые борта и мачта — в тёмный
  *  сланец, красный — глубже, окна — тёплый свет. Силуэт лодки тёмный на светлой воде и в пятне луча. */
@@ -579,6 +590,8 @@ export class Ships extends System<"ships"> {
   /** Кромки пены мест у причала (по `DOCK_SLOTS`), их «занятость» 0…1 и последняя записанная прозрачность. */
   private rims: Mesh[] = []
   private rimSeen: number[] = []
+  /** Сколько секунд место занято стоящей лодкой (кромка гаснет после `DOCK_RIM.hold`). */
+  private rimHeld: number[] = []
   /** Свободные узлы пулов: спавн, крушение и шлюпка посреди ночи не создают ни мешей, ни материалов. */
   private freeRigs: Record<ShipKind, Rig[]> = { fishing: [], cargo: [] }
   private freeLives: Life[] = []
@@ -1106,12 +1119,14 @@ export class Ships extends System<"ships"> {
       })
       this.rims.push(rim)
       this.rimSeen.push(DOCK_RIM.idle)
+      this.rimHeld.push(0)
       this.scene.add(rim)
     })
   }
 
-  /** Кромки мест: над гребнем волны, светлеют, когда лодка встала на место. */
+  /** Кромки мест: над гребнем волны, вспыхивают, когда лодка встала на место, и гаснут у стоящей. */
   private drawDock(t: number, wind: number): void {
+    const dt = clock.dt > 0 ? clock.dt : 1 / 60
     const busy = this.rims.map(() => 0)
     for (const b of this.boats) {
       if (b.info.state !== "docked" || b.dock < 0 || !b.rig || this.displaced(b)) continue
@@ -1121,8 +1136,11 @@ export class Ships extends System<"ships"> {
     }
     this.rims.forEach((rim, i) => {
       const p = rim.position
-      rim.position = [p.x, waveAt(p.x, p.z, t, wind).y + 0.12, p.z]
-      const a = Math.round((DOCK_RIM.idle + (DOCK_RIM.busy - DOCK_RIM.idle) * busy[i]) / 8) * 8
+      rim.position = [p.x, waveAt(p.x, p.z, t, wind).y + DOCK_RIM.lift, p.z]
+      this.rimHeld[i] = busy[i] >= 0.99 ? this.rimHeld[i] + dt : 0
+      const out = Math.max(0, Math.min(1, (this.rimHeld[i] - DOCK_RIM.hold) / DOCK_RIM.fade))
+      const top = DOCK_RIM.busy + (DOCK_RIM.rest - DOCK_RIM.busy) * out
+      const a = Math.round((DOCK_RIM.idle + (top - DOCK_RIM.idle) * busy[i]) / 8) * 8
       if (a === this.rimSeen[i]) return
       this.rimSeen[i] = a
       rim.material.color = "#ffffff" + hex2(a)
