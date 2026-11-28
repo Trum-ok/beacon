@@ -8,7 +8,7 @@ import { loadSave, writeSave } from "./save"
 import { best, fleet, flash, nightTime, phase, report, seed, stage, weather } from "./state"
 
 /** Этапы ночи по порядку: с какой секунды начинается и сколько кораблей на заливе одновременно.
- *  Числа — стартовые (DESIGN.md, «Ночь — одна дуга»), подбираем на плейтесте. */
+ *  Числа — стартовые (docs/DESIGN.md, «Ночь — одна дуга»), подбираем на плейтесте. */
 export const STAGES: { stage: Stage; from: number; ships: number }[] = [
   { stage: "calm", from: 0, ships: 1 },
   { stage: "fog", from: 30, ships: 2 },

@@ -19,5 +19,5 @@ lecodes dev                                 # на телефоне по QR, г�
 bash .claude/skills/lecodes/scripts/verify.sh   # typecheck + flow-тесты + скриншот
 ```
 
-Замысел и скоуп — [DESIGN.md](DESIGN.md), инструкции для ИИ-ассистентов — [CLAUDE.md](CLAUDE.md)
+Замысел и скоуп — [docs/DESIGN.md](docs/DESIGN.md), инструкции для ИИ-ассистентов — [CLAUDE.md](CLAUDE.md)
 и `.claude/skills/`.

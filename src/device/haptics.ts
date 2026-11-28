@@ -17,7 +17,7 @@ export const haptic = (style: HapticStyle, why: string): void => {
 /** Корабль, мелькающий на краю луча, «щёлкает» не чаще раза в столько игровых секунд (как и гудок). */
 const LIT_GAP = 2.5
 
-/** Вибрация на события шины (DESIGN.md, «Звук и вибрация»). Подключает `src/boot.ts`. */
+/** Вибрация на события шины (docs/DESIGN.md, «Звук и вибрация»). Подключает `src/boot.ts`. */
 export const installHaptics = (): void => {
   const litAt = new Map<number, number>()
   bus.on("night", () => litAt.clear())
