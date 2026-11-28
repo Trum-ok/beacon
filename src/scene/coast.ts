@@ -184,7 +184,8 @@ export const coast = (scene: Scene): void => {
       land.color = key
     }
     const dim = 1 - LIGHTS.fogDim * smooth((fog - LIGHTS.fogFrom) / (LIGHTS.fogTo - LIGHTS.fogFrom))
-    const k = Math.round(dim * (1 - (1 - LIGHTS.dawn) * dawn) * 50) / 50
+    // на вспышке огни деревни тонут в её свете
+    const k = Math.round(dim * (1 - (1 - LIGHTS.dawn) * dawn) * (1 - fl) * 50) / 50
     if (k !== glowKey) {
       glowKey = k
       glow.set("emissive", linear.map((c) => c * k))

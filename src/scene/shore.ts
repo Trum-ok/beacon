@@ -3,7 +3,7 @@
 // подложка воды не нужны. Пролёт снаружи включает их (`shore(scene).show(true)`), а на каждом кадре
 // пролёта `follow(at)` прячет башню и показывает раму фонарной комнаты, когда камера внутри.
 import { LAMP } from "../core/controls"
-import { ATMOS, hex, setFov, showLantern } from "./world"
+import { setFov, showLantern } from "./world"
 
 export type V3 = [number, number, number]
 
@@ -22,8 +22,9 @@ const TOWER_LOOK = { night: "#4a5574", roughness: 0.85 }
 const LANTERN_WITHIN = 3
 
 /** Подложка воды: сетка волны (`weather.ts`) — трапеция под план ночи (z < −2), а пролёт смотрит и
- *  вбок, и за маяк. Плоская, чуть ниже зыби, цвета тихой воды. */
-const SEA = { at: [0, -0.15, -100] as V3, size: 1800 }
+ *  вбок, и за маяк. Плоская, чуть ниже зыби. Ночной цвет — под глубокую синь шейдера воды (`water.mat`):
+ *  матовая, без лунного блика — гладкий `lit` серел на стыке с сеткой волны. */
+const SEA = { at: [0, -0.15, -100] as V3, size: 1800, night: "#22345c", roughness: 0.9 }
 
 /** Остров маяка — чтобы за башней была земля, а не пустота; на рассвете он крупно в кадре финала.
  *  Объёмный, low-poly как пак: травяной верх с пологими буграми, склон, каменный обрыв к воде и глыбы
@@ -147,7 +148,7 @@ export const shore = (scene: Scene): Shore => {
     normal: [0, 1, 0],
     position: SEA.at,
     scale: [SEA.size, 1, SEA.size],
-    material: Material.lit({ color: hex(ATMOS.calm.water), roughness: 0.38 }),
+    material: Material.lit({ color: SEA.night, roughness: SEA.roughness }),
     castShadows: false,
   })
   scene.add(sea, headland, cliff)
