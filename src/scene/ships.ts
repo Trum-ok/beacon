@@ -12,6 +12,7 @@ import { clock } from "../core/clock"
 import { fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { WINDOW_DEPTH } from "./world"
+import { Wakes, lightTexture } from "./wakes"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
 
 const NAMES = [
@@ -55,7 +56,7 @@ const BOAT = {
   /** Масштаб модели (лодка 1,7 × 3,7 м, мачта ~3,1 м; шлюпка 1 × 2,35 м) — один на всём заливе: дальний
    *  корабль мельче ближнего, как велит перспектива. Различим он огнями: фонарь и ореол к дальнему краю
    *  крупнее — ×(1 + farLight) (корпус не растёт). */
-  size: 1.8,
+  size: 2.1,
   lifeboatSize: 3.4,
   farLight: 0.9,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
@@ -117,11 +118,13 @@ const LOOK = {
 /** лм — точечный свет вспышки на пике (гаснет вместе с ней). */
 const FLASH_LUMENS = 400000
 
-/** Где на модели лодки (до масштаба) фонарь на мачте, флажок и след за кормой (нос — +z). */
+/** Где на модели лодки (до масштаба) фонарь на мачте, флажок, ходовой огонь левого борта (правый —
+ *  зеркально по x) и корма — от неё тянется кильватер (`wakes.ts`). Нос — +z, левый борт — +x. */
 const RIG = {
   lantern: [0, 3.2, 0.3] as [number, number, number],
   flag: [0, 2.55, -0.3] as [number, number, number],
-  wake: [0, 0.08, -2.9] as [number, number, number],
+  side: [0.8, 1.35, 0.5] as [number, number, number],
+  stern: 1.7,
   lifeLamp: [0, 0.95, -0.7] as [number, number, number],
 }
 
@@ -139,12 +142,17 @@ const SCH = {
   main: { z: -0.7, top: 5.0, sails: [[1.5, 3.1, 1.35, 1.15], [3.25, 4.65, 1.0, 0.75]] },
   lantern: [0, 5.15, -0.7] as V3,
   flag: [0, 4.0, 1.25] as V3,
-  wake: [0, 0.08, -4.6] as V3,
-  /** Масштаб у берега (лодка — `BOAT.size`), у причала (длина там — как у лодки), пена за кормой. */
-  size: 1.45,
+  side: [1.0, 1.3, 1.4] as V3,
+  stern: 3.0,
+  /** Масштаб у берега (лодка — `BOAT.size`), у причала (длина там — как у лодки). */
+  size: 1.7,
   dockSize: 0.58,
-  wakeScale: [3.4, 1, 7.5] as V3,
 }
+
+/** Ходовые огни (#127): левый борт красный, правый зелёный — плоскость к камере с ядром и ореолом
+ *  (`lightTexture`), размер — м до масштаба модели. У кораблей в пути, и вне луча: виден курс. */
+const RUN = { port: "#ff5a48", star: "#5dff8e", size: 1.25 }
+let runTex: Texture | null = null
 
 /** Клетки палитры `BOAT_PALETTE` (столбец, ряд) для граней шхуны. */
 const CELL = { hull: [0, 2], stripe: [7, 2], deck: [0, 0], wood: [2, 0], sail: [7, 2], cabin: [0, 3] } as const
@@ -244,9 +252,9 @@ const HANDLING = {
 } satisfies Record<ShipKind, { speed: number; drift: number; turnRate: number; accel: number; current: number; memory: number; hitRadius: number; warnRadius: number }>
 
 /** Что уже записано в узлы лодки (пишем только при перемене); `NaN` / `""` — ещё ничего. */
-type Seen = { on: number; glow: number; look: string; wake: number; scale: number; ls: number; gs: number; flare: number; ring: number }
-/** Узлы лодки из пула: модель, фонарь с ореолом, флажок, след (свой материал — альфа по ходу). */
-type Rig = { kind: ShipKind; node: Node; lantern: Mesh; glow: Mesh; halo: Mesh; flare: Mesh; flag: Mesh; wake: Mesh; seen: Seen }
+type Seen = { on: number; glow: number; look: string; run: number; rs: number; scale: number; ls: number; gs: number; flare: number; ring: number }
+/** Узлы лодки из пула: модель, фонарь с ореолом, флажок, ходовые огни бортов (красный левый, зелёный правый). */
+type Rig = { kind: ShipKind; node: Node; lantern: Mesh; glow: Mesh; halo: Mesh; flare: Mesh; flag: Mesh; port: Mesh; star: Mesh; seen: Seen }
 /** Шлюпка из пула: корпус, огонёк и вёсла (вёсла досаживаются, когда загрузится модель). */
 type Life = { node: Node; oars: Node[] }
 /** Всплеск крушения из пула: искра, два кольца пены (у каждого свой материал) и капли. */
@@ -256,7 +264,7 @@ type Splash = { flash: Mesh; ring: Mesh; ring2: Mesh; drops: Mesh[] }
  *  уходящий + тонущие), шлюпок и всплесков одновременно. Не хватило — пул дорастает посреди ночи. */
 const POOL = { boats: 10, schooners: 2, lifeboats: 3, splashes: 3 }
 
-const unseen = (): Seen => ({ on: NaN, glow: NaN, look: "", wake: NaN, scale: NaN, ls: NaN, gs: NaN, flare: NaN, ring: NaN })
+const unseen = (): Seen => ({ on: NaN, glow: NaN, look: "", run: NaN, rs: NaN, scale: NaN, ls: NaN, gs: NaN, flare: NaN, ring: NaN })
 
 /** Луч-«вспых» сигнала: две скрещённые вертикальные плоскости (видно с любого курса лодки, без поворота
  *  к камере), низ — у фонаря. u — поперёк, v — вверх (0 у фонаря). */
@@ -478,7 +486,6 @@ const boatRig = (
   mats: Record<string, Material>,
   model: Kit,
   schooner: () => { hull: Geometry; sails: Geometry },
-  wakeTex: Texture,
 ): Rig => {
   const node = new Node()
   node.name = "ship"
@@ -513,16 +520,16 @@ const boatRig = (
     castShadows: false,
   })
   flag.visible = false
-  const wake = Mesh.plane({
-    name: "ship-wake",
-    normal: [0, 1, 0],
-    position: cargo ? SCH.wake : RIG.wake,
-    scale: cargo ? SCH.wakeScale : [2.6, 1, 5.5],
-    material: Material.unlit({ color: "#ffffff00", map: wakeTex, transparent: true }),
-    castShadows: false,
-  })
-  wake.visible = false
-  node.add(lantern, glow, halo, flare, flag, wake)
+  // ходовые огни бортов — плоскости к камере (поворачивает `drawBoat`)
+  const [sx, sy, sz] = cargo ? SCH.side : RIG.side
+  const side = (name: string, x: number, mat: Material): Mesh => {
+    const m = Mesh.plane({ name, normal: [0, 0, 1], position: [x, sy, sz], scale: RUN.size * lr, material: mat, castShadows: false })
+    m.visible = false
+    return m
+  }
+  const port = side("ship-port", sx, mats.runPort)
+  const star = side("ship-star", -sx, mats.runStar)
+  node.add(lantern, glow, halo, flare, flag, port, star)
   if (cargo) {
     const g = schooner()
     node.add(
@@ -536,7 +543,7 @@ const boatRig = (
       for (const part of modelParts(m)) part.setMaterial(mats.hull)
       node.add(m)
     })
-  return { kind, node, lantern, glow, halo, flare, flag, wake, seen: unseen() }
+  return { kind, node, lantern, glow, halo, flare, flag, port, star, seen: unseen() }
 }
 
 /** Шлюпка для пула: огонёк, корпус `rowboat.glb` и вёсла по бортам (гребут — `draw`). Скрыта. */
@@ -642,7 +649,7 @@ export class Ships extends System<"ships"> {
   private spawnIn = 0
   private t = 0
   private ringTex!: Texture
-  private wakeTex!: Texture
+  private wakes!: Wakes
   private boatKit!: Kit
   private rowKit!: Kit
   private oarKit!: Kit
@@ -684,13 +691,15 @@ export class Ships extends System<"ships"> {
       lanternSignal: Material.unlit({ color: LOOK.lanternSignal }),
       glowSignal: Material.unlit({ color: LOOK.glowSignal, transparent: true }),
       flare: Material.unlit({ color: LOOK.flare, map: flareTexture(), transparent: true, doubleSided: true }),
+      runPort: Material.unlit({ color: RUN.port, map: (runTex ??= lightTexture()), transparent: true, doubleSided: true }),
+      runStar: Material.unlit({ color: RUN.star, map: (runTex ??= lightTexture()), transparent: true, doubleSided: true }),
     }
     LOOK.flags.forEach((c, i) => (this.mats["flag" + i] = Material.unlit({ color: c })))
     this.boatKit = kit(Model.load(asset("../../assets/models/fishing_boat.glb")))
     this.rowKit = kit(Model.load(asset("../../assets/models/rowboat.glb")))
     this.oarKit = kit(Model.load(asset("../../assets/models/oar.glb")))
     this.ringTex = foamTexture(0.22)
-    this.wakeTex = foamTexture(0.12)
+    this.wakes = new Wakes(this.scene)
     for (let i = 0; i < POOL.boats; i++) this.freeRigs.fishing.push(this.newRig("fishing"))
     for (let i = 0; i < POOL.schooners; i++) this.freeRigs.cargo.push(this.newRig("cargo"))
     for (let i = 0; i < POOL.lifeboats; i++) this.freeLives.push(this.newLife())
@@ -749,11 +758,12 @@ export class Ships extends System<"ships"> {
     this.t = 0
     this.flashT = 0
     this.lastFlash = -1e9
+    this.wakes.clear()
     fleet.value = []
   }
 
   private newRig(kind: ShipKind): Rig {
-    const r = boatRig(kind, this.mats, this.boatKit, this.schooner, this.wakeTex)
+    const r = boatRig(kind, this.mats, this.boatKit, this.schooner)
     this.scene.add(r.node)
     return r
   }
@@ -787,7 +797,8 @@ export class Ships extends System<"ships"> {
     if (!r) return
     r.node.visible = false
     r.flag.visible = false
-    r.wake.visible = false
+    r.port.visible = false
+    r.star.visible = false
     r.flare.visible = false
     r.halo.visible = false
     this.freeRigs[r.kind].push(r)
@@ -1315,6 +1326,13 @@ export class Ships extends System<"ships"> {
     this.drawFlash(t, wind)
     for (let bi = 0; bi < this.boats.length; bi++) {
       const b = this.boats[bi]
+      // кильватер — по пути корабля в мире: в луче на ходу ярко, потерянный — тускло, в гавани тает
+      const st0 = b.info.state
+      const mode = st0 === "lit" && b.speed > 0.8 ? "bright" : st0 === "lost" || st0 === "lit" ? "dim" : "none"
+      const cargo = b.info.kind === "cargo"
+      const size = cargo ? SCH.size : BOAT.size
+      const stern = (cargo ? SCH.stern : RIG.stern) * size
+      this.wakes.trail(b.info.id, b.x, b.z, b.h, mode, stern, cargo ? 1.25 : 1, t, st0 === "docked")
       const st = b.info.state
       // утонул целиком или погас у причала — узлы в пул
       if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
@@ -1366,6 +1384,7 @@ export class Ships extends System<"ships"> {
           oars[i].eulerAngles = v3(0, 28 * stroke * (i % 2 ? -1 : 1), -10 + 10 * Math.cos(this.t * 5))
       }
     }
+    this.wakes.draw(t, wind)
     this.drawDock(t, wind)
   }
 
@@ -1470,9 +1489,14 @@ export class Ships extends System<"ships"> {
       r.halo.eulerAngles = v3(0, -deg(b.h), 0)
       tint(r.halo.material, LOOK.ring, 255 * alpha)
     }
-    // пена следом — только у идущего в луче; гуще на ходу
-    const wakeOn = st === "lit" && b.speed > 0.8
-    if (+wakeOn !== seen.wake) r.wake.visible = Boolean((seen.wake = +wakeOn))
-    if (wakeOn) tint(r.wake.material, "#ffffff", 40 + 150 * Math.min(1, b.speed / HANDLING[b.info.kind].speed))
+    // ходовые огни — у кораблей в пути (в гавани светит причал, у разбитого гаснут с фонарём)
+    const runOn = st === "lost" || st === "lit" || st === "waited" || (st === "wrecked" && b.sunk < 0.5)
+    if (+runOn !== seen.run) r.port.visible = r.star.visible = Boolean((seen.run = +runOn))
+    if (runOn) {
+      // плоскостью к камере (как кольцо сигнала); дальний крупнее — как фонарь
+      r.port.eulerAngles = v3(0, -deg(b.h), 0)
+      r.star.eulerAngles = v3(0, -deg(b.h), 0)
+      if (lf !== seen.rs) r.port.scale = r.star.scale = RUN.size * (cargo ? 1.3 : 1) * (seen.rs = lf)
+    }
   }
 }
