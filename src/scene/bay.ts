@@ -6,6 +6,7 @@ import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
+import { shoreZ } from "./nearshore"
 import { type Crest, SURF, type Surf, crestHit, crestState, surfGap, surfOf } from "./surf"
 import { waveTime } from "./weather"
 
@@ -108,6 +109,9 @@ const MOLE = {
   y: -0.1,
   /** м — опора мостков: настил на `y + 0,9` вровень с причалом. */
   deckY: 0.2,
+  /** Сколько пролётов от берега — каменный корень (`quay_wall_straight`, песчаник причала), м — его ширина. */
+  stoneRoot: 2,
+  rootWidth: 2,
   /** Масштаб буя у ворот (модель 1,5 м). */
   buoy: 1.6,
   /** Фонарь входа на конце мола: масштаб столба (`lamp_post` 2,16 м), м от конца мола. */
@@ -189,7 +193,11 @@ const BREAK = {
 }
 
 /** Точка гавани, о которую бьётся волна: конец мола у ворот, бок мола со стороны моря, буй. */
-type Breaker = { x: number; z: number; r: number; kind: "head" | "side" | "buoy"; out: number; crest: Crest; n: number }
+type Breaker = { x: number; z: number; r: number; kind: "head" | "side" | "buoy" | "shore"; out: number; crest: Crest; n: number }
+
+/** Прибой о ближний берег (#132): точки по урезу (x; причал x ≈ −1,5…13,5 пропущен — там его лицо за
+ *  молами), м мористее уреза; брызги о берег — с ветра `spray`, через раз. Пена-кромка — `nearshore.ts`. */
+const SHORE_SURF = { at: [-26, -19.5, -13, -6.5, 17.5, 24, 30.5], off: 0.7, spray: 0.5 }
 
 /** 1/с — как быстро скала проступает в луче и тает вне его; в тумане тает медленнее (×(1 − `REVEAL_FOG_SLOW`)). */
 const REVEAL_RATE = 8
@@ -303,19 +311,23 @@ export class Bay extends System<"bay"> {
     // камень причала — тёплый песчаник вместо серого бетона пака: в тон дереву мостков и огням
     const quayStone = Material.lit({ color: LOOK.quayStone, roughness: 0.95, emissive: LOOK.quayGlow })
     const top = MOLE.y + 1.2
-    // молы: деревянные мостки на сваях по 2 м, у ворот — конец мостков; настил вровень с причалом
+    // молы: от берега — каменные корни (блоки причала вдоль мола), ближе к воротам — деревянные мостки на
+    // сваях по 2 м, у ворот — конец мостков; настил вровень с причалом
     const n = MOLE.blocks
     this.breakers = []
     for (const side of [-1, 1]) {
       const x = HARBOR.x + side * half
-      for (let i = 0; i < n; i++)
-        put(i === 0 ? deckEnd : deck, "harbor-mole", [x, MOLE.deckY, HARBOR.z + ((i + 0.5) * len) / n], [MOLE.width / 1.6, 1, len / n / 2], i === 0 ? 180 : 0)
+      for (let i = 0; i < n; i++) {
+        const z = HARBOR.z + ((i + 0.5) * len) / n
+        if (i >= n - MOLE.stoneRoot) put(wall, "harbor-mole-root", [x, MOLE.y, z], [len / n / 2.04, 1, MOLE.rootWidth / 2.44], 90, quayStone)
+        else put(i === 0 ? deckEnd : deck, "harbor-mole", [x, MOLE.deckY, z], [MOLE.width / 1.6, 1, len / n / 2], i === 0 ? 180 : 0)
+      }
       // буй у конца мола, фонарь входа на самом конце: огонь, ореол и пятно на воде — ворота видно издалека
       put(buoy, "harbor-buoy", [x + side * 0.4, 0, HARBOR.z - 0.9], [MOLE.buoy, MOLE.buoy, MOLE.buoy])
       // прибой: конец мола со стороны моря, сваи по наружному боку, буй
       this.breakers.push({ x, z: HARBOR.z - 0.3, r: 0.8, kind: "head", out: 0, crest: crestState(), n: 0 })
       for (let i = 0; i < n; i++)
-        this.breakers.push({ x: x + side * (MOLE.width / 2 + 0.15), z: HARBOR.z + ((i + 0.5) * len) / n, r: 0.45, kind: "side", out: side, crest: crestState(), n: 0 })
+        this.breakers.push({ x: x + side * ((i >= n - MOLE.stoneRoot ? MOLE.rootWidth : MOLE.width) / 2 + 0.15), z: HARBOR.z + ((i + 0.5) * len) / n, r: 0.45, kind: "side", out: side, crest: crestState(), n: 0 })
       this.breakers.push({ x: x + side * 0.4, z: HARBOR.z - 0.9, r: 0.45, kind: "buoy", out: 0, crest: crestState(), n: 0 })
       const pz = HARBOR.z + MOLE.postIn
       put(post, "harbor-gate-post", [x, top, pz], [MOLE.post, MOLE.post, MOLE.post])
@@ -367,6 +379,10 @@ export class Bay extends System<"bay"> {
     const qn = Math.ceil(qw / 2.04)
     for (let i = 0; i < qn; i++)
       put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44], 0, quayStone)
+    // прибой о ближний берег (`nearshore.ts`) — по урезу в кадре, мимо причала; и о лицо причала за молами
+    for (const bx of SHORE_SURF.at) this.breakers.push({ x: bx, z: shoreZ(bx) - SHORE_SURF.off, r: 0.9, kind: "shore", out: 0, crest: crestState(), n: 0 })
+    for (const bx of [HARBOR.x - qw / 2 + 0.9, HARBOR.x + qw / 2 - 0.9])
+      this.breakers.push({ x: bx, z: HARBOR.z + len - 0.6, r: 0.7, kind: "shore", out: 0, crest: crestState(), n: 0 })
     const face = HARBOR.z + len - 0.25
     const barrels = new InstancedMesh(Geometry.cylinder({ radius: 0.3, edges: 10 }), BARRELS.length, {
       name: "harbor-barrels",
@@ -530,7 +546,11 @@ export class Bay extends System<"bay"> {
       const p = wind * (0.65 + 0.35 * hit)
       b.n++
       if (b.kind === "buoy") surf.ring(b.x, b.z, 0.3, 0.8 + 0.5 * p, lit)
-      else if (b.kind === "head") {
+      else if (b.kind === "shore") {
+        // накат на берег: пена расползается по урезу, в ветер — брызги вверх-к морю
+        surf.ring(b.x, b.z, 0.8, 2 + 1.6 * p, lit)
+        if (wind > SHORE_SURF.spray && b.n % 2 === 0) surf.burst(b.x, wy, b.z + 0.4, 0.6, Math.round(2 + 6 * p), 1.4 + 3 * p, 0.6 + 1 * p, SURF.drop * (0.6 + 0.5 * p), lit, 0, -1, 0.5)
+      } else if (b.kind === "head") {
         surf.ring(b.x, b.z, 0.6, 1.3 + 1 * p, lit)
         // в лоб мола — со стороны моря (−z), веером
         if (wind > BREAK.moleSpray) surf.burst(b.x, wy, b.z - 0.4, 0.5, Math.round(3 + 8 * p), 2 + 4.5 * p, 1 + 1.4 * p, SURF.drop * (0.7 + 0.6 * p), lit, 0, -1, 0.45)

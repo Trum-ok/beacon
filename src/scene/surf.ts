@@ -16,7 +16,7 @@ const wp: WavePoint = { y: 0, pitch: 0, roll: 0 }
 /** Как выглядит прибой. Размеры — м в мире, время — с. */
 export const SURF = {
   /** Пулов на сцену: брызги и кольца, в луче / без (кольцевой буфер: не хватило — затирается старое). */
-  capacity: { spray: 192, sprayDim: 96, foam: 16, foamDim: 32 },
+  capacity: { spray: 192, sprayDim: 96, foam: 16, foamDim: 48 },
   /** Капля: радиус (× сила), с жизни, м/с² вниз. */
   drop: 0.26,
   dropLife: 1.25,

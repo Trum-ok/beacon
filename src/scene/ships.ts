@@ -4,7 +4,7 @@
 // `fishing_boat.glb` и шхуна `cargo` (#92) — своя геометрия из простых форм в палитре пака (корпус,
 // две мачты с прямыми парусами, кливер), ход медленнее и тяжелее (`SCHOONER`). У обоих фонарь-огонёк
 // на мачте (его видно на всём заливе); шлюпка — `rowboat.glb` с вёслами `oar.glb`. Качание — `waveAt`.
-import { BAY, FLASH, HARBOR, LAMP, SCHOONER, SHIP, beamRadius } from "../core/controls"
+import { BAY, FLASH, HARBOR, LAMP, SCHOONER, SHIP, SHORE, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { STAGES } from "../core/night"
 import type { ShipInfo, ShipKind, ShipState } from "../core/report"
@@ -405,6 +405,9 @@ const DOCK_SLOTS: [number, number][] = [[-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1]
 const DOCK_ROTATE = [2, 3]
 /** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
 const DOCK = { bow: 0.35, row: 3.8 }
+
+/** Ближе этого z к берегу корабль не идёт и не дрейфует (урез `SHORE.z` минус `SHORE.keepOff`), кроме гавани. */
+const COAST_Z = SHORE.z - SHORE.keepOff
 /** Кромка пены у каждого места (кольцо чуть шире лодки), низко над гребнем (`lift` м). Свободное место —
  *  бледный след; лодка встала — кромка вспыхивает до `busy` («пришвартовалась»), через `hold` с за
  *  `fade` с гаснет до `rest`: у стоящей лодки мягкий контур, а не белые «крючки» в шторм (#106). Тёплый
@@ -985,7 +988,8 @@ export class Ships extends System<"ships"> {
         // пятно у ворот — лодка видит вход и правит прямо в него
         const lure = Math.hypot(s.x - GATE.x, s.z - GATE.z) < BOAT.gateLure
         const tx = lure ? GATE.x : s.x
-        const tz = lure ? GATE.z : s.z
+        // к берегу ближе `SHORE.keepOff` не правит: пятно на суше — лодка ждёт у кромки
+        const tz = lure ? GATE.z : Math.min(s.z, COAST_Z)
         const d = Math.hypot(tx - b.x, tz - b.z)
         this.turnTo(b, Math.atan2(tx - b.x, tz - b.z), dt)
         const want = lure ? H.speed : H.speed * Math.min(1, d / BOAT.arrive)
@@ -996,7 +1000,7 @@ export class Ships extends System<"ships"> {
         // потерян: медленный дрейф, курс гуляет, у края — обратно в залив
         b.h = wrap(b.h + Math.sin(this.t * 0.37 + b.wanderPhase) * BOAT.wander * dt)
         const m = BOAT.margin
-        if (b.x < BAY.left + m || b.x > BAY.right - m || b.z < BAY.far || b.z > BAY.near - m) {
+        if (b.x < BAY.left + m || b.x > BAY.right - m || b.z < BAY.far || b.z > COAST_Z - 1) {
           this.turnTo(b, Math.atan2(0 - b.x, (BAY.near + BAY.far) / 2 - b.z), dt)
         }
         b.speed += (H.drift - b.speed) * Math.min(1, dt * 0.8)
@@ -1023,7 +1027,8 @@ export class Ships extends System<"ships"> {
         this.setState(b, "docked")
         continue
       }
-      if (b.z > BAY.near && Math.hypot(b.x - GATE.x, b.z - GATE.z) > GATE_RADIUS) b.z = Math.min(b.z, BAY.near + 2)
+      // на сушу не выходит: ближе `SHORE.keepOff` к урезу — только в самой гавани (за воротами — `docked` выше)
+      if (b.z > COAST_Z && Math.hypot(b.x - GATE.x, b.z - GATE.z) > GATE_RADIUS) b.z = COAST_Z
       // молы: мимо ворот в гавань не пройти
       if (b.z > GATE.z - 1 && Math.abs(b.x - HARBOR.x) < HARBOR.width / 2 + 2) b.z = GATE.z - 1
 

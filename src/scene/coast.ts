@@ -6,18 +6,25 @@
 // Дёшево для телефона: оба мыса — одна сетка (плоские грани, без теней), огни — одна `InstancedMesh`.
 // Форма — по фиксированной хеш-функции, без `Math.random`: кадр тот же на любом сиде.
 import { flash, nightTime, phase, stage, weather } from "../core/state"
+import { nearShore } from "./nearshore"
 import { ATMOS } from "./world"
 
 type V3 = [number, number, number]
 type Rgb = [number, number, number]
 
-/** Мыс одной стороны (`side`: −1 слева, +1 справа). Береговая линия идёт от `zNear` (за краем кадра)
- *  к мысу на `zTip`, от воды `xNear` → `xTip` (по модулю); суша тянется наружу на `depth` м.
+/** Мыс одной стороны (`side`: −1 слева, +1 справа). Береговая линия идёт от `zNear` (за камерой)
+ *  к мысу на `zTip`, от воды `xNear` → `xTip` (по модулю); суша тянется наружу на `depth` м. Ближний
+ *  конец — у края акватории (`BAY` ±34): ближний берег (`nearshore.ts`) загибается к нему по низу кадра,
+ *  и залив читается бухтой (#132). Кончики (`zTip`, `xTip`) не двигать — на дальнем мысу маяк.
  *  Высота гребня — `hNear` у ближнего конца, `hTip` у мыса (камера на 15,5 м: выше — над горизонтом). */
 const CAPES = [
-  { side: -1, zNear: 30, zTip: -380, xNear: 62, xTip: 74, depth: 260, hNear: 25, hTip: 7, seed: 3 },
-  { side: 1, zNear: 30, zTip: -310, xNear: 64, xTip: 84, depth: 260, hNear: 22, hTip: 6, seed: 11 },
+  { side: -1, zNear: 30, zTip: -380, xNear: 40, xTip: 74, depth: 260, hNear: 25, hTip: 7, seed: 3 },
+  { side: 1, zNear: 30, zTip: -310, xNear: 41, xTip: 84, depth: 260, hNear: 22, hTip: 6, seed: 11 },
 ]
+
+/** Бухточки по шуму (±м) — у ближнего конца мыса тише (`calm` доля до `u` = `from`…`to`): там его урез
+ *  стыкуется с ближним берегом (`nearshore.ts`, изгиб `BEND`) и не должен выйти в акваторию `BAY`. */
+const COVES = { amp: 14, calm: 0.25, from: 0.08, to: 0.28 }
 
 /** Сетка мыса: шагов вдоль берега и поперёк (от воды вглубь). */
 const GRID = { along: 30, across: 7 }
@@ -80,7 +87,8 @@ type Cape = (typeof CAPES)[number]
 const capePoint = (c: Cape, u: number, v: number): V3 => {
   const z = c.zNear + (c.zTip - c.zNear) * u
   // береговая линия: плавно от xNear к xTip, с бухточками по шуму
-  const shore = c.xNear + (c.xTip - c.xNear) * u + (noise(u * 7, 0.5, c.seed) - 0.5) * 14
+  const coves = COVES.calm + (1 - COVES.calm) * smooth((u - COVES.from) / (COVES.to - COVES.from))
+  const shore = c.xNear + (c.xTip - c.xNear) * u + (noise(u * 7, 0.5, c.seed) - 0.5) * COVES.amp * coves
   // мыс скругляется: у самого конца вода подходит ближе к гребню
   const x = c.side * (shore + v * v * c.depth)
   const ridge = c.hNear + (c.hTip - c.hNear) * Math.pow(u, 0.8)
@@ -141,6 +149,7 @@ let made = false
 export const coast = (scene: Scene): void => {
   if (made) return
   made = true
+  nearShore(scene)
   const land = Material.lit({ color: hex(LOOK.night), roughness: LOOK.roughness })
   const mesh = Mesh.from(coastGeometry(), { name: "coast", material: land, castShadows: false })
 
