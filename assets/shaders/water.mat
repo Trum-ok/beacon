@@ -14,6 +14,7 @@ material {
         { type : float4, name : beam },      // @vec пятно x, z, радиус (м), яркость 0…1
         { type : float4, name : moon },      // @vec луна x, y, z (м), видимость 0…1
         { type : float4, name : misc },      // @vec ветер, вспышка, туман, дождь — 0…1
+        { type : float,  name : dawn },      // @range(0, 1) рассвет: рябь мельче, отражение неба ровнее
         { type : float3, name : deep },      // @color цвет глубины (вода этапа), sRGB
         { type : float3, name : horizon },   // @color небо у горизонта, sRGB
         { type : float3, name : zenith },    // @color небо в зените, sRGB
@@ -54,7 +55,10 @@ fragment {
         vec2 grad = W.x * g * S.w * vec2(S.x * W.w * cos(a), S.y * W.w * S.z * cos(b));
 
         // рябь: пять бегущих по ветру волн разных направлений; круче в шторм и под дождём
-        float steep = mix(0.05, 0.11, wind) + 0.03 * M.w;
+        // рассвет (`dawn` → 1): море стихает — рябь и большая волна втрое мельче по нормалям
+        float dawn = materialParams.dawn;
+        grad *= mix(1.0, 0.35, dawn);
+        float steep = (mix(0.05, 0.11, wind) + 0.03 * M.w) * mix(1.0, 0.3, dawn);
         float sp = 0.8 + 0.9 * wind;
         float h = 0.0;
         vec2 rg = vec2(0.0);
@@ -87,15 +91,21 @@ fragment {
         vec3 R = reflect(-V, N);
         float elev = degrees(asin(clamp(R.y, 0.0, 1.0)));
         // градиент мягче купола (16° → 26°): у низкой камеры рассвета рябь иначе режет воду полосами
-        float ks = smoothstep(0.0, 26.0, elev);
+        float ks = smoothstep(0.0, mix(26.0, 70.0, dawn), elev);
         vec3 hor = toLinear(materialParams.horizon);
         vec3 zen = toLinear(materialParams.zenith);
         vec3 sky = mix(hor, zen, pow(ks, 0.7));
         sky += (vec3(1.0) - sky) * exp(-elev / 2.5) * 0.12;
+        // рассвет: отражение почти как у ровной воды — тёплый градиент от горизонта, без полос ряби
+        float elevF = degrees(asin(clamp(V.y, 0.0, 1.0)));
+        float kf = smoothstep(0.0, 70.0, elevF);
+        vec3 skyF = mix(hor, zen, pow(kf, 0.7));
+        skyF += (vec3(1.0) - skyF) * exp(-elevF / 2.5) * 0.12;
+        sky = mix(sky, skyF, 0.7 * dawn);
 
         // глубина: цвет воды этапа, у камеры темнее; гребни чуть светлее (свет сквозь волну)
         vec3 deep = toLinear(materialParams.deep);
-        deep *= mix(0.5, 1.0, clamp(dist / 90.0, 0.0, 1.0)) * (1.0 + 0.25 * hN * g + 0.12 * crest);
+        deep *= mix(0.5, 1.0, clamp(dist / 90.0, 0.0, 1.0)) * (1.0 + (0.25 * hN * g + 0.12 * crest) * (1.0 - 0.7 * dawn));
         vec3 col = mix(deep, sky, fres);
 
         // лунная дорожка: блик отражения + столб по азимуту луны, разбитый рябью

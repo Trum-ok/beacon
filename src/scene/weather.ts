@@ -244,6 +244,8 @@ export class Weather extends System<"weather"> {
   /** Шейдер моря (`assets/shaders/water.mat`), пока не загрузился или не собрался — null (вода на `Material.lit`). */
   private sea: Material | null = null
   private seaLit = 1
+  /** Рассвет моря 0…1: рябь мельче, отражение ровнее (`dawn` в water.mat). */
+  private seaDawn = 0
   private near!: Particles
   private beamRain!: Particles
   private bayRain!: Particles
@@ -653,6 +655,11 @@ export class Weather extends System<"weather"> {
     m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit])
     m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
     m.set("misc", [w.wind, Math.max(0, Math.min(1, flash.value)), w.fog, w.rain])
+    // рассвет — как палитра, за `ATMOS_EASE` с; новая ночь — сразу 0 (атмосфера тоже прыгает в «тихо»)
+    const dawn = phase.value === "dawn" || stage.value === "dawn" ? 1 : 0
+    const dt = clock.dt > 0 ? clock.dt : 1 / 60
+    this.seaDawn = phase.value === "night" && stage.value === "calm" ? 0 : this.seaDawn + (dawn - this.seaDawn) * (1 - Math.exp(-dt / ATMOS_EASE))
+    m.set("dawn", this.seaDawn)
   }
 
   /** Постоянное для волны на сетке: синусы по x, вес и фаза по z на ряд, множители наклона. Наклон —
