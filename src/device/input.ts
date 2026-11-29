@@ -179,9 +179,8 @@ const SNAP = 0.01
 const clamp1 = (x: number): number => Math.max(-1, Math.min(1, x))
 
 /** Подставной наклон (`KeyT`, только тесты — в headless датчика нет): рыскание по секундам от включения.
- *  Окна под `tests/tilt.flow.json`, каждое кончается раньше, чем его увидел бы старый ввод: вправо —
- *  только пока крутят рукоять (#117), влево — сразу после тапа, до прежних 1,5 с удержания пальца (#119),
- *  вправо — только на паузе. */
+ *  Окна под `tests/tilt.flow.json`: вправо — только пока крутят рукоять (#117), влево — пока палец ведёт
+ *  по воде вправо (касание при живом наклоне пятно не трогает), вправо — только на паузе. */
 const FAKE_TILT: { from: number; yaw: number }[] = [
   { from: 0, yaw: 0 },
   { from: 1.5, yaw: 22 },
@@ -373,14 +372,17 @@ class Stroke {
   }
 }
 
-/** Живой ввод: наклон и палец сразу. Палец главнее — пока касается и ещё `FINGER.hold` с после, пятно
- *  ведёт он; потом за `FINGER.blend` с пятно плавно переходит от точки пальца к наклону (#119). Так
- *  пятно двигается, даже если датчик есть, но молчит (нет данных, телефон плашмя), и палец работает на
- *  телефоне без отдельного переключателя. Наклон читается каждый кадр — «ноль» и датчик не отстают. */
+/** Живой ввод: наклон и палец сразу. Пока наклон даёт данные (и ещё `FINGER.silent` с после), пятно
+ *  ведёт только он — касание сцены пятно не трогает, палец делает лишь жесты (мах по стеклу) и рукоять.
+ *  Палец ведёт пятно, только где датчика нет или он молчит (нет данных, телефон плашмя); заговорил —
+ *  пятно за `FINGER.blend` с плавно переходит от точки пальца к наклону. Наклон читается каждый кадр. */
 class LiveSource implements AimSource {
   kind: InputKind = "finger"
   private tiltOn = false
-  private sinceFinger = Infinity
+  /** с без данных наклона. */
+  private sinceTilt = Infinity
+  /** с с тех пор, как наклон снова повёл пятно, — ход перехода от пальца. */
+  private blendT = 0
   /** Последняя точка пальца — откуда начинается переход к наклону. */
   private lastFinger: Aim | null = null
   private starting = false
@@ -417,21 +419,21 @@ class LiveSource implements AimSource {
     this.finger.tick(dt)
     const t = this.tiltOn ? this.tilt.read(dt) : null
     const f = this.finger.read()
-    if (f) {
-      this.sinceFinger = 0
+    this.sinceTilt = t ? 0 : this.sinceTilt + dt
+    if (this.sinceTilt > FINGER.silent) {
+      // датчика нет или молчит — ведёт палец
+      this.blendT = 0
+      if (!f) return null
       this.lastFinger = f
       this.kind = "finger"
       return f
     }
-    if (this.finger.pressed) {
-      this.sinceFinger = 0
-      return null
-    }
-    this.sinceFinger += dt
-    if (this.sinceFinger < FINGER.hold || !t) return null
+    // наклон живой: касание пятно не трогает (и короткая пауза датчика — тоже не повод)
+    if (!t) return null
     this.kind = "tilt"
+    this.blendT += dt
     const from = this.lastFinger
-    const k = FINGER.blend > 0 ? Math.min(1, (this.sinceFinger - FINGER.hold) / FINGER.blend) : 1
+    const k = FINGER.blend > 0 ? Math.min(1, this.blendT / FINGER.blend) : 1
     if (!from || k >= 1) {
       this.lastFinger = null
       return t
