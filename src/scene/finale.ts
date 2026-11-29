@@ -12,7 +12,7 @@ import { LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { phase } from "../core/state"
-import { along, fly, shore, type Key, type Shore, type V3 } from "./shore"
+import { along, shore, type Key, type Shore, type V3 } from "./shore"
 import { ATMOS, CAMERA, MOON_DIR, RENDER, hex, relight, setFov } from "./world"
 
 /** Пролёт до пейзажа, мс. */
@@ -50,23 +50,92 @@ const SUNLIGHT = { dir: [0.547, -0.208, -0.811] as V3, quality: 1 as const, dist
 /** Цвета берега на рассвете: трава острова — зелень пака (камень обрыва — `shore.ts`), подложка воды — вода рассвета. */
 const DAWN_SHORE = { headland: "#5f7a4a", sea: hex(ATMOS.dawn.water) }
 
-/** Обратный пролёт на «Ещё ночь», мс: от текущего кадра пейзажа (первый ключ) над гаванью вверх к фонарю
- *  маяка — к концу камера у окна фонарной комнаты (дальше `TOWER.hideWithin` в `shore.ts`, башня видна). */
+/** Обратный пролёт на «Ещё ночь», мс: от текущего кадра пейзажа над гаванью вверх к фонарю маяка — к
+ *  концу камера у окна фонарной комнаты (дальше `TOWER.hideWithin` в `shore.ts`, башня видна). Глаз идёт
+ *  сплайном через `over` к `end`, взгляд поворачивается одним плавным разворотом от кадра пейзажа к фонарю
+ *  (точки взгляда по сплайну перелетали фонарь — камера рыскала туда-обратно). `over` — на прямой между
+ *  пейзажем и фонарём по x, без бокового зигзага. */
 const BACK = {
   duration: 3000,
-  keys: [
-    { at: [-3, 10, -32], look: [LAMP.x, LAMP.y - 1, LAMP.z], fov: 46 }, // над гаванью, маяк впереди
-    { at: [-1.2, LAMP.y + 0.6, -7], look: [LAMP.x, LAMP.y + 0.3, LAMP.z], fov: 40 }, // у фонаря
-  ] as Key[],
+  over: [0.5, 10, -32] as V3, // над гаванью, маяк впереди
+  end: { at: [-1.2, LAMP.y + 0.6, -7], look: [LAMP.x, LAMP.y + 0.3, LAMP.z], fov: 40 } as Key, // у фонаря
 }
+
+/** Поза камеры: глаз, курс и наклон взгляда (рад), fov. */
+type Pose = { at: V3; yaw: number; pitch: number; fov: number }
+
+/** Курс и наклон взгляда из `at` на `look`, рад. */
+const aim = (at: V3, look: V3): { yaw: number; pitch: number } => {
+  const dx = look[0] - at[0]
+  const dy = look[1] - at[1]
+  const dz = look[2] - at[2]
+  return { yaw: Math.atan2(dx, dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) }
+}
+
+/** Монотонная кубика по равномерным ключам `ys` при k ∈ 0…1 (касательные — гармоническое среднее
+ *  соседних хорд, на перегибе 0): гладкая (C1) и без перелёта за ключи — взгляд не рыскает. */
+const mono = (ys: readonly number[], k: number): number => {
+  const n = ys.length
+  const s = Math.max(0, Math.min(1, k)) * (n - 1)
+  const i = Math.min(n - 2, Math.floor(s))
+  const t = s - i
+  const d = (j: number): number => ys[j + 1] - ys[j]
+  const m = (j: number): number => {
+    if (j === 0) return d(0)
+    if (j === n - 1) return d(n - 2)
+    const a = d(j - 1)
+    const b = d(j)
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b)
+  }
+  const t2 = t * t
+  const t3 = t2 * t
+  return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * m(i) + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * m(i + 1)
+}
+
+/** Пролёт по ключам: глаз — сплайн `along`, курс / наклон / fov — монотонные кубики по ключам (курс без
+ *  скачка через ±π). */
+type Track = { keys: readonly Key[]; yaw: number[]; pitch: number[]; fov: number[] }
+const track = (keys: readonly Key[]): Track => {
+  const yaw: number[] = []
+  const pitch: number[] = []
+  for (const key of keys) {
+    const a = aim(key.at, key.look)
+    const prev = yaw.length ? yaw[yaw.length - 1] : a.yaw
+    yaw.push(prev + Math.atan2(Math.sin(a.yaw - prev), Math.cos(a.yaw - prev)))
+    pitch.push(a.pitch)
+  }
+  return { keys, yaw, pitch, fov: keys.map((key) => key.fov) }
+}
+
+/** Ставит камеру в позу. */
+const place = (cam: Camera, p: Pose): void => {
+  cam.position = p.at
+  const c = Math.cos(p.pitch)
+  cam.lookAt([p.at[0] + Math.sin(p.yaw) * c * 10, p.at[1] + Math.sin(p.pitch) * 10, p.at[2] + Math.cos(p.yaw) * c * 10])
+  setFov(cam, p.fov)
+}
+
+/** Поза на пролёте `tr` при k ∈ 0…1. */
+const poseOn = (tr: Track, k: number): Pose => ({
+  at: along((j) => tr.keys[j].at, tr.keys.length, k),
+  yaw: mono(tr.yaw, k),
+  pitch: mono(tr.pitch, k),
+  fov: mono(tr.fov, k),
+})
+
+const FLIGHT = track(PATH)
+const DRIFTING = track([PATH[PATH.length - 1], DRIFT])
 
 /** Вспышка огня на конце обратного пролёта (мс от его начала): кадр заливает тёплым светом лампы (`rise`),
  *  под полным светом — новая ночь и план `CAMERA`, потом свет гаснет за `fall` мс. Цвет — как у входа во
  *  вступлении. */
 const FLASH = { rise: [2150, 2900], swap: 3000, fall: 550, color: "ffe4af" }
 
-/** Ход по времени: мягкий разгон, долгое торможение у пейзажа. */
-const ease = (k: number): number => (k < 0.25 ? (k * k) / 0.5 : 1 - (Math.pow(1 - k, 2) * 0.75) / 0.5625)
+/** Ход по времени: мягкий разгон за первую `EASE_UP` долю, долгое торможение у пейзажа. Две параболы
+ *  сшиты на `EASE_UP` и по значению, и по скорости (раньше на 0,25 ход прыгал с 0,125 на 0,25 — камера
+ *  за кадр перескакивала на ~8 м). */
+const EASE_UP = 0.25
+const ease = (k: number): number => (k < EASE_UP ? (k * k) / EASE_UP : 1 - ((1 - k) * (1 - k)) / (1 - EASE_UP))
 
 /** Ореол солнца: радиальный градиент, тёплое ядро гаснет к краю. */
 const sunGlow = (): Texture => {
@@ -93,8 +162,8 @@ export class Finale extends System<"finale"> {
   private glow!: Mesh
   /** Солнце сейчас с тенями (рассвет). */
   private shadows = false
-  /** Где сейчас камера пролёта: путь и доля — с этого кадра начинается обратный пролёт. */
-  private at: { path: readonly Key[]; k: number } = { path: PATH, k: 1 }
+  /** Где сейчас камера пролёта — с этой позы начинается обратный пролёт. */
+  private now: Pose = poseOn(FLIGHT, 1)
   /** Обратный пролёт и гаснущая вспышка. */
   private back: Animation | null = null
   private fade: Animation | null = null
@@ -170,8 +239,9 @@ export class Finale extends System<"finale"> {
 
   private pose(k: number): void {
     if (phase.value !== "dawn") return
-    this.at = { path: PATH, k }
-    this.shore.follow(fly(this.scene.camera, PATH, k))
+    this.now = poseOn(FLIGHT, k)
+    place(this.scene.camera, this.now)
+    this.shore.follow(this.now.at)
     const sun = Light.lastSun
     if (sun) {
       const t = Math.min(1, k / SUNLIGHT.turn)
@@ -185,12 +255,11 @@ export class Finale extends System<"finale"> {
     if (phase.value !== "dawn") return
     evt("finale", "land")
     bus.emit("landscape")
-    const path = [PATH[PATH.length - 1], DRIFT]
     this.drift = Timeline({ clock: "game" })
       .animate({ from: 0, to: 1, duration: DRIFT_MS, easing: "linear", onUpdate: (k: number) => {
         if (phase.value !== "dawn") return
-        this.at = { path, k: k * k * (3 - 2 * k) }
-        fly(this.scene.camera, path, this.at.k)
+        this.now = poseOn(DRIFTING, k * k * (3 - 2 * k))
+        place(this.scene.camera, this.now)
       } })
       .play()
   }
@@ -204,15 +273,11 @@ export class Finale extends System<"finale"> {
 
   /** «Ещё ночь»: с текущего кадра — к фонарю маяка, под вспышкой — новая ночь. */
   private home(): void {
-    const { path, k } = this.at
-    const s = Math.max(0, Math.min(1, k)) * (path.length - 1)
-    const i = Math.min(path.length - 2, Math.floor(s))
-    const from: Key = {
-      at: along((j) => path[j].at, path.length, k),
-      look: along((j) => path[j].look, path.length, k),
-      fov: path[i].fov + (path[i + 1].fov - path[i].fov) * (s - i),
-    }
-    const keys = [from, ...BACK.keys]
+    const from = this.now
+    const end = BACK.end
+    const to = aim(end.at, end.look)
+    const turn = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw))
+    const eyes: V3[] = [from.at, BACK.over, end.at]
     this.cancel()
     this.fade?.cancel()
     evt("finale", "back", "ms=" + BACK.duration)
@@ -221,7 +286,15 @@ export class Finale extends System<"finale"> {
     this.back = Timeline({ clock: "game" })
       .animate({ from: 0, to: 1, duration: BACK.duration, easing: "linear", onUpdate: (t: number) => {
         if (phase.value !== "dawn") return
-        this.shore.follow(fly(this.scene.camera, keys, go(t)))
+        const g = go(t)
+        const p: Pose = {
+          at: along((j) => eyes[j], eyes.length, g),
+          yaw: from.yaw + turn * g,
+          pitch: from.pitch + (to.pitch - from.pitch) * g,
+          fov: from.fov + (end.fov - from.fov) * g,
+        }
+        place(this.scene.camera, p)
+        this.shore.follow(p.at)
         const ms = t * BACK.duration
         this.glare(Math.max(0, Math.min(1, (ms - FLASH.rise[0]) / (FLASH.rise[1] - FLASH.rise[0]))))
       } })
