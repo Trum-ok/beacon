@@ -17,9 +17,10 @@
 | `hero.ts` | детальные лодка и чайка пролога (крупный план; в ночи — модель пака и `gullRig`) | `heroBoat`, `HERO_BOAT`, `heroGull`, `heroFlap`, `heroFold` |
 | `finale.ts` | пролёт рассвета к пейзажу с маяком, солнце | system `Finale`; шлёт `landscape` |
 | `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam`, `beamOverride` (луч пролога), `beamAt()` (где луч светит на самом деле) |
-| `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
+| `beam-block.ts` | где луч упирается в дом, мол, причал или берег до воды (#174) | `beamBlock` |
+| `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts`, `MOLE` (размеры молов и причала — для `beam-block.ts`) |
 | `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога), `paletteTexture` (палитра пака — и ночная башня `shore.ts`) |
-| `village.ts` | рыбацкая деревня на ближнем берегу (#133): окно на каждый корабль в гавани, отклик на луч, дым по ветру, рассвет | system `Village` (после `Ships`); шлёт только `[evt] village …` |
+| `village.ts` | рыбацкая деревня на ближнем берегу (#133): окно на каждый корабль в гавани, отклик на луч, дым по ветру, рассвет | system `Village` (после `Ships`); шлёт только `[evt] village …`; `HOUSES`, `House`, `EAVES` — для `beam-block.ts` |
 | `masonry.ts` | процедурные текстуры стен деревни: кирпич, побелка с трещинами и отбитыми кусками (под ними кирпич), камень цоколя | `brickTexture`, `plasterTexture`, `stoneTexture` (`village.ts`) |
 | `sheep.ts` | овечки на рассвете: выходят по берегу к домикам справа, пасутся на лугу острова у маяка, ягнёнок | system `SheepFlock` (после `Village`); лог `[evt] sheep out <n>` |
 | `harbor-life.ts` | жизнь гавани (#134): лодки у наружных боков молов (качаются, на рассвете уходят в море; правая сперва отворачивает от мола — мимо спасённого у наружного причала mole-right) и на берегу, флаг на причале и сети на шестах по ветру, огни фарватера — две пары буёв от ворот в море, мигают бегущим огнём | system `HarborLife`; лог `harbor-life boats= moored= buoys=` |
@@ -231,6 +232,16 @@
   `beamAt()` — где луч светит на самом деле и с какой силой: в прологе `beamOverride` (точка и `power`), иначе `spot`
   (сила 1). Его, а не `spot`, должны читать все, кто откликается на свет (#166): `spot` в прологе ходит за наклоном
   телефона, и блики воды под ним (`weather.ts` `seaFrame`, uniform `beam`) и скалы `bay.ts` в нём рисовали второй луч.
+  Тени кораблей и скал на воде не рисуем (#171 вырезан): вода — unlit `water.mat`, а камера в 1,5 м над
+  фонарём — честная тень прячется за самим кораблём, подделки читались грязью. Хост не перезаливает UV в
+  `Mesh.setGeometry` — UV задавать при создании сетки.
+  Препятствия (#174, `beam-block.ts`, `beamBlock(x, z)` → доля пути 0…1): отрезок «фонарь → пятно» против
+  домов (`HOUSES`, крыша — призма со свесом `EAVES`), молов и причала (`MOLE`) и бровки берега (`shoreZ`,
+  `SHORE.height`) — аналитически, без коллайдеров и аллокаций. Упёрся — конус и ореол `beam-haze` кончаются в
+  точке удара (уже к концу, не тоньше трети), пятно на воде, `beam-spot-haze` гаснут, а
+  `beam-spot` ложится маленьким бликом на препятствие (`hitBack`, `hitSpot`). Прожектор — с тенью
+  (`castShadows`, одна 2D-карта; кастеры — только стены и крыши деревни, 5 InstancedMesh): за домом темно.
+  Только картинка — `spot` и механика прежние. Лог `[evt] beam blocked|clear x= z= t=`.
   `spot`, `weather`, `glass` только читает (пишут `device/input.ts`, `core/night.ts`, `glass.ts`), отладочных клавиш нет.
 - `bay.ts` — system `Bay` (утром, `daylight`, все скалы видны без луча): скалы по `seed` на событие `night` (`ROCKS.count`, в полосе середины залива
   `ROCKS.near…far` — крушение видно, не у горизонта; не ближе `ROCKS.clearance` к краю `BAY` и к воротам; лог `[evt] rock <i> x= z= r=`) — экспорт `rocks` (имя, центр, радиус; имена —
@@ -493,7 +504,7 @@ tests/finale.flow.json --width 844 --height 390 --frames 1`), «Ещё ночь�
 первого маха) → `[evt] glass clear` (кадр `glass-clear`); пиксели — `lecodes render --desktop --script
 tests/glass.flow.json --width 844 --height 390 --frames 1`;
 `smoke` — загрузка, `[evt] boot`, прибой (`[evt] breakers segs=4`), кадр (`verify.sh --3d` — настоящие 3D-пиксели); `beam` —
-касание старта, пятно пальцем (drag) в четыре точки акватории, потом сценарий `hold` (`Digit2`, сид 7,
+касание старта, пятно пальцем (drag) в четыре точки акватории, за дом у берега (`[evt] beam blocked`, кадр `beam-roof.png`) и обратно (`beam clear`), потом сценарий `hold` (`Digit2`, сид 7,
 пятно в центре) и ускорение ночи (F): кадр в тумане (`[evt] stage fog`), в шторме F обратно ×1 и кадр
 на молнии (`[evt] lightning`, через 120 кадров после `speed x1`). Кадры `beam-*.png` — смотреть через
 `lecodes render --desktop --script tests/beam.flow.json --width 844 --height 390 --frames 1`

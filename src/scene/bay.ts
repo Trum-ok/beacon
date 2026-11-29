@@ -105,7 +105,7 @@ const LOOK = {
 
 /** Молы — деревянные мостки на сваях (`dock_straight` 1,6 × 1,2 × 2 м, настил на +0,9; у ворот —
  *  `dock_end`), причал — каменные блоки `quay_wall_straight` (2,04 × 1,2 × 2,44 м). */
-const MOLE = {
+export const MOLE = {
   /** Пролётов мостков на мол (по 2 м). */
   blocks: 4,
   /** м — ширина мола; низ каменного блока причала (верх над водой — `y + 1,2`). */
@@ -119,6 +119,12 @@ const MOLE = {
   /** Фонарь входа на конце мола: масштаб столба (`lamp_post` 2,16 м), м от конца мола. */
   post: 1.25,
   postIn: 0.45,
+  /** м — ось мола дальше края ворот `HARBOR.width / 2`. Причал поперёк гавани: шире ворот на `quayWide` м,
+   *  глубина `quayDepth` м, центр — `quayAt` м от берегового конца молов. Луч упирается в них (`beam-block.ts`). */
+  out: 0.8,
+  quayWide: 8,
+  quayDepth: 2.5,
+  quayAt: 1,
 }
 
 /** Огни гавани: шар огня, ореол вокруг, свечение на воде (м — радиус ореола, сторона пятна). */
@@ -391,7 +397,7 @@ export class Bay extends System<"bay"> {
    *  и бочками — у ворот `HARBOR`, ближе к берегу. Всё статичное, кроме колокола; ~30 копий моделей. */
   private buildHarbor(): void {
     const scene = this.scene
-    const half = HARBOR.width / 2 + 0.8
+    const half = HARBOR.width / 2 + MOLE.out
     const len = HARBOR.moleLen
     const wall = kit(Model.load(asset("../../assets/models/quay_wall_straight.glb")))
     const deck = kit(Model.load(asset("../../assets/models/dock_straight.glb")))
@@ -476,19 +482,20 @@ export class Bay extends System<"bay"> {
       this.bell = bell
     }
     // причал поперёк гавани — каменные блоки; на нём фонари, кнехты и бочки
-    const qw = HARBOR.width + 8
+    const qw = HARBOR.width + MOLE.quayWide
     const qn = Math.ceil(qw / 2.04)
     for (let i = 0; i < qn; i++)
-      put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44], 0, quayStone)
+      put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + MOLE.quayAt], [qw / qn / 2.04, 1, MOLE.quayDepth / 2.44], 0, quayStone)
     // мостовая поверх: причал и каменные корни молов (корень кончается там, где начинается причал, —
     // плоскости не перекрываются)
     const pave = top + PAVE.lift
-    const qz = HARBOR.z + len + 1
-    scene.add(pavingMesh("harbor-quay-paving", HARBOR.x - qw / 2, HARBOR.x + qw / 2, qz - 1.25, qz + 1.25, pave, 0))
+    const qz = HARBOR.z + len + MOLE.quayAt
+    const qh = MOLE.quayDepth / 2
+    scene.add(pavingMesh("harbor-quay-paving", HARBOR.x - qw / 2, HARBOR.x + qw / 2, qz - qh, qz + qh, pave, 0))
     for (const side of [-1, 1]) {
       const x = HARBOR.x + side * half
       const z0 = HARBOR.z + (len * (n - MOLE.stoneRoot)) / n
-      scene.add(pavingMesh("harbor-mole-paving", x - MOLE.rootWidth / 2, x + MOLE.rootWidth / 2, z0, qz - 1.25, pave, side))
+      scene.add(pavingMesh("harbor-mole-paving", x - MOLE.rootWidth / 2, x + MOLE.rootWidth / 2, z0, qz - qh, pave, side))
     }
     // прибой о ближний берег (`nearshore.ts`) — по урезу в кадре, мимо причала; и о лицо причала за молами
     for (const bx of SHORE_SURF.at) this.breakers.push({ x: bx, z: shoreZ(bx) - SHORE_SURF.off, r: 0.9, kind: "shore", out: 0, crest: crestState(), n: 0 })

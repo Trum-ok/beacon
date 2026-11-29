@@ -4,7 +4,8 @@
 // свет и мелькает силуэт (машут смотрителю). Из труб тянется дым по ветру: в тумане гуще и тонет в
 // дымке, в дождь и шторм рвётся, на рассвете тонкий утренний; окна гаснут, дома теплеют.
 // Дёшево для телефона: стены, крыши, трубы, тёмные окна и дым — по одной `InstancedMesh` на материал,
-// без теней; свои материалы — только у горящих окон (скрытое окно не рисуется). Раскладка фиксирована,
+// тень отбрасывают только стены и крыши — от прожектора луча (#174: за домом темно; солнце луны без теней);
+// свои материалы — только у горящих окон (скрытое окно не рисуется). Раскладка фиксирована,
 // порядок окон — по сиду: тот же сид → тот же кадр.
 import { clock } from "../core/clock"
 import { beamRadius, HAMLET, SHORE } from "../core/controls"
@@ -20,7 +21,7 @@ type Rgb = [number, number, number]
 /** Дом: центр `x`, `z`; ширина `w` и глубина `d` (до поворота — по x и z), высота стен `wall` и крыши
  *  `roof`, м; конёк вдоль `z` (фронтон — к фасаду) или `x` (скат к фасаду); материалы стен / крыши;
  *  поворот `yaw`, ° (0 — фасад к маяку, +z); земля `y` (по умолчанию — `SHORE.height`). */
-type House = { x: number; z: number; w: number; d: number; wall: number; roof: number; ridge: "x" | "z"; walls: number; tiles: number; yaw: number; y?: number }
+export type House = { x: number; z: number; w: number; d: number; wall: number; roof: number; ridge: "x" | "z"; walls: number; tiles: number; yaw: number; y?: number }
 
 /** Раскладка: слева от тропы пять домов, справа четыре. На плане ночи в кадре — ближние к тропе
  *  (|x| ≲ 19), дальние видны с пролётов вступления и рассвета. Дома в кадре ночи ниже (с крышей
@@ -59,7 +60,11 @@ const HAMLET_HOUSES: House[] = HAMLET.at.map((p, i) => {
   return { ...L, x: p.x, z: p.z, yaw: p.yaw, y }
 })
 
-const HOUSES: House[] = [...SHORE_HOUSES, ...HAMLET_HOUSES]
+/** Все дома (берег, потом хутор) — для раскладки и для луча, который упирается в крыши (`beam-block.ts`). */
+export const HOUSES: House[] = [...SHORE_HOUSES, ...HAMLET_HOUSES]
+
+/** Свес крыши за стены, м: по ширине `w` и глубине `d` дома. */
+export const EAVES = { w: 0.5, d: 0.45 }
 
 /** Точка в системе дома (`lx` вдоль ширины, `lz` к фасаду) → мир; `ly` — как есть. */
 const at = (h: House, lx: number, ly: number, lz: number): [number, number, number] => {
@@ -302,12 +307,12 @@ export class Village extends System<"village"> {
     const box = Geometry.box(1)
     const wallSets = this.walls.map((m, i) => {
       const n = HOUSES.filter((h) => h.walls === i).length
-      return new InstancedMesh(box, Math.max(1, n), { name: "village-wall", material: m, castShadows: false })
+      return new InstancedMesh(box, Math.max(1, n), { name: "village-wall", material: m, castShadows: true })
     })
     const roofGeo = roofGeometry()
     const roofSets = this.tiles.map((m, i) => {
       const n = HOUSES.filter((h) => h.tiles === i).length
-      return new InstancedMesh(roofGeo, Math.max(1, n), { name: "village-roof", material: m, castShadows: false })
+      return new InstancedMesh(roofGeo, Math.max(1, n), { name: "village-roof", material: m, castShadows: true })
     })
     const chimneys = new InstancedMesh(box, HOUSES.length, { name: "village-chimney", material: this.chimney, castShadows: false })
     const plinths = new InstancedMesh(box, HOUSES.length, { name: "village-plinth", material: this.plinth, castShadows: false })
@@ -331,7 +336,7 @@ export class Village extends System<"village"> {
         rotation: q,
         scale: [h.w + 2 * P.out, P.h + P.sink, h.d + 2 * P.out],
       })
-      const ow = 0.5, od = 0.45
+      const ow = EAVES.w, od = EAVES.d
       const rot = h.yaw + (h.ridge === "z" ? 0 : 90)
       const sc: [number, number, number] = h.ridge === "z" ? [h.w + ow, h.roof, h.d + od] : [h.d + od, h.roof, h.w + ow]
       roofSets[h.tiles].setAt(roofAt[h.tiles]++, { position: at(h, 0, ground + h.wall, 0), rotation: Quat.fromEuler(0, rot, 0), scale: sc })

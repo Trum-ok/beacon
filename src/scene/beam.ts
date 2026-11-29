@@ -6,8 +6,9 @@
 // нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
 import { clock } from "../core/clock"
 import { BEAM, CRANK, HARBOR, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
-import { bus } from "../core/events"
+import { bus, evt } from "../core/events"
 import { daylight, glass, lamp, phase, spot, weather } from "../core/state"
+import { beamBlock } from "./beam-block"
 import { CAMERA, WINDOW_DEPTH, fogVeil } from "./world"
 
 const LIGHT = {
@@ -53,6 +54,10 @@ const LIGHT = {
   harborDim: 0.7,
   harborNear: 10,
   harborFar: 22,
+  /** Луч упёрся до воды (#174): пятно-блик на препятствии — м назад к фонарю от точки удара и
+   *  поперечник в долях ширины конуса в этом месте. */
+  hitBack: 0.5,
+  hitSpot: 1.6,
   /** Предел раствора прожектора, °: вблизи он иначе заливает пол-кадра. */
   maxAngle: 44,
   /** У бокового края ореол сжимается по косинусу угла от оси кадра, но не меньше этой доли. */
@@ -164,6 +169,7 @@ const DAWN_OUT = 2.5
 const V3: [number, number, number] = [0, 0, 0]
 const UP: [number, number, number] = [0, 0, 0]
 const AIM: [number, number, number] = [0, 0, 0]
+const HIT: [number, number, number] = [0, 0, 0]
 const v3 = (o: [number, number, number], x: number, y: number, z: number): [number, number, number] => {
   o[0] = x
   o[1] = y
@@ -201,6 +207,8 @@ export class Beam extends System<"beam"> {
   private spotHaze!: Mesh
   private glare!: Mesh
   private light!: Light
+  /** Луч упёрся в препятствие до воды (#174, `beam-block.ts`). */
+  private blocked = false
   private brightKey = -1
   /** Вспышка луча на оборот рукояти, 1 → 0 за `LIGHT.pulseTime` — даже при полном заводе. */
   private pulse = 0
@@ -238,7 +246,9 @@ export class Beam extends System<"beam"> {
       castShadows: false,
       renderPriority: 7,
     })
-    this.light = Light.spot({ color: "#ffe2a0", intensity: LIGHT.lumens, range: 140, angle: 20 })
+    // тень прожектора (#174, одна 2D-карта): кастеры — только стены и крыши деревни (`village.ts`, 5 InstancedMesh),
+    // за домом темно; вода и пятно — unlit, тень на них не ложится
+    this.light = Light.spot({ color: "#ffe2a0", intensity: LIGHT.lumens, range: 140, angle: 20, castShadows: true })
     this.light.position = [LAMP.x, LAMP.y, LAMP.z]
     scene.add(this.cone, this.haze, this.disc, this.spotHaze, this.glare, this.light)
     bus.on("crank", () => { this.pulse = 1 })
@@ -301,32 +311,39 @@ export class Beam extends System<"beam"> {
     const dy = 0 - fy
     const dz = s.z - fz
     const len = Math.hypot(dx, dy, dz)
+    // #174: луч упирается в первое препятствие (дом, мол, бровка берега) — конус обрывается там, пятна на
+    // воде нет. Только картинка: `spot` для кораблей прежний
+    const tb = beamBlock(s.x, s.z)
+    const blocked = tb < 0.999
+    const bx = dx * tb, by = dy * tb, bz = dz * tb
+    const blen = len * tb
 
     // трапеция начинается у стекла окна (`WINDOW_DEPTH` от фонаря по горизонтали), а не в фонаре:
     // внутри фонарной комнаты, у самой камеры, её яркий конец резала бы стена под окном;
     // лежит вдоль луча и повёрнута плоскостью к камере (up-hint — направление на камеру)
-    const k0 = Math.min(0.5, WINDOW_DEPTH / Math.max(1, Math.hypot(dx, dz)))
+    const k0 = Math.min(0.5, WINDOW_DEPTH / Math.max(1, Math.hypot(bx, bz)))
     // скретч-массивы: сеттеры и `lookAt` SDK копируют компоненты сразу
-    const cx = fx + dx * k0, cy = fy + dy * k0, cz = fz + dz * k0
+    const cx = fx + bx * k0, cy = fy + by * k0, cz = fz + bz * k0
+    // оборванный конус уже к концу — как настоящий конус на этой дальности (но не тоньше трети)
+    const Rb = Rv * (blocked ? Math.max(0.35, tb) : 1)
     this.cone.position = v3(V3, cx, cy, cz)
-    this.cone.scale = v3(V3, Rv, 1, len * (1 - k0))
+    this.cone.scale = v3(V3, Rb, 1, blen * (1 - k0))
     const C0 = beamOverride.on ? this.camAt() : CAMERA.at
-    const up = v3(UP, C0[0] - (fx + dx / 2), C0[1] - (fy + dy / 2), C0[2] - (fz + dz / 2))
+    const up = v3(UP, C0[0] - (fx + bx / 2), C0[1] - (fy + by / 2), C0[2] - (fz + bz / 2))
     const aim = v3(AIM, s.x, 0, s.z)
-    this.cone.lookAt(aim, "-z", up)
+    const end = v3(HIT, fx + bx, fy + by, fz + bz)
+    this.cone.lookAt(end, "-z", up)
     // туман (#107): тот же ореол вокруг луча и над пятном — луч светится в тумане, пятно поднимается над
     // низкими пеленами (`weather.ts`); блик на стекле — только от залитого стекла
     const fv = Math.round(fogVeil(weather.value.fog) * 50) / 50
     const wet = g > 0.02 || fv > 0.02
-    if (this.haze.visible !== wet) {
-      this.haze.visible = wet
-      this.spotHaze.visible = wet
-    }
+    if (this.haze.visible !== wet) this.haze.visible = wet
+    if (this.spotHaze.visible !== (wet && !blocked)) this.spotHaze.visible = wet && !blocked
     if (this.glare.visible !== g > 0.02) this.glare.visible = g > 0.02
     if (wet) {
       this.haze.position = v3(V3, cx, cy, cz)
-      this.haze.scale = v3(V3, Rv * (LIGHT.hazeWide + (LIGHT.fogWide - LIGHT.hazeWide) * fv * (1 - g)), 1, len * (1 - k0))
-      this.haze.lookAt(aim, "-z", up)
+      this.haze.scale = v3(V3, Rb * (LIGHT.hazeWide + (LIGHT.fogWide - LIGHT.hazeWide) * fv * (1 - g)), 1, blen * (1 - k0))
+      this.haze.lookAt(end, "-z", up)
       // блик: там, где камера видит яркое начало луча сквозь стекло (плоскость широкой грани окна)
       const kb = k0 + 0.3 * (1 - k0)
       const px = fx + dx * kb, py = fy + dy * kb, pz = fz + dz * kb
@@ -348,6 +365,13 @@ export class Beam extends System<"beam"> {
     const side = Math.cos(Math.atan2(Math.abs(s.x - CAMERA.at[0]), Math.max(1, depth)))
     const halo = (1 + (LIGHT.halo - 1) * t) * Math.max(LIGHT.minSide, side)
     this.disc.scale = v3(V3, R * 2 * halo, 1, R * 2 * halo)
+    if (blocked) {
+      // упёрся в крышу или мол: пятно — маленьким бликом там, где кончился конус (чуть к фонарю, над скатом)
+      const back = LIGHT.hitBack / Math.max(1, blen)
+      this.disc.position = v3(V3, fx + bx * (1 - back), fy + by * (1 - back), fz + bz * (1 - back))
+      const hs = Rb * LIGHT.hitSpot
+      this.disc.scale = v3(V3, hs, 1, hs)
+    }
     if (wet) {
       this.spotHaze.position = v3(V3, s.x, 0.05 + amp + LIGHT.fogLift * fv, s.z)
       const hs = Rv * 2 * halo * (LIGHT.spotHaze + (LIGHT.fogSpot - LIGHT.spotHaze) * fv * (1 - g))
@@ -362,6 +386,10 @@ export class Beam extends System<"beam"> {
     // пятно над гаванью — ореол тише: корабли у причала не тонут в пелене
     const hd = Math.hypot(s.x - HARBOR.x, s.z - (HARBOR.z + HARBOR.moleLen / 2))
     const hk = Math.round(Math.max(0, Math.min(1, (LIGHT.harborFar - hd) / (LIGHT.harborFar - LIGHT.harborNear))) * 10) / 10
+    if (blocked !== this.blocked) {
+      this.blocked = blocked
+      evt("beam", blocked ? "blocked" : "clear", "x=" + s.x.toFixed(1), "z=" + s.z.toFixed(1), "t=" + tb.toFixed(2))
+    }
     const bright = Math.round(k * 50) * 100 + Math.round(p * 20) + g * 1e5 + fv * 1e7 + hk * 1e9
     if (bright !== this.brightKey || this.lit < 1) {
       this.brightKey = bright
