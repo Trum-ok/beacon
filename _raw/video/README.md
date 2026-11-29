@@ -21,7 +21,7 @@
 | `autopilot.patch`, `bake.py` | как получен сценарий (перепечь, если поменялись корабли, скалы, гавань, луч) |
 | `make-bridge.py` | плотный flow мостика `out/bridge.flow.json` (#103): пролог из рубки, точка входа `video/bridge.ts`, 340 снимков → `out/bridge/b*.png`, `out/bridge.mp4` (команды — в шапке скрипта, ~2 мин) |
 | `make-night.py` | плотный flow ночи `out/night.flow.json` из самого `tests/video-night.flow.json` (шаг `frames: N` → снимки подряд) → `out/night/n*.png`, `out/night.log`, ~12 мин; `make-flow.py` устарел |
-| `make-trailer.py`, `trailer-hl.flow.json` | трейлер: ленивая ночь `trailer` (`video/trailer.ts`, Digit8, ключи — `video/trailer-night.ts`, запёк автопилот с `AUTO_REACT`/`AUTO_IDLE`) — headless-прогон даёт события, генератор — flow только с нужными окнами: геймплей `g-*`, погода с одного ракурса `w-*`, пролёты камерой без UI `f-*` (F7 в `VIDEO.quiet`), страницы записок; `out/trailer/`, `out/trailer.windows.json` |
+| `make-trailer.py`, `trailer-hl.flow.json` | трейлер: ленивая ночь `trailer` (`video/trailer.ts`, Digit8, ключи — `video/trailer-night.ts`, запёк автопилот с `AUTO_REACT`/`AUTO_IDLE`) — headless-прогон даёт события, генератор — flow только с нужными окнами: геймплей `g-*`, погода с одного ракурса `w-*`, пролёты камерой без UI `f-bay` (F7 в `VIDEO.quiet`), рукоять `g-crank` (`cranks` сценария), страницы записок; `out/trailer/`, `out/trailer.windows.json` |
 | `remotion/` | ролик: `prep.py` (расписание по событиям логов — нарезка ночи `SEGMENTS`, титры `TITLES`, звук по `[evt] sound …`) + `src/Mayak.tsx`; `bash _raw/video/remotion/render.sh` → `out/mayak.mp4` (сборка в `~/.cache/larp-remotion`) |
 | `out/` | всё сгенерированное (в git не идёт) |
 
@@ -34,6 +34,24 @@ bash .claude/skills/lecodes/scripts/lq.sh lecodes render --entry video/trailer.t
 python3 -I _raw/video/make-trailer.py       # окна от событий ночи → out/trailer.flow.json (команда desktop — в шапке)
 bash _raw/video/remotion/render.sh          # → out/mayak.mp4
 ```
+
+Ночь трейлера (прогон 29.11 после нового отображения ввода и стекла): сид 777, «спасено 7 из 9», `wreck 2
+rock=0` на кадре 1580 от последнего `[evt] night`, `wreck 3 rock=3` — 2626, туман 1801, дождь 3601, шторм 5101,
+рассвет 7878, `finale land` 8369.
+
+Окна `make-trailer.py` (`WINDOWS`, кадры от `[evt] night`): `g-lit` (ship 1 lit −30…+150), `g-dock` (ship 1
+docked −150…+60), `w-calm` (t=18 с), `g-wreck` (камера `wreck`), `w-fog` (t=30,2 с), **`f-bay`** — один пролёт
+вместо `f-high`/`f-tower`/`f-village`: t=35,5 с, 210 снимков по 4 кадра — 14 с (над заливом → дугой над морем к башне →
+облёт башни → вниз вдоль гавани мимо левой деревни; путь `CAMS["bay"]` — сплайн Эрмита с касательными
+Катмулла–Рома, перепараметризован по «длине» — путь глаза + `TURN_M` м на градус поворота взгляда, разгон и
+торможение `RAMP`), **`g-crank`** — рукоять (UI, игровая камера: `crank touch` #0 −60…+138), `w-rain` (t=74 с),
+`g-bolt`, `w-storm`.
+
+Рукоять: в сценарии `trailer` (`video/trailer.ts`) `cranks: [{ from: 2760, f: 3400, frames: 48 }]` — с 2760 завод
+убывает как в игре (начинает ещё в последние ~3,5 с пролёта `f-bay` — к его концу завод 0,75; к 3400 — 0,24, луч тускнеет и «чихает», над барабаном «КРУТИ»), с 3400 за 48 кадров
+сценарий проводит палец по кругу набалдашника — `[evt] crank charge=1.00` на 3446. Каждый кадр жеста —
+`[evt] crank touch x=<px> y=<px>` (экран 844×390, центр рукояти ≈ 748, 328, радиус 56) — по ним монтаж рисует
+палец; брать из лога desktop-рендера. Ночь от завода не меняется (тот же итог и кадры событий).
 
 Сцены — `prep.py`: заставка → мостик → экран-объяснение → пролёт → клипы геймплея в реальном времени →
 погода 2×2 → рассвет → три вида записок (`NOTE_PICK`, `NOTE_CROP` — по кадрам `out/trailer/notes-*.png`) →

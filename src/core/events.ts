@@ -43,6 +43,9 @@ export type GameEvents = {
   intro: (beat: "dark" | "lamp" | "found" | "gull" | "enter") => void
   /** Рукоять провернули на оборот. Шлёт `ui/crank.ts`; ловят audio (храповик), device (вибрация). */
   crank: (charge: number) => void
+  /** Сценарий ввода крутит рукоять (`InputScript.cranks`, трейлер): кадр жеста, `k` — доля 0…1, `phase` —
+   *  касание / ведение / отпустил. Шлёт `device/input.ts`; ловит `ui/crank.ts` (ведёт палец по кругу). */
+  crankScript: (k: number, phase: "start" | "move" | "end") => void
   /** Долго нет касаний — лампа тускнеет, подсказка, щелчок. Шлёт `ui/crank.ts`; ловит audio. */
   lampLow: () => void
   /** Рассвет: итог готов (`report` уже в `core/state.ts`). Шлёт `core/night.ts`; ловят ui, ai. */

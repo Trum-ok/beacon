@@ -68,6 +68,10 @@ export const glass = signal(0)
  *  пятно от наклона держится — дрожь телефона от свайпа не сбивает луч. */
 export const cranking = signal(false)
 
+/** Сценарий ввода разрешил убывание завода (окно `InputScript.cranks`, трейлер): пока `inputKind` =
+ *  `script`, завод убывает только при true. Пишет только `device/input.ts`; читает `ui/crank.ts`. */
+export const lampDrain = signal(false)
+
 /** Корабли этой ночи, порядок — порядок появления. Пишет только `scene/ships.ts`; читают HUD,
  *  `core/night.ts` (итог), ai. */
 export const fleet = signal<ShipInfo[]>([])

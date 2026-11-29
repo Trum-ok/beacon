@@ -4,7 +4,7 @@
 Системы и слушатели перечислены только в `src/boot.ts`.
 
 - `state.ts` — signal'ы ночи, у каждого указан единственный писатель (`daylight` — выводится: этап `dawn` или итог; утром луча и рукояти нет, скалы видны, корабли сами идут в гавань): `phase`, `stage`, `nightTime`,
-  `seed`, `weather`, `flash` (пишет `night.ts`); `spot`, `inputKind` (`device/input.ts`); `lamp`, `cranking`
+  `seed`, `weather`, `flash` (пишет `night.ts`); `spot`, `inputKind`, `lampDrain` (`device/input.ts`; `lampDrain` — сценарий разрешил убывание завода, окно `cranks`); `lamp`, `cranking`
   (`ui/crank.ts`); `loading` — загрузочный экран до проезда (`scene/intro.ts`); `glass` — стекло фонарной 0…1 (`scene/glass.ts`); `coach` — немые подсказки (`ui/coach.ts`); `marks` — их цели на экране (`scene/marks.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `viewport` (размер экрана) и из него `portrait` (`scene/world.ts`, system `Framing`); `report`, `best`
   (`night.ts`); `dawnNotes` (`ai/`).
 - `events.ts` — шина `bus` (`on/off/emit`) по карте `GameEvents` (у каждого события — кто шлёт и кто

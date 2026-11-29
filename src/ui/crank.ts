@@ -8,7 +8,9 @@
 // Завод — храповик только по часовой (как бежит точка-подсказка): ход против часовой не заводит, ручка
 // на нём стоит.
 // Касание рукояти забирает палец у сцены (`onTouchStart`) — пятно не прыгает.
-// Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` и утром (`daylight`, этап `dawn`) скрыта.
+// Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь) — кроме окна `cranks` сценария
+// (`lampDrain`, трейлер): там сценарий и крутит — `crankScript` ведёт палец по кругу, `[evt] crank touch x= y=`
+// каждый кадр жеста (пиксели экрана, для пальца в монтаже). Вне `phase` = `night` и утром (`daylight`, этап `dawn`) скрыта.
 // Подсказка (точка бежит по кругу вокруг барабана) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
 // Ниже `CRANK.low` барабан дышит — севшая лампа читается без текста. Пока палец на рукояти — `cranking`.
 // Долго не крутят (`SAY_AFTER` с без касаний) при севшей лампе или так и не крутили за запуск — над
@@ -16,7 +18,7 @@
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { cranking, daylight, inputKind, lamp, phase } from "../core/state"
+import { cranking, daylight, inputKind, lamp, lampDrain, phase } from "../core/state"
 import { C, ICON, SIZE, Shaded, TEXT, caps } from "./theme"
 
 /** px — рамка рукояти (зона пальца) и её центр; размеры барабана — по макету «Шпиль» на кадре 844×390. */
@@ -38,6 +40,8 @@ const ORBIT = 116
 /** px — ближе к центру угол пальца шумит, такие сдвиги не считаем. */
 const MIN_R = 6
 const TAU = Math.PI * 2
+/** рад — сценарий (`crankScript`) проводит палец на оборот и ещё столько. */
+const SCRIPT_OVER = 0.35
 
 /** Тёмная заливка барабана и «прорезь» зубьев — сказочно-синий лоции чуть светлее `C.navy`. */
 const DRUM = "rgba(9,22,46,0.92)"
@@ -122,7 +126,7 @@ class Crank extends System<"crank"> {
     if (hintOn.value) orbitT.value += dt
     if (low.value) breathT.value += dt
     if (nudging.value) shakeT.value += dt
-    if (inputKind.value === "script") return
+    if (inputKind.value === "script" && !lampDrain.value) return
     if (lamp.value > 0) lamp.value = Math.max(0, lamp.value - dt / CRANK.charge)
     idle += dt
     setSay(idle >= SAY_AFTER && !cranking.value && (low.value || !everCranked))
@@ -287,6 +291,47 @@ export const mountCrank = (scene: Scene): void => {
       return `translateX(${(t < 0.45 ? Math.sin((t / 0.45) * TAU * 2) * 5 * (1 - t / 0.45) : 0).toFixed(1)}px)`
     },
   })
+  /** Центр рукояти на экране, px. */
+  const center = (): [number, number] => {
+    const box = crank.getBoundingClientRect()
+    const [sw, sh] = scene.camera.displaySize
+    const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - MID
+    const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - BOTTOM - MID
+    return [cx, cy]
+  }
+  /** Ход пальца одного касания вокруг (`cx`, `cy`): ручка за пальцем, по часовой — завод. */
+  const turner = (cx: number, cy: number): ((x: number, y: number) => void) => {
+    let prev: number | null = null
+    return (x: number, y: number): void => {
+      const dx = x - cx
+      const dy = y - cy
+      if (Math.hypot(dx, dy) < MIN_R) {
+        prev = null
+        return
+      }
+      // экран: y вниз, поэтому рост угла `atan2` — ход по часовой
+      const a = Math.atan2(dy, dx)
+      if (prev === null) {
+        prev = a
+        return
+      }
+      const d = wrapPi(a - prev)
+      prev = a
+      // храповик: против часовой ручка стоит и не заводит
+      if (d <= 0) return
+      setArm((a * 180) / Math.PI + 90)
+      touched()
+      cranked()
+      lamp.value = Math.min(1, lamp.value + (d / TAU) * CRANK.perTurn)
+      turned += d
+      while (turned >= TAU) {
+        turned -= TAU
+        bus.emit("crank", lamp.value)
+        evt("crank", "charge=" + lamp.value.toFixed(2))
+        dial.animateTo({ transform: ["scale(1)", "scale(1.12)", "scale(1)"], duration: 260 })
+      }
+    }
+  }
   const widget = UIWidget(crank)
     .style({
       right: `max(comfort-right, ${RIGHT}px)`, bottom: `max(safe-bottom, ${BOTTOM}px)`,
@@ -296,40 +341,7 @@ export const mountCrank = (scene: Scene): void => {
       if (!active.value) return
       touched()
       cranking.value = true
-      const box = crank.getBoundingClientRect()
-      const [sw, sh] = scene.camera.displaySize
-      const cx = box ? box.left + box.width / 2 : (sw > 0 ? sw : 844) - RIGHT - MID
-      const cy = box ? box.top + box.height / 2 : (sh > 0 ? sh : 390) - BOTTOM - MID
-      let prev: number | null = null
-      const step = (x: number, y: number): void => {
-        const dx = x - cx
-        const dy = y - cy
-        if (Math.hypot(dx, dy) < MIN_R) {
-          prev = null
-          return
-        }
-        // экран: y вниз, поэтому рост угла `atan2` — ход по часовой
-        const a = Math.atan2(dy, dx)
-        if (prev === null) {
-          prev = a
-          return
-        }
-        const d = wrapPi(a - prev)
-        prev = a
-        // храповик: против часовой ручка стоит и не заводит
-        if (d <= 0) return
-        setArm((a * 180) / Math.PI + 90)
-        touched()
-        cranked()
-        lamp.value = Math.min(1, lamp.value + (d / TAU) * CRANK.perTurn)
-        turned += d
-        while (turned >= TAU) {
-          turned -= TAU
-          bus.emit("crank", lamp.value)
-          evt("crank", "charge=" + lamp.value.toFixed(2))
-          dial.animateTo({ transform: ["scale(1)", "scale(1.12)", "scale(1)"], duration: 260 })
-        }
-      }
+      const step = turner(...center())
       step(ev.clientX, ev.clientY)
       ev.track({
         claim: true,
@@ -353,6 +365,27 @@ export const mountCrank = (scene: Scene): void => {
     introOn.value = !everCranked
     setSay(false)
     setArm(armDeg)
+  })
+  // сценарий крутит (трейлер): палец по кругу набалдашника от верха по часовой, оборот с запасом
+  // `SCRIPT_OVER` — полный оборот точно засчитан
+  let scriptStep: ((x: number, y: number) => void) | null = null
+  bus.on("crankScript", (k, ph) => {
+    if (!active.value) return
+    const [cx, cy] = center()
+    if (ph === "start") {
+      touched()
+      cranking.value = true
+      scriptStep = turner(cx, cy)
+    }
+    const a = -Math.PI / 2 + k * (TAU + SCRIPT_OVER)
+    const x = cx + Math.cos(a) * ARM
+    const y = cy + Math.sin(a) * ARM
+    evt("crank", "touch", "x=" + x.toFixed(0), "y=" + y.toFixed(0))
+    scriptStep?.(x, y)
+    if (ph === "end") {
+      cranking.value = false
+      scriptStep = null
+    }
   })
   bus.on("resume", () => touched())
   bus.on("lampLow", () => {

@@ -11,7 +11,8 @@
 //
 // Кроме прицела источник отдаёт жесты кадра (`Gesture`): мах (протирка стекла, #90). Палец распознаёт
 // его сам (пороги — `GLASS`), сценарий — по кадрам `wipes`, наклон жестов не даёт. `Input` шлёт их на
-// шину (`wipe`) только в ночи. Тапа нет: на сигнал корабля отвечает луч (`scene/ships.ts`).
+// шину (`wipe`) только в ночи. Сценарий ещё может крутить рукоять (`cranks`: `lampDrain` и `crankScript` на
+// шину — палец ведёт `ui/crank.ts`). Тапа нет: на сигнал корабля отвечает луч (`scene/ships.ts`).
 // Зоны жестов — `device/README.md`.
 //
 // Сценарий включает клавиша: `Digit1`…`Digit9` — сценарий из `SCRIPTS` по номеру, `Digit0` — назад к
@@ -20,7 +21,7 @@ import { clock, Clock } from "../core/clock"
 import { BAY, FINGER, GLASS, LAMP, SMOOTH, SPOT, spotHalfWidth, TILT } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
-import { inputKind, phase, spot, type InputKind } from "../core/state"
+import { inputKind, lampDrain, phase, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
 import { deadzone, gravTilt, headingOf, startMotion, wrapDeg } from "./tilt"
 import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
@@ -48,7 +49,7 @@ export interface AimSource {
 
 /** Сценарий ввода — записанная ночь для тестов и видео. Ключевые кадры прицела интерполируются
  *  линейно; кадры — от старта ночи, шаг часов фиксированный (`clock.setFixedStep(1 / fps)`).
- *  Пока `inputKind` = `script`, завод лампы не убывает (`ui/crank.ts`). */
+ *  Пока `inputKind` = `script`, завод лампы не убывает (`ui/crank.ts`) — кроме окон `cranks` (`lampDrain`). */
 export type InputScript = {
   name: string
   seed: number
@@ -56,6 +57,10 @@ export type InputScript = {
   aim: { f: number; u: number; v: number }[]
   /** Махи по стеклу (протирка, #90): кадр каждого маха. */
   wipes?: { f: number }[]
+  /** Завод рукояти (трейлер): с кадра `from` завод убывает, как в игре (`CRANK.charge`), с кадра `f` —
+   *  круговой свайп по рукояти на `frames` кадров (оборот по часовой с запасом), после него завод снова не
+   *  убывает. Без `cranks` (все прочие сценарии) — лампа не гаснет всю ночь. */
+  cranks?: { from: number; f: number; frames: number }[]
   /** Каждый кадр — `[evt] aim …`: прицел, наклон телефона, которому он равен, и пятно (видео). */
   logAim?: boolean
 }
@@ -600,6 +605,17 @@ class ScriptSource implements AimSource {
     for (const w of this.script.wipes ?? []) if (w.f > from && w.f <= f) out.push({ kind: "wipe" })
     return out
   }
+  /** Завод в этом кадре (`cranks`): убывает ли лампа и кадр жеста по рукояти (`k` 0…1), если он идёт. */
+  crank(): { drain: boolean; touch: { k: number; phase: "start" | "move" | "end" } | null } {
+    const f = clock.frame - this.base
+    for (const c of this.script.cranks ?? []) {
+      const end = c.f + c.frames
+      if (f < c.from || f > end) continue
+      if (f < c.f) return { drain: true, touch: null }
+      return { drain: f < end, touch: { k: (f - c.f) / c.frames, phase: f === c.f ? "start" : f === end ? "end" : "move" } }
+    }
+    return { drain: false, touch: null }
+  }
   read(): Aim | null {
     const keys = this.script.aim
     if (keys.length === 0) return null
@@ -713,6 +729,7 @@ export class Input extends System<"input"> {
     if (this.source === next) return
     this.source?.stop()
     this.source = next
+    lampDrain.value = false
     inputKind.value = next.kind
     evt("input", next.kind + (next instanceof ScriptSource ? " " + next.script.name : ""))
     await next.start()
@@ -742,6 +759,12 @@ export class Input extends System<"input"> {
     this.follow(dt, !scripted)
     const gs = this.source.gestures?.() ?? []
     if (phase.value === "night") for (const g of gs) this.gesture(g)
+    if (this.source instanceof ScriptSource) {
+      const c = this.source.crank()
+      const drain = c.drain && phase.value === "night"
+      if (lampDrain.value !== drain) lampDrain.value = drain
+      if (c.touch && phase.value === "night") bus.emit("crankScript", c.touch.k, c.touch.phase)
+    }
     if (a && this.source instanceof ScriptSource && this.source.script.logAim) logAim(a)
   }
 

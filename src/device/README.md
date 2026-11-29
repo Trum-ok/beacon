@@ -90,6 +90,10 @@
   пятно — для разработки терпимо; медленное ведение не мах.
 - Сценарий: `wipes: { f }[]` в `InputScript` — по кадрам от старта ночи; наклон
   жестов не даёт.
+- Рукоять сценарием (только `trailer`, `video/trailer.ts`): `cranks: { from, f, frames }[]` — с кадра `from`
+  `lampDrain` = true и завод убывает как в игре, с кадра `f` на `frames` кадров `Input` шлёт `crankScript(k,
+  phase)` — `ui/crank.ts` ведёт палец по кругу набалдашника (оборот по часовой с запасом) и пишет `[evt] crank
+  touch x=<px> y=<px>`; после жеста `lampDrain` снова false. Прочие сценарии `cranks` не задают — лампа не гаснет.
 
 Лог: `[evt] wipe n=<номер маха за ночь>`. Вибрация: `reply` — `medium`, `wipe` — `soft` (`haptics.ts`).
 
