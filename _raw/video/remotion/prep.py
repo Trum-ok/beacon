@@ -79,6 +79,7 @@ def main() -> None:
     b_shots, b_events = parse(OUT / "bridge.log")
     load = sorted(p.name for p in (OUT / "bridge").glob("l*.png"))
     bridge = sorted(p.name for p in (OUT / "bridge").glob("b*.png"))
+    est = sorted(p.name for p in (OUT / "bridge").glob("e*.png"))  # общий план к фонарю, 15 снимков/с
     b_app = b_shots[len(load):len(load) + len(bridge)]
     t_shots, t_events = parse(OUT / "trailer.log")
     wins = json.loads((OUT / "trailer.windows.json").read_text())
@@ -127,25 +128,27 @@ def main() -> None:
 
     # 1. заставка — загрузка без подсказок
     shots(["bridge/" + f for f in load], rt(len(load)))
-    # 2. мостик — до входа в комнату (план ночи — уже не нужен)
+    # 2. мостик — до выхода из рубки, потом общий план камерой к фонарю (вместо пролёта за чайкой)
     b0 = at
-    blen = rt(len(bridge)) - 30
-    shots(["bridge/" + f for f in bridge], blen)
+    shots(["bridge/" + f for f in bridge], rt(len(bridge)))
+    shots(["bridge/" + f for f in est], rt(len(est), 0.75), 0.75)
     loops.append({"from": b0, "to": at, "file": snd("ambient-sea"), "volume": vol("ambient-sea") * 0.8})
     sounds(b_events, b_app, b0)
     play = next((i for i, a in enumerate(b_app) if a >= next(f for f, t in b_events if t.startswith("intro play"))), 0)
     titles.append({"from": b0 + rt(play) + 18, "to": b0 + rt(play) + 120, "text": "Ночь. Туман. Курс — на ощупь", "kind": "big"})
     music0 = at
 
-    # 3. экран-объяснение поверх медленного пролёта
-    ex = {"t": "explain", "at": at, "len": 270, "frames": take(win["w-calm"]["files"], 270, 0.45), "lines": LINES}
+    # 3. экран-объяснение: из фонарной комнаты луч плавно ведёт к гавани (пролог `sweep`)
+    xs = win["x-sweep"]["files"]
+    ex = {"t": "explain", "at": at, "len": rt(len(xs)), "frames": take(xs, rt(len(xs))), "lines": LINES}
     segs.append(ex)
-    at += 270
+    loops.append({"from": at, "to": at + ex["len"], "file": snd("ambient-sea"), "volume": vol("ambient-sea") * 0.7})
+    at += ex["len"]
 
     # 4. пролёты по локациям
     t0 = at
-    for name in ("f-high", "f-village"):  # ночной облёт башни и скалы — слабые (башни ночью нет, буи бликуют)
-        shots(win[name]["files"], rt(len(win[name]["files"])))
+    for name in ("f-high", "f-tower", "f-village"):  # шаг с камерой — 4 кадра: 15 снимков/с
+        shots(win[name]["files"], rt(len(win[name]["files"]), 0.75), 0.75)
     titles.append({"from": t0 + 10, "to": at - 10, "text": "весь залив — 3D-сцена на LeCodes: свет, туман, вода", "kind": "tech"})
 
     # 5. геймплей в реальном времени: телефон в руках, звук событий
@@ -159,16 +162,18 @@ def main() -> None:
     clips = [
         ("g-lit", "наклоняешь телефон — луч ведёт корабль · device.motion"),
         ("g-dock", "в гавани — колокол, огни и вибрация"),
-        ("g-wreck", "не успел — крушение, команда уходит на шлюпке"),
+        ("g-wreck", "не успел — корабль на скалах, но команда цела"),
         ("g-bolt", "шторм: молния на миг показывает весь залив"),
     ]
     for name, text in clips:
         w = win[name]
-        n = rt(len(w["files"]))
+        sp = 0.75 if name == "g-wreck" else 1.0  # крушение — крупный план камерой ролика, без телефона
+        n = rt(len(w["files"]), sp)
         s0 = at
-        s = shots(w["files"], n)
-        s["phone"] = [phone_for(w["app"])[min(len(w["app"]) - 1, int(i * RATE / FPS))] for i in range(n)]
-        sounds(t_events, w["app"], s0)
+        s = shots(w["files"], n, sp)
+        if name != "g-wreck":
+            s["phone"] = [phone_for(w["app"])[min(len(w["app"]) - 1, int(i * RATE / FPS))] for i in range(n)]
+        sounds(t_events, w["app"], s0, sp)
         loops.append({"from": s0, "to": at, "file": snd("ambient-sea"), "volume": vol("ambient-sea"), "fade": 6})
         if name == "g-bolt":
             loops.append({"from": s0, "to": at, "file": snd("ambient-rain"), "volume": vol("ambient-rain"), "fade": 6})
@@ -185,10 +190,9 @@ def main() -> None:
     sounds([(f, t) for f, t in t_events if "thunder" in t], storm["app"], at, 0.6)
     at += glen
 
-    # 7. рассвет: пролёты и итог
+    # 7. рассвет одним планом: родной пролёт финала из фонарной комнаты к пейзажу
     d0 = at
-    for name in ("f-dawn-village", "f-dawn-tower"):
-        shots(win[name]["files"], rt(len(win[name]["files"])))
+    shots(win["d-dawn"]["files"], rt(len(win["d-dawn"]["files"])))
     loops.append({"from": d0, "to": at, "file": snd("gulls"), "volume": 0.4})
     titles.append({"from": d0 + 10, "to": d0 + 110, "text": "Рассвет", "kind": "big"})
     titles.append({"from": d0 + 110, "to": at - 6, "text": f"спасено {sv} из {of} — проигрыша нет, ночь всегда кончается рассветом", "kind": "tech"})
@@ -201,7 +205,7 @@ def main() -> None:
     at += 240
 
     # 9. карточка
-    segs.append({"t": "card", "at": at, "len": 4 * FPS})
+    segs.append({"t": "card", "at": at, "len": 4 * FPS, "bg": "bridge/" + load[-1]})
     at += 4 * FPS
 
     # подложка: музыка темы от объяснения до конца

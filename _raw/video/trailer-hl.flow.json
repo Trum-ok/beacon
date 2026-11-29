@@ -8,10 +8,17 @@
     {"tap": "loading", "expect": {"log": "[evt] intro play"}},
     {"frames": 980, "expect": {"log": "[evt] intro end"}},
     {"frames": 20},
+    {"keyDown": "Digit9"},
+    {"keyUp": "Digit9"},
+    {"frames": 1, "expect": {"log": "[evt] input script sweep"}},
+    {"key": "F7", "ms": 16},
+    {"frames": 600},
+    {"key": "F7", "ms": 16},
     {"keyDown": "Digit8"},
     {"keyUp": "Digit8"},
     {"frames": 1, "expect": {"log": "[evt] input script trailer"}},
     {"frames": 9400, "expect": {"log": "[evt] dawn saved="}},
-    {"frames": 240, "expect": {"log": "[ai] dawn notes=", "node": "dawn-note-0"}, "screenshot": "hl-dawn.png"}
+    {"frames": 700, "expect": {"log": "[evt] finale land"}},
+    {"frames": 30, "expect": {"log": "[ai] dawn notes=", "node": "dawn-note-0"}}
   ]
 }

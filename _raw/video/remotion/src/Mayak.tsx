@@ -9,7 +9,7 @@ type Shots = Base & { t: "shots"; frames: string[]; phone?: ([number, number] | 
 type Explain = Base & { t: "explain"; frames: string[]; lines: string[] }
 type Grid = Base & { t: "grid"; heading: string; panels: { frames: string[]; label: string; sub: string }[] }
 type Notes = Base & { t: "notes"; heading: string; sub: string; cards: { src: string; crop: [number, number, number, number]; label: string }[] }
-type Card = Base & { t: "card" }
+type Card = Base & { t: "card"; bg?: string }
 export type Seg = Shots | Explain | Grid | Notes | Card
 
 export interface Plan {
@@ -90,8 +90,9 @@ const ExplainView: React.FC<{ s: Explain; f: number; w: number; h: number }> = (
   const step = Math.floor((s.len - 30) / s.lines.length)
   return (
     <>
-      <Game src={pick(s.frames, f)} w={w} h={h} dim={0.55} />
-      <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 34 }}>
+      <Game src={pick(s.frames, f)} w={w} h={h} dim={0.32} />
+      <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(6,12,32,0.7), rgba(6,12,32,0.35) 45%, rgba(6,12,32,0) 62%)" }} />
+      <AbsoluteFill style={{ alignItems: "center", justifyContent: "flex-start", paddingTop: 150, flexDirection: "column", gap: 26 }}>
         {s.lines.map((line, i) => {
           const a = rise(f, 10 + i * step, 16)
           const first = i === 0
@@ -174,12 +175,15 @@ const NotesView: React.FC<{ s: Notes; f: number; w: number; h: number }> = ({ s,
   )
 }
 
-const CardView: React.FC<{ f: number }> = ({ f }) => (
-  <AbsoluteFill style={{ background: C.bg, alignItems: "center", justifyContent: "center", opacity: rise(f, 0, 20) }}>
-    <div style={{ color: C.paper, fontSize: 200, fontWeight: 700, letterSpacing: 18 }}>МАЯК</div>
-    <div style={{ color: C.amber, fontSize: 46, letterSpacing: 10, marginTop: -10 }}>НОЧЬ У ЗАЛИВА</div>
-    <div style={{ color: C.paper, fontSize: 44, marginTop: 60 }}>Наклоняй телефон — луч пойдёт следом</div>
-    <div style={{ color: C.muted, fontSize: 34, marginTop: 28 }}>Сделано на LeCodes · в LeStore</div>
+/** Финал: логотип как на заставке (последний её кадр — знак МАЯК горит, маяк на мысу светит), под ним текст. */
+const CardView: React.FC<{ s: Card; f: number; w: number; h: number }> = ({ s, f, w, h }) => (
+  <AbsoluteFill style={{ background: C.bg, opacity: rise(f, 0, 20) }}>
+    {s.bg ? <Game src={s.bg} w={w} h={h} /> : null}
+    <div style={{ position: "absolute", left: 0, right: 0, top: h * 0.64, textAlign: "center", opacity: rise(f, 18, 18) }}>
+      <div style={{ color: C.amber, fontSize: 46, letterSpacing: 10 }}>НОЧЬ У ЗАЛИВА</div>
+      <div style={{ color: C.paper, fontSize: 48, marginTop: 22, textShadow: "0 3px 18px rgba(0,0,0,0.75)" }}>Наклоняй телефон — луч пойдёт следом</div>
+      <div style={{ color: C.muted, fontSize: 34, marginTop: 18 }}>Сделано на LeCodes · в LeStore</div>
+    </div>
   </AbsoluteFill>
 )
 
@@ -194,7 +198,7 @@ const SegView: React.FC<{ s: Seg; f: number; w: number; h: number }> = ({ s, f, 
     case "notes":
       return <NotesView s={s} f={f} w={w} h={h} />
     case "card":
-      return <CardView f={f} />
+      return <CardView s={s} f={f} w={w} h={h} />
   }
 }
 
