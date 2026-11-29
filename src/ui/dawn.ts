@@ -157,6 +157,16 @@ export const mountDawn = (scene: Scene): void => {
   }
   const fill = { position: "absolute" as const, top: 0, left: 0, right: 0, bottom: 0 }
 
+  // анимации внутри итога (лист улетает, ярлык, вспышка «Ещё ночь», бумажка «на стену») — на «Ещё ночь»
+  // их замораживаем: ни одна не должна менять картинку, пока итог гаснет
+  const fx: Animation[] = []
+  /** «Ещё ночь» нажата, итог гаснет: листание и «на стену» больше не отзываются. */
+  let fading = false
+  const play = (a: Animation): void => {
+    fx.push(a)
+    if (fx.length > 8) fx.shift()
+  }
+
   // ушедший лист: летит поверх в сторону и гаснет — «под низ стопки»
   const flying = UIColumn(() => (leaving.value === null ? [] : [sheet(leaving.value)])).style({
     ...fill, opacity: 0, pointerEvents: "none", boxShadow: SHEET_SHADOW,
@@ -164,14 +174,14 @@ export const mountDawn = (scene: Scene): void => {
 
   const turn = (fromX = 0): void => {
     const n = total()
-    if (n < 2) return
+    if (fading || n < 2) return
     const was = top()
     const next = (was + 1) % n
     leaving.value = was
     sheetAt.value = next
     bus.emit("page", next, n)
     evt("page", "i=" + next, "n=" + n)
-    flying.animateTo({
+    play(flying.animateTo({
       opacity: [1, 1, 0.85, 0],
       transform: [
         `translate(${fromX}px, 0px) rotate(${(fromX / 40).toFixed(1)}deg) scale(1)`,
@@ -180,15 +190,15 @@ export const mountDawn = (scene: Scene): void => {
         "translate(-40px, 14px) rotate(-3deg) scale(0.92)",
       ],
       duration: FLIP_MS, easing: "outCubic",
-    })
-    tab.animateTo({ transform: ["translateX(0px)", "translateX(5px)", "translateX(0px)"], duration: 280, easing: "outBack" })
+    }))
+    play(tab.animateTo({ transform: ["translateX(0px)", "translateX(5px)", "translateX(0px)"], duration: 280, easing: "outBack" }))
     if (next === n - 1) {
       // последний лист: «Ещё ночь» вспыхивает янтарём — дальше читать нечего, пора в новую ночь
-      again.animateTo({
+      play(again.animateTo({
         transform: ["scale(1)", "scale(1.12)", "scale(1)", "scale(1.08)", "scale(1)"],
         opacity: [1, 0.55, 1, 0.7, 1],
         duration: 1400, easing: "inOutSine",
-      })
+      }))
     }
   }
 
@@ -209,7 +219,7 @@ export const mountDawn = (scene: Scene): void => {
       .named(`dawn-note-${t}`)
       .style({ ...fill, flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", boxShadow: SHEET_SHADOW, overflow: "hidden" })
       .onTouchStart((ev) => {
-        if (total() < 2) return
+        if (fading || total() < 2) return
         const x0 = ev.clientX
         const dxOf = (x: number) => Math.min(0, x - x0)
         const follow = (dx: number) => { node.style.transform = `translate(${dx.toFixed(0)}px, 0px) rotate(${(dx / 40).toFixed(1)}deg)` }
@@ -313,12 +323,12 @@ export const mountDawn = (scene: Scene): void => {
     .named("pin-notes")
     .style({ height: 44, px: 6, justifyContent: "center", alignItems: "center" })
     .onClick(() => {
-      if (pinned.value || !hasNotes()) return
+      if (fading || pinned.value || !hasNotes()) return
       pinned.value = true
       bus.emit("pin")
       // отклик в ту же секунду: надпись вспыхивает, бумажка записки улетает вверх — к стене фонарной
-      pin.animateTo({ transform: ["scale(1)", "scale(1.1)", "scale(1)"], duration: 360, easing: "outBack" })
-      paper.animateTo({
+      play(pin.animateTo({ transform: ["scale(1)", "scale(1.1)", "scale(1)"], duration: 360, easing: "outBack" }))
+      play(paper.animateTo({
         opacity: [0, 1, 1, 0],
         transform: [
           "translate(0px, 0px) rotate(-6deg) scale(1)",
@@ -327,7 +337,7 @@ export const mountDawn = (scene: Scene): void => {
           "translate(26px, -150px) rotate(22deg) scale(0.45)",
         ],
         duration: 1000, easing: "outCubic",
-      })
+      }))
     })
   // бумажка-записка: листок со строчками, прячется за кнопкой до нажатия
   const line = (w: number) => UIBox().style({ width: w, height: 1.5, bgColor: "rgba(43,42,58,0.45)", mt: 3 })
@@ -373,10 +383,33 @@ export const mountDawn = (scene: Scene): void => {
   const graceOver = signal(false)
   let revealed = false
   const grace = Timeline({ clock: "game" }).call(NOTES_GRACE_MS, () => { graceOver.value = true })
-  // «Ещё ночь»: итог гаснет, пока камера летит к фонарю — к вспышке экран уже чистый
-  const hide = Timeline({ clock: "game" }).add(panel, { opacity: [1, 0], duration: AWAY_MS })
+  // «Ещё ночь»: итог гаснет, пока камера летит к фонарю — к вспышке экран уже чистый. Одно затухание до нуля,
+  // и до следующего `dawn` итог не возвращается: проявление (`showScore` / `showRest`), ожидание записок и
+  // анимации внутри итога (`fx`) замирают, прозрачность панели пишем сами и только вниз, а погасшую панель
+  // снимаем из раскладки (`away`) — ничего из пролёта её уже не покажет
+  const away = signal(false)
+  let awayOpacity = 1
+  const hide = Timeline({ clock: "game" })
+    .animate({ from: 1, to: 0, duration: AWAY_MS, easing: "inOutSine", onUpdate: (v: number) => {
+      awayOpacity = Math.min(awayOpacity, Math.max(0, v))
+      panel.style.opacity = awayOpacity
+    } })
+    .call(AWAY_MS, () => {
+      awayOpacity = 0
+      panel.style.opacity = 0
+      away.value = true
+      evt("summary", "away")
+    })
+  /** Замершие на «Ещё ночь» анимации листов и кнопок: доигрываем до конца на следующем `dawn`. */
+  let frozen: Animation[] = []
   bus.on("again", () => {
+    if (fading) return
+    fading = true
+    for (const a of [showScore, showRest, grace, ...fx]) a.pause()
+    frozen = fx.splice(0)
+    // отклик на касание — только масштабом, прозрачность кнопки не трогаем
     again.animateTo({ transform: ["scale(1)", "scale(1.08)", "scale(1)"], duration: 300, easing: "outBack" })
+    awayOpacity = 1
     hide.play()
   })
   // рекорд до ночи: `core/night.ts` пишет новый `best` раньше события `dawn`
@@ -395,6 +428,11 @@ export const mountDawn = (scene: Scene): void => {
     grace.cancel()
     showRest.cancel()
     hide.cancel()
+    for (const a of frozen) a.finish()
+    frozen = []
+    fading = false
+    away.value = false
+    awayOpacity = 1
     panel.style.opacity = 1
     for (const x of [after, veil]) x.style.opacity = 0
     showScore.play()
@@ -409,7 +447,7 @@ export const mountDawn = (scene: Scene): void => {
   // `revealed ||` первым после первой ночи не следил ни за чем — со второй ночи стопка не появлялась (#170)
   effect(() => {
     const ready = landed.value && (!!dawnNotes.value || graceOver.value)
-    if (revealed || !ready) return
+    if (revealed || !ready || fading) return
     revealed = true
     for (const x of [after, veil]) x.style.opacity = 0
     shown.value = true
@@ -418,7 +456,7 @@ export const mountDawn = (scene: Scene): void => {
 
   const widget = UIWidget(panel).named("dawn").style({
     top: 0, left: 0, right: 0, bottom: 0,
-    display: () => (phase.value === "dawn" ? "flex" : "none"),
+    display: () => (phase.value === "dawn" && !away.value ? "flex" : "none"),
   })
   scene.widgets.append(widget)
 }
