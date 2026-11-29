@@ -1,10 +1,11 @@
 // Судовой журнал корабля для записки на рассвете (#131): что с ним было за ночь и когда — из настоящих
 // событий шины (`ship`, `warn`, `reply`) со временем `nightTime` и этапом `stage`. Ядро не трогает:
 // подписывается сам (из `ui/dawn.ts`), сбрасывается на `night`. Время ночи переводится в часы на
-// циферблате (`clockOf`): ночь 0…160 с — 22:40…04:40.
+// циферблате (`clockOf`): ночь от старта до рассвета (`STAGES`) — 22:40…04:40.
 import { bus } from "../core/events"
 import type { Stage } from "../core/events"
 import type { ShipState } from "../core/report"
+import { STAGES } from "../core/night"
 import { fleet, nightTime, stage } from "../core/state"
 
 /** Что случилось с кораблём: `enter` — появился у горизонта, `lit` / `lost` — луч нашёл / потерял,
@@ -12,11 +13,13 @@ import { fleet, nightTime, stage } from "../core/state"
 export type LogKind = "enter" | "lit" | "lost" | "warn" | "reply" | "docked" | "wrecked"
 export type LogEntry = { t: number; kind: LogKind; stage: Stage }
 
-/** Часы на циферблате: начало ночи и минут на секунду ночи (160 с → 6 ч, рассвет в 04:40). */
+/** Часы на циферблате: начало ночи и минут на секунду ночи (старт…рассвет → 6 ч, рассвет в 04:40). */
+const DAWN_AT = STAGES.find((r) => r.stage === "dawn")?.from ?? 120
 const CLOCK_FROM = 22 * 60 + 40
-const CLOCK_PER_S = 360 / 160
+const CLOCK_PER_S = 360 / DAWN_AT
 
 /** «0:24», «23:05» — время ночи `t` (с) на часах смотрителя; `pad` — с ведущим нулём («04:40»). */
+export { DAWN_AT }
 export const clockOf = (t: number, pad = false): string => {
   const m = Math.round(CLOCK_FROM + Math.max(0, t) * CLOCK_PER_S) % (24 * 60)
   const h = Math.floor(m / 60)

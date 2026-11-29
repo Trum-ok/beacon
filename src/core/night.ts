@@ -1,4 +1,4 @@
-// Ночь — одна дуга ~3 мин: этапы по таймеру, погода, моменты молний, рассвет и итог.
+// Ночь — одна дуга ~2,5 мин: этапы по таймеру, погода, моменты молний, рассвет и итог.
 // Единственный писатель `phase`, `stage`, `nightTime`, `seed`, `weather`, `flash`, `report`, `best`
 // (`core/state.ts`). Кораблями не управляет: только читает `fleet` для итога.
 import { Clock, clock, setSpeed, speed } from "./clock"
@@ -8,17 +8,18 @@ import { loadSave, writeSave } from "./save"
 import { best, fleet, flash, nightTime, phase, report, seed, stage, weather } from "./state"
 
 /** Этапы ночи по порядку: с какой секунды начинается и сколько кораблей на заливе одновременно.
- *  Числа — стартовые (docs/DESIGN.md, «Ночь — одна дуга»), подбираем на плейтесте. */
+ *  Числа — стартовые (docs/DESIGN.md, «Ночь — одна дуга»), подбираем на плейтесте. Дождь и шторм
+ *  укорочены на плейтесте 29.11 (было 45 и 55 с): слишком тяжело и долго до рассвета. */
 export const STAGES: { stage: Stage; from: number; ships: number }[] = [
   { stage: "calm", from: 0, ships: 1 },
   { stage: "fog", from: 30, ships: 2 },
   { stage: "rain", from: 60, ships: 2 },
-  { stage: "storm", from: 105, ships: 3 },
-  { stage: "dawn", from: 160, ships: 0 },
+  { stage: "storm", from: 85, ships: 3 },
+  { stage: "dawn", from: 120, ships: 0 },
 ]
 
 /** Длина ночи, с: на этой секунде — рассвет. */
-export const NIGHT_LENGTH = 180
+export const NIGHT_LENGTH = 140
 
 /** Погода каждого этапа (куда плавно идёт `weather`). Каждый этап добавляет одну силу:
  *  туман → скалы прячутся, дождь → течение, шторм → ветер и молнии, рассвет — всё стихает.

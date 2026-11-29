@@ -17,8 +17,8 @@ export const SEA = {
    *  гуще — сцены ближе, по бокам залива. */
   plan: [
     { stage: "calm", at: [10, 15], kinds: ["breach"], x: [20, 30], z: [-64, -76] },
-    { stage: "rain", at: [66, 74], kinds: ["spout", "dolphins"], x: [16, 24], z: [-38, -48] },
-    { stage: "rain", at: [88, 98], kinds: ["spout", "dolphins"], x: [16, 24], z: [-38, -48] },
+    { stage: "rain", at: [62, 67], kinds: ["spout", "dolphins"], x: [16, 24], z: [-38, -48] },
+    { stage: "rain", at: [74, 77], kinds: ["spout", "dolphins"], x: [16, 24], z: [-38, -48] },
   ] as { stage: Stage; at: number[]; kinds: Kind[]; x: number[]; z: number[] }[],
   /** Кит: прыжок — длительность в воздухе, с; высота, м; спина с фонтаном — с до нырка, длительность нырка. */
   breach: { time: 3.8, height: 10, drift: 7 },

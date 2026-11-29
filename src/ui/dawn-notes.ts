@@ -4,7 +4,7 @@
 // не каждую ночь). Текст записки — от ИИ или заготовка (`dawnNotes`); форма — детерминированно от сида.
 import type { NightReport } from "../core/report"
 import { C, FONT, TRACK, W, caps } from "./theme"
-import { clockOf, shipLog, type LogEntry } from "./shiplog"
+import { clockOf, DAWN_AT, shipLog, type LogEntry } from "./shiplog"
 
 export type NoteForm = "log" | "tele" | "kid"
 type Ship = NightReport["ships"][number]
@@ -393,7 +393,7 @@ export const noteSheet = (n: Note, form: NoteForm, r: NightReport | null): UINod
     return UIColumn(
       UIRow(
         UIText("ТЕЛЕГРАММА").style({ fontFamily: FONT, fontSize: 20, fontWeight: W.bold, letterSpacing: "0.2em", color: C.ink }),
-        UIText(clockOf(end?.t ?? 160, true)).style({ fontFamily: FONT, fontSize: 15, color: C.amberInk }),
+        UIText(clockOf(end?.t ?? DAWN_AT, true)).style({ fontFamily: FONT, fontSize: 15, color: C.amberInk }),
       ).style({
         justifyContent: "space-between", alignItems: "flex-end", pb: 5,
         borderBottomWidth: 1, borderColor: "rgba(90,60,30,0.3)",

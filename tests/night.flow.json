@@ -8,7 +8,7 @@
     { "frames": 10, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "night-start.png" },
     { "tap": "start", "expect": { "log": "[evt] stage calm", "notText": "Держи телефон перед собой — ты светишь" } },
     { "frames": 75, "expect": { "node": "hud-docked", "text": "ТИХО" }, "screenshot": "night-hud.png" },
-    { "frames": 1, "expect": { "node": "hud-dawn", "text": "2:" } },
+    { "frames": 1, "expect": { "node": "hud-dawn", "text": "1:" } },
     { "frames": 1, "expect": { "node": "hud-weather", "text": "ТИХО" } },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 1, "expect": { "log": "[evt] stage fog" } },

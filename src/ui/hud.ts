@@ -232,7 +232,7 @@ export const mountHud = (scene: Scene): void => {
   })
 
   // ——— правый верх: погода словом и минуты до рассвета ———
-  const dawnAt = STAGES.find((r) => r.stage === "dawn")?.from ?? 160
+  const dawnAt = STAGES.find((r) => r.stage === "dawn")?.from ?? 120
   // `nightTime` пишется каждый кадр — привязки читают квантованные срезы, они меняются редко
   const secLeft = computed(() => Math.ceil(Math.max(0, dawnAt - nightTime.value)))
   const word = weatherWord(() => caps(WEATHER[stage.value]), () => stage.value, SIZE.label, false, {
