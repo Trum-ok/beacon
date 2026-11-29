@@ -1063,6 +1063,8 @@ export class Intro extends System<"intro"> {
   /** После пролога: лодка идёт к воротам, за ними — к своему месту у пирса и стоит там всю ночь (и на
    *  повторах); чайка сидит, на старте ночи улетает. */
   private after(): void {
+    // ролик (#103): камера ролика снаружи (F8) — берег, остров и башня видны, как в прологе
+    this.shore.outside(VIDEO.outside)
     const dt = Time.dt
     if (this.sail.on) this.sailStep(dt)
     const p = this.perch

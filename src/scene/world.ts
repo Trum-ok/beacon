@@ -6,6 +6,7 @@
 import { LAMP } from "../core/controls"
 import { evt, type Stage } from "../core/events"
 import { viewport } from "../core/state"
+import { VIDEO } from "../core/video"
 import { coast } from "./coast"
 
 /** Параметры тумана (тип `FogOptions` SDK не глобальный). */
@@ -65,6 +66,15 @@ export const ATMOS: Record<Stage, Atmos> = {
     moonLux: 50000, env: 12000, moon: [255, 214, 176], temperature: 0.3, exposure: 0.15, moonShow: 0.35,
     mist: [241, 193, 165], veil: 1,
   },
+}
+
+/** Только ролик (`VIDEO.dark`, #103): «тихо» заметно темнее — залив без луча тёмный, маяк нужен; огни
+ *  кораблей, окна деревни и луч (HDR, bloom) читаются. Всё ещё сказочно-синяя ночь, не чёрная. Подменяет
+ *  `ATMOS.calm` в `createWorld` — до того, как его прочтут погода, берег, деревня и облака. */
+const CALM_DARK: Atmos = {
+  zenith: [5, 10, 34], horizon: [52, 72, 124], water: [12, 30, 66], fog: [34, 52, 98],
+  moonLux: 3800, env: 3600, moon: [150, 176, 228], temperature: -0.25, exposure: -0.3, moonShow: 0.8,
+  mist: [64, 86, 146], veil: 1,
 }
 
 /** Цвет воды при создании сетки (дальше его ведёт атмосфера этапа, `weather.ts`). */
@@ -568,6 +578,7 @@ const lanternRoom = (scene: Scene): void => {
 
 /** Создаёт ночную сцену: небо, луна, туман, постобработка, фонарная комната, камера. Открывает `src/boot.ts`. */
 export const createWorld = (): Scene => {
+  if (VIDEO.dark) Object.assign(ATMOS.calm, CALM_DARK)
   const a = ATMOS.calm
   const scene = new Scene({
     // 3D в 0,75 разрешения (UI нативный), под нагрузкой движок сам ужимает ниже; headless игнорирует

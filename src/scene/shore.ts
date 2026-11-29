@@ -228,6 +228,10 @@ export type Shore = {
   follow(at: V3, inside?: boolean): void
   /** Цвета берега (мыс, подложка воды) — ночь синяя, рассвет тёплый; `day` — башня в своих цветах. */
   paint(headland: string, sea: string, day?: boolean): void
+  /** Только ролик (`VIDEO.outside`, зовёт `intro.ts` каждый кадр после пролога): камера ролика снаружи —
+   *  берег, остров и башня видны, рама фонарной комнаты скрыта (на её месте фонарь башни); `false` —
+   *  как велели `show` / `follow`. Без перемены — ничего не делает. */
+  outside(v: boolean): void
   /** Модели берега (башня, глыбы) загружены и стоят в сцене; ошибка загрузки — тоже «готово». */
   ready: Promise<void>
 }
@@ -288,18 +292,27 @@ export const shore = (scene: Scene): Shore => {
   scene.add(sea, headland, cliff, green)
   let on = false
   let towerOn = false
+  // ролик снаружи (`outside`) и рама фонарной комнаты, как её оставили `show` / `follow`
+  let video = false
+  let lanternIn = true
+  const lantern = (v: boolean): void => {
+    lanternIn = v
+    showLantern(v && !video)
+  }
   // две башни: ночная — копия модели в палитре, сдвинутой в лунную синь, дневная — в родных цветах GLB
   let tower: Model | null = null
   let nightTower: Model | null = null
   let day = false
   const apply = (): void => {
-    headland.visible = on
-    cliff.visible = on
-    green.visible = on
-    for (const r of rocks) r.visible = on
-    sea.visible = on
-    if (tower) tower.visible = on && towerOn && day
-    if (nightTower) nightTower.visible = on && towerOn && !day
+    const o = on || video
+    const t = (on && towerOn) || video
+    headland.visible = o
+    cliff.visible = o
+    green.visible = o
+    for (const r of rocks) r.visible = o
+    sea.visible = o
+    if (tower) tower.visible = t && day
+    if (nightTower) nightTower.visible = t && !day
   }
   const towerLoaded = Model.load(asset("../../assets/models/lighthouse.glb")).then((m) => {
     const place = (t: Model, name: string): Model => {
@@ -328,13 +341,19 @@ export const shore = (scene: Scene): Shore => {
     show(v) {
       on = v
       apply()
-      if (!v) showLantern(true)
+      if (!v) lantern(true)
     },
     follow(at, inside) {
       const d = Math.hypot(at[0] - LAMP.x, at[2] - LAMP.z)
       towerOn = inside === undefined ? d > TOWER.hideWithin : !inside
       apply()
-      showLantern(inside === undefined ? d < LANTERN_WITHIN : inside)
+      lantern(inside === undefined ? d < LANTERN_WITHIN : inside)
+    },
+    outside(v) {
+      if (v === video) return
+      video = v
+      apply()
+      lantern(lanternIn)
     },
     paint(h, s, d = false) {
       headland.material.color = h
