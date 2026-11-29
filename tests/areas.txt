@@ -11,13 +11,13 @@ src/boot.ts             *
 src/core/*              *
 
 # сценарии guide/hold из device/input.ts ведут ships, sound, weather, gulls
-src/device/*            smoke input night beam ships sound weather gulls video*
+src/device/*            smoke input night beam ships sound weather gulls video* berths
 src/device/haptics.ts   sound
 src/device/torch.ts     flash sound
 src/scene/*             smoke
 src/scene/world.ts      beam weather viewport gulls
-src/scene/bay.ts        ships night video*
-src/scene/ships.ts      ships night video* coach flash schooner steamer intro
+src/scene/bay.ts        ships night video* berths
+src/scene/ships.ts      ships night video* coach flash schooner steamer intro berths dawn-notes harbor-life
 src/scene/weather.ts    weather
 src/scene/breakers.ts   smoke weather
 src/scene/intro.ts      intro intro-skip night finale video*

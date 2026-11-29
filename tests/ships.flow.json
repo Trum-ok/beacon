@@ -29,7 +29,7 @@
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x1" } },
     { "frames": 172, "expect": { "log": "[evt] lightning" }, "screenshot": "ships-flash.png" },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "frames": 600, "expect": { "log": "[evt] dawn saved=6 of=8" } },
+    { "frames": 600, "expect": { "log": "[evt] dawn saved=7 of=8" } },
     { "frames": 1, "expect": { "log": "[evt] morning home=3", "notNode": "crank" }, "screenshot": "ships-dawn.png" }
   ]
 }

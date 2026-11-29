@@ -96,6 +96,12 @@ const BOAT = {
   step: 1 / 30,
 }
 
+/** Появление (только картинка: место, курс и `[evt]` по сиду — прежние). Корабль не возникает в точке
+ *  появления, а приходит из-за горизонта: первые `time` с он нарисован позади по курсу (до `back` м —
+ *  за дальним краем залива, подходит с замедлением по степени `ease`) и ниже воды (до `sink` м — над водой сначала мачта с огнём, потом корпус, как
+ *  из-за края моря); огонь разгорается за первую `light` долю. */
+const ARRIVE = { time: 6, back: 24, ease: 1.6, sink: 2.8, light: 0.3 }
+
 /** Огни и пена. Потерянный — тёплый оранжевый мигающий огонёк; в луче — ровный светлый и пена следом;
  *  в гавани — ровный огонь и флажок. Ореол маленький и бледный — силуэт лодки не закрывает. */
 const LOOK = {
@@ -514,8 +520,14 @@ type Boat = {
   warned: Set<number>
   /** с — сколько прошло после крушения. */
   sunk: number
+  /** с — сколько на заливе (к `ARRIVE.time` — пришёл из-за горизонта). */
+  age: number
   /** Номер прихода в гавань (0, 1, …; −1 — не в гавани): по нему место у причала. */
   dock: number
+  /** Место: 0…3 — `DOCK_SLOTS` в гавани, дальше — `OUTER` снаружи молов (−1 — не в гавани). */
+  berth: number
+  /** м — от входа (ворот или точки подхода) до места: по пройденной доле корпус сжимается к `dockSize`. */
+  berthFrom: number
   /** с — сколько гаснет у причала после того, как его место занял новый (0 — стоит). */
   leave: number
   /** Шлюпка спущена (её узлы — `lifeboat`, пока она на воде; дошла — вернула в пул). */
@@ -544,6 +556,18 @@ const DOCK_SLOTS: [number, number][] = [[-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1]
 const DOCK_ROTATE = [2, 3]
 /** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
 const DOCK = { bow: 0.35, row: 3.8 }
+
+/** Наружные причалы — у наружных боков молов, носом к берегу; заходят не через ворота, а с моря у самого
+ *  места: корабль ближе `entryR` м к точке подхода (`ex`, `ez` — перед местом, в открытой воде) встаёт
+ *  туда. Места декоративных лодок `harbor-life.ts` (слева у мола z ≈ −28,9, справа z ≈ −26,6) заняты:
+ *  слева — борт о борт снаружи от стоящей, справа — у головы мола перед ней. Номера мест — после
+ *  `DOCK_SLOTS` (кромки пены, `berth=` в логе). `at` — имя в логе. */
+const OUTER: { x: number; z: number; ex: number; ez: number; at: string }[] = [
+  { x: HARBOR.x - HARBOR.width / 2 - 6.3, z: HARBOR.z + 3.1, ex: HARBOR.x - HARBOR.width / 2 - 6.6, ez: HARBOR.z - 1.6, at: "mole-left" },
+  { x: HARBOR.x + HARBOR.width / 2 + 2.6, z: HARBOR.z + 1.7, ex: HARBOR.x + HARBOR.width / 2 + 3, ez: HARBOR.z - 2.6, at: "mole-right" },
+]
+/** м — радиус подхода к наружному причалу; пятно ближе `lure` к точке подхода — корабль в луче правит туда. */
+const OUTER_ENTRY = { entryR: 2.4, lure: 7 }
 
 /** Ближе этого z к берегу корабль не идёт и не дрейфует (урез `SHORE.z` минус `SHORE.keepOff`), кроме гавани. */
 const COAST_Z = SHORE.z - SHORE.keepOff
@@ -826,6 +850,8 @@ export class Ships extends System<"ships"> {
   }
   /** Сколько кораблей за ночь вошло в гавань (номер следующего прихода). */
   private docked = 0
+  /** Сколько раз за ночь через ворота встали на занятое место (`DOCK_ROTATE` по кругу). */
+  private rotated = 0
   private spawnIn = 0
   private t = 0
   private ringTex!: Texture
@@ -955,6 +981,7 @@ export class Ships extends System<"ships"> {
     // первый пароходик — 2-й или 3-й корабль с дождя
     this.sinceSteam = STEAMER.every - 2
     this.docked = 0
+    this.rotated = 0
     this.spawnIn = 0
     this.t = 0
     this.flashT = 0
@@ -1050,8 +1077,8 @@ export class Ships extends System<"ships"> {
     if (prev === "lit" && next === "lost") b.info.lostTimes += 1
     b.info.state = next
     if (next === "docked") b.dock = this.docked++
-    // в гавани — ещё ход у ворот: шхуна входит заметно медленнее лодки
-    const v = next === "docked" ? ["v=" + b.speed.toFixed(1)] : []
+    // в гавани — ещё ход у ворот: шхуна входит заметно медленнее лодки; где встал
+    const v = next === "docked" ? ["v=" + b.speed.toFixed(1), "at=" + (b.berth < DOCK_SLOTS.length ? "harbor" : OUTER[b.berth - DOCK_SLOTS.length].at)] : []
     evt("ship", b.info.id, next, "x=" + b.x.toFixed(1), "z=" + b.z.toFixed(1), ...v)
     if (publish) this.publish()
     bus.emit("ship", b.info.id, next, prev)
@@ -1091,7 +1118,10 @@ export class Ships extends System<"ships"> {
       wanderPhase: r() * 10,
       warned: new Set(),
       sunk: 0,
+      age: 0,
       dock: -1,
+      berth: -1,
+      berthFrom: 0,
       leave: 0,
       lifeboatSent: false,
       lifeboat: null,
@@ -1174,6 +1204,7 @@ export class Ships extends System<"ships"> {
     for (let bi = 0; bi < this.boats.length; bi++) {
       const b = this.boats[bi]
       const st = b.info.state
+      b.age += dt
       if (st === "wrecked") {
         this.wreckStep(b, dt)
         continue
@@ -1201,11 +1232,13 @@ export class Ships extends System<"ships"> {
       }
 
       if (b.info.state === "lit") {
-        // пятно у ворот — лодка видит вход и правит прямо в него
-        const lure = morning || Math.hypot(s.x - GATE.x, s.z - GATE.z) < BOAT.gateLure
-        const tx = lure ? GATE.x : s.x
+        // пятно у входа (ворота или свободный причал снаружи молов) — лодка видит вход и правит прямо в
+        // него; утром — к ближнему к себе входу
+        const entry = morning ? this.entryNear(b.x, b.z, Infinity) : this.entryNear(s.x, s.z, 1)
+        const lure = entry !== null
+        const tx = entry ? entry.x : s.x
         // к берегу ближе `SHORE.keepOff` не правит: пятно на суше — лодка ждёт у кромки
-        const tz = lure ? GATE.z : Math.min(s.z, COAST_Z)
+        const tz = entry ? entry.z : Math.min(s.z, COAST_Z)
         const d = Math.hypot(tx - b.x, tz - b.z)
         this.turnTo(b, Math.atan2(tx - b.x, tz - b.z), dt)
         const want = lure ? H.speed : H.speed * Math.min(1, d / BOAT.arrive)
@@ -1245,7 +1278,13 @@ export class Ships extends System<"ships"> {
 
       // ворота гавани
       if (inGate(b.x, b.z)) {
-        this.setState(b, "docked")
+        this.dockAt(b, this.gateBerth())
+        continue
+      }
+      // наружный причал у мола — свободный и рядом
+      const outer = this.outerAt(b.x, b.z)
+      if (outer >= 0) {
+        this.dockAt(b, outer)
         continue
       }
       // на сушу не выходит: ближе `SHORE.keepOff` к урезу — только в самой гавани (за воротами — `docked` выше)
@@ -1483,24 +1522,69 @@ export class Ships extends System<"ships"> {
     b.h = wrap(b.h + Math.max(-max, Math.min(max, wrap(target - b.h))))
   }
 
-  /** Место у причала по номеру прихода: сначала все места по порядку; дальше новый встаёт на место
-   *  из `DOCK_ROTATE` (путь к нему от ворот свободен), а прежний там гаснет и уходит со сцены. */
-  private slotOf(dock: number): number {
-    const n = DOCK_SLOTS.length
-    return dock < n ? dock : DOCK_ROTATE[(dock - n) % DOCK_ROTATE.length]
+  /** Место свободно: на нём никто не стоит (уходящий тоже держит его, пока не погас). */
+  private berthFree(i: number): boolean {
+    for (const o of this.boats) if (o.info.state === "docked" && o.berth === i) return false
+    return true
   }
 
-  /** Центр места у причала (для лодки — длина у причала `3,69 × dockSize`; у шхуны та же). */
-  private slotCenter(slot: number, len = BODY.fishing.length * BOAT.dockSize): { x: number; z: number } {
-    const [dx, row] = DOCK_SLOTS[slot]
+  /** Место для вошедшего в ворота: первое свободное в гавани; все заняты — по кругу из `DOCK_ROTATE`
+   *  (путь к нему от ворот свободен), а прежний там гаснет и уходит со сцены. */
+  private gateBerth(): number {
+    for (let i = 0; i < DOCK_SLOTS.length; i++) if (this.berthFree(i)) return i
+    return DOCK_ROTATE[this.rotated++ % DOCK_ROTATE.length]
+  }
+
+  /** Свободный наружный причал, к точке подхода которого корабль подошёл ближе `entryR` (−1 — нет). */
+  private outerAt(x: number, z: number): number {
+    for (let i = 0; i < OUTER.length; i++) {
+      const o = OUTER[i]
+      if (Math.hypot(x - o.ex, z - o.ez) < OUTER_ENTRY.entryR && this.berthFree(DOCK_SLOTS.length + i)) return DOCK_SLOTS.length + i
+    }
+    return -1
+  }
+
+  /** Ближний к точке вход — ворота или свободный наружный причал, — если до него не дальше его зоны
+   *  притяжения × `k` (ворота — `BOAT.gateLure`, причал — `OUTER_ENTRY.lure`); иначе `null`. */
+  private entryNear(x: number, z: number, k: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null
+    let bd = Infinity
+    const dg = Math.hypot(x - GATE.x, z - GATE.z)
+    if (dg < BOAT.gateLure * k) {
+      best = GATE
+      bd = dg
+    }
+    for (let i = 0; i < OUTER.length; i++) {
+      const o = OUTER[i]
+      const d = Math.hypot(x - o.ex, z - o.ez)
+      if (d < OUTER_ENTRY.lure * k && d < bd && this.berthFree(DOCK_SLOTS.length + i)) {
+        best = { x: o.ex, z: o.ez }
+        bd = d
+      }
+    }
+    return best
+  }
+
+  /** Встал в гавань — на место `berth`. */
+  private dockAt(b: Boat, berth: number): void {
+    b.berth = berth
+    const c = this.berthCenter(berth, BODY[b.info.kind].length * BODY[b.info.kind].dockSize)
+    b.berthFrom = Math.max(0.5, Math.hypot(c.x - b.x, c.z - b.z))
+    this.setState(b, "docked")
+  }
+
+  /** Центр места (в гавани — по длине у причала: для лодки `3,69 × dockSize`; снаружи — по месту). */
+  private berthCenter(berth: number, len = BODY.fishing.length * BOAT.dockSize): { x: number; z: number } {
+    if (berth >= DOCK_SLOTS.length) return OUTER[berth - DOCK_SLOTS.length]
+    const [dx, row] = DOCK_SLOTS[berth]
     return { x: GATE.x + dx, z: GATE.z + HARBOR.moleLen - 0.25 - DOCK.bow - len / 2 - row * DOCK.row }
   }
 
   /** Кромки пены у мест причала — по одной на место, на ночь не пересоздаются. */
   private buildDock(): void {
     const tex = foamTexture(0.16)
-    DOCK_SLOTS.forEach((_, i) => {
-      const c = this.slotCenter(i)
+    for (let i = 0; i < DOCK_SLOTS.length + OUTER.length; i++) {
+      const c = this.berthCenter(i)
       const rim = Mesh.plane({
         name: "dock-rim",
         normal: [0, 1, 0],
@@ -1514,7 +1598,7 @@ export class Ships extends System<"ships"> {
       this.rimHeld.push(0)
       this.rimBusy.push(0)
       this.scene.add(rim)
-    })
+    }
   }
 
   /** Кромки мест: над гребнем волны, вспыхивают, когда лодка встала на место, и гаснут у стоящей. */
@@ -1523,9 +1607,9 @@ export class Ships extends System<"ships"> {
     const busy = this.rimBusy
     busy.fill(0)
     for (const b of this.boats) {
-      if (b.info.state !== "docked" || b.dock < 0 || !b.rig || this.displaced(b)) continue
-      const s = this.slotOf(b.dock)
-      const c = this.slotCenter(s)
+      if (b.info.state !== "docked" || b.berth < 0 || !b.rig || this.displaced(b)) continue
+      const s = b.berth
+      const c = this.berthCenter(s)
       busy[s] = Math.max(busy[s], Math.max(0, Math.min(1, 1 - (Math.hypot(b.x - c.x, b.z - c.z) - 0.5) / 3)))
     }
     for (let i = 0; i < this.rims.length; i++) {
@@ -1546,9 +1630,8 @@ export class Ships extends System<"ships"> {
 
   /** Его место занял пришедший позже: гаснет (`BOAT.leave` с) и уходит со сцены. */
   private displaced(b: Boat): boolean {
-    if (b.dock < 0) return false
-    const slot = this.slotOf(b.dock)
-    for (let d = b.dock + 1; d < this.docked; d++) if (this.slotOf(d) === slot) return true
+    if (b.berth < 0) return false
+    for (const o of this.boats) if (o.info.state === "docked" && o.berth === b.berth && o.dock > b.dock) return true
     return false
   }
 
@@ -1558,10 +1641,9 @@ export class Ships extends System<"ships"> {
       b.leave += dt
       return
     }
-    const [dx, row] = DOCK_SLOTS[this.slotOf(b.dock)]
-    const tx = GATE.x + dx
-    const len = BODY[b.info.kind].length * BODY[b.info.kind].dockSize
-    const tz = GATE.z + HARBOR.moleLen - 0.25 - DOCK.bow - len / 2 - row * DOCK.row
+    const c = this.berthCenter(b.berth, BODY[b.info.kind].length * BODY[b.info.kind].dockSize)
+    const tx = c.x
+    const tz = c.z
     const d = Math.hypot(tx - b.x, tz - b.z)
     // у места — носом к пирсу (курс 0), издали — к месту
     const near = Math.max(0, Math.min(1, 1 - (d - 0.5) / 2))
@@ -1633,15 +1715,21 @@ export class Ships extends System<"ships"> {
       const B = BODY[b.info.kind]
       const size = B.size * b.vary
       const stern = B.stern * size
-      this.wakes.trail(b.info.id, b.x, b.z, b.h, mode, stern, B.wake, t, st0 === "docked")
-      // бурун у форштевня — у идущих (в луче — светлый, потерянный — бледный), на гребне — шлепок брызг
-      if (b.rig && mode !== "none")
-        this.bows.bow(b.info.id, b.x, b.z, b.h, B.bow * size, size * B.bowK, Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
+      // только что появился — нарисован позади по курсу (идёт из-за горизонта, `ARRIVE`)
+      const arrive = Math.min(1, b.age / ARRIVE.time)
+      const back = ARRIVE.back * (1 - arrive) ** ARRIVE.ease
+      const px = b.x - Math.sin(b.h) * back
+      const pz = b.z - Math.cos(b.h) * back
+      this.wakes.trail(b.info.id, px, pz, b.h, mode, stern, B.wake, t, st0 === "docked")
+      // бурун у форштевня — у идущих (в луче — светлый, потерянный — бледный), на гребне — шлепок брызг;
+      // пока корпус под горизонтом — нет
+      if (b.rig && mode !== "none" && arrive > 0.6)
+        this.bows.bow(b.info.id, px, pz, b.h, B.bow * size, size * B.bowK, Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
       const st = b.info.state
       // утонул целиком или погас у причала — узлы в пул
       if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
       else if (b.rig && st === "docked" && b.leave >= BOAT.leave) this.dropRig(b)
-      if (b.rig) this.drawBoat(b, b.rig, t, wind)
+      if (b.rig) this.drawBoat(b, b.rig, t, wind, px, pz, arrive)
       if (b.splash) {
         const fx = b.splash
         const k = Math.min(1, b.sunk / BOAT.splash)
@@ -1696,11 +1784,12 @@ export class Ships extends System<"ships"> {
 
   /** Лодка с узлами: позиция и поворот — каждый кадр (качается в такт воде, у причала тоже — иначе в
    *  шторм волна режет корпус); крен и осадка разбитого, уход с причала; остальное — при перемене. */
-  private drawBoat(b: Boat, r: Rig, t: number, wind: number): void {
+  private drawBoat(b: Boat, r: Rig, t: number, wind: number, px: number, pz: number, arrive: number): void {
     const st = b.info.state
     const seen = r.seen
-    waveAt(b.x, b.z, t, wind, wp)
-    let y = wp.y
+    waveAt(px, pz, t, wind, wp)
+    // приходит из-за горизонта: ниже воды, всплывает к `ARRIVE.time`
+    let y = wp.y - ARRIVE.sink * (1 - arrive) ** 1.5
     let roll = deg(wp.roll)
     let pitch = deg(wp.pitch)
     if (st === "wrecked") {
@@ -1711,7 +1800,7 @@ export class Ships extends System<"ships"> {
     }
     // место занял новый: тонет в тени причала и гаснет
     const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
-    r.node.position = v3(b.x, y - 0.8 * fade, b.z)
+    r.node.position = v3(px, y - 0.8 * fade, pz)
     r.node.eulerAngles = v3(pitch, deg(b.h), roll)
     // корпус — одного размера на всём заливе (перспектива сама делает дальний мельче); у ворот — уже к
     // размеру у причала (внутрь входит маленькой — не налезает на стоящих у молов)
@@ -1719,14 +1808,20 @@ export class Ships extends System<"ships"> {
     const open = B.size * b.vary
     // огни дальнего крупнее — его видно у горизонта светом, а не размером корпуса
     const lf = 1 + BOAT.farLight * farK(b.z)
-    const inK = st === "docked" ? Math.max(0, Math.min(1, (b.z - GATE.z + GATE_RADIUS) / GATE_RADIUS)) : 0
+    // сжимается за первые `GATE_RADIUS` м от входа к месту (через ворота — к их середине)
+    let inK = 0
+    if (st === "docked" && b.berth >= 0) {
+      const c = this.berthCenter(b.berth, B.length * B.dockSize)
+      const gone = b.berthFrom - Math.hypot(c.x - b.x, c.z - b.z)
+      inK = Math.max(0, Math.min(1, gone / Math.min(b.berthFrom, GATE_RADIUS)))
+    }
     const sc = (open + (B.dockSize - open) * inK) * (1 - 0.6 * fade)
     if (sc !== seen.scale) r.node.scale = seen.scale = sc
     const e = (boatsPool[boatsNow.length] ??= { id: 0, x: 0, y: 0, z: 0, scale: 0, mast: 0, state: st, signal: false, lantern: 0 })
     e.id = b.info.id
-    e.x = b.x
+    e.x = px
     e.y = y
-    e.z = b.z
+    e.z = pz
     e.scale = sc
     e.mast = B.mast
     e.state = st
@@ -1767,8 +1862,10 @@ export class Ships extends System<"ships"> {
     const ph = sig ? ((this.t * BOAT.signalHz) % 1) / BOAT.signalOn : 1
     const puff = sig && ph < 1 ? Math.sin(Math.PI * Math.sqrt(ph)) : 0
     // у сигнала ореол-сфера чуть шире огня: крупная читалась плоским диском-«печеньем»
-    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 1.2 * ackK) * lf
-    const ls = (sig ? 1.25 + 0.3 * puff : 1 + 1.2 * ackK) * lf
+    // только что из-за горизонта — огонь разгорается из точки
+    const kindle = Math.max(0.05, Math.min(1, arrive / ARRIVE.light))
+    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 1.2 * ackK) * lf * kindle
+    const ls = (sig ? 1.25 + 0.3 * puff : 1 + 1.2 * ackK) * lf * kindle
     if (gs !== seen.gs) r.glow.scale = seen.gs = gs
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
     const flareOn = sig && on
