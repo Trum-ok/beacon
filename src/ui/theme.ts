@@ -103,4 +103,6 @@ export const ICON = {
   dawn: assetIcon("tabler:sunset-2"),
   sound: assetIcon("tabler:volume"),
   phone: assetIcon("tabler:device-mobile"),
+  /** «Крути» у рукояти — стрелка по часовой, как ход храповика */
+  turn: assetIcon("tabler:rotate-clockwise"),
 } as const

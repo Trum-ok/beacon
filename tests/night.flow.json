@@ -5,8 +5,8 @@
   "steps": [
     { "tap": "light", "expect": { "log": "[evt] intro play" } },
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
-    { "frames": 10, "expect": { "text": "Держи телефон перед собой — ты светишь" }, "screenshot": "night-start.png" },
-    { "tap": "start", "expect": { "log": "[evt] stage calm", "notText": "Держи телефон перед собой — ты светишь" } },
+    { "frames": 10, "expect": { "text": "Наклоняй телефон — луч скользит по заливу" }, "screenshot": "night-start.png" },
+    { "tap": "start", "expect": { "log": "[evt] stage calm", "notText": "Наклоняй телефон — луч скользит по заливу" } },
     { "frames": 75, "expect": { "node": "hud-docked", "text": "ТИХО" }, "screenshot": "night-hud.png" },
     { "frames": 1, "expect": { "node": "hud-dawn", "text": "1:" } },
     { "frames": 1, "expect": { "node": "hud-weather", "text": "ТИХО" } },

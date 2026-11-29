@@ -6,13 +6,16 @@
 // - пока лодка в луче — та же стрелка над воротами гавани — «веди сюда»; гаснет после первого захода;
 // - на первый `signal` — палец стучит по фонарю мигающей лодки, от касания расходится кольцо — «тапни»;
 //   гаснет на первый `reply` или через `TAP_FOR` с (стрелка «свети сюда» на это время прячется);
-// - на первый `glass wet` — палец машет по стеклу туда-обратно со следом — «протри»; гаснет на первый `wipe`.
+// - на первый `glass wet` — палец машет по стеклу туда-обратно со следом — «протри»; гаснет на первый `wipe`;
+// - стекло мокрое и `WIPE_NAG` с без маха (каждый раз, не раз за запуск) — тот же палец и под ним «СМАХНИ»
+//   (`coach-wipe-say`); гаснет на мах или `glass clear`. Лог `[evt] coach wipe-hint` / `… off`.
 // Выученное помнится за запуск: на «Ещё ночь» подсказки не возвращаются (тап и мах показываются раз за
 // запуск). Единственный писатель `coach`; где цели на экране — `marks` (`scene/marks.ts`). Касания
 // проходят в сцену. Лог: `[evt] coach tilt=… ship=… harbor=…`, `[evt] coach tap|wipe` (и `… off`).
 import { clock, Clock } from "../core/clock"
 import { bus, evt } from "../core/events"
 import { coach, fleet, marks, phase, spot, viewport } from "../core/state"
+import { Shaded, SIZE, TEXT, caps } from "./theme"
 
 /** м — сколько должно пройти пятно, чтобы наклон считался понятым. */
 const TILT_LEARN = 12
@@ -33,6 +36,20 @@ let since = 0
 let tapLeft = 0
 /** Палец машет по стеклу (до первого маха). */
 let wipeOn = false
+/** с — стекло залито (`glass wet`) и столько не протирали — палец и надпись «Смахни» возвращаются. Не раз
+ *  за запуск: каждый раз, когда стекло долго стоит мокрым. */
+const WIPE_NAG = 5
+/** Стекло мокрое: от `glass wet` до `glass clear`. */
+let glassWet = false
+/** с (игровые) — сколько стекло мокрое без маха. */
+let wetIdle = 0
+/** Надпись «Смахни» видна (стекло долго не протирают). */
+const wipeSay = signal(false)
+const setWipeSay = (on: boolean): void => {
+  if (wipeSay.value === on) return
+  wipeSay.value = on
+  evt("coach", "wipe-hint", on ? "on" : "off")
+}
 
 const tapOff = (): void => {
   if (tapLeft <= 0) return
@@ -70,13 +87,15 @@ class Coach extends System<"coach"> {
       if (anyLit || ships.some((o) => o.state === "docked")) learned.tilt = learned.ship = true
       if (ships.some((o) => o.state === "docked")) learned.harbor = true
       const tap = tapLeft > 0
+      if (glassWet) wetIdle += clock.dt
+      setWipeSay(glassWet && wetIdle >= WIPE_NAG)
       next = {
         tilt: !learned.tilt && since >= TILT_DELAY,
         // палец «тапни» стоит у мигающей лодки — стрелка «свети сюда» на это время прячется
         ship: !learned.ship && !tap && ships.some((o) => o.state === "lost"),
         harbor: !learned.harbor && anyLit,
         tap,
-        wipe: wipeOn,
+        wipe: wipeOn || wipeSay.value,
       }
     }
     if (next.tilt || next.ship || next.harbor || next.tap || next.wipe) beat.value += clock.dt
@@ -161,6 +180,9 @@ export const mountCoach = (scene: Scene): void => {
     since = 0
     tapOff()
     wipeOff()
+    glassWet = false
+    wetIdle = 0
+    setWipeSay(false)
   })
   // тап и мах — раз за запуск: первый сигнал, первое залитое стекло
   bus.on("signal", () => {
@@ -174,17 +196,27 @@ export const mountCoach = (scene: Scene): void => {
     if (id !== null) tapOff()
   })
   bus.on("glass", (s) => {
+    glassWet = s === "wet"
+    wetIdle = 0
+    if (!glassWet) setWipeSay(false)
     if (s !== "wet" || learned.wipe || phase.value !== "night") return
     learned.wipe = true
     wipeOn = true
     evt("coach", "wipe")
   })
-  bus.on("wipe", () => wipeOff())
+  // мах: первый палец гаснет, счёт «долго не протирают» — заново
+  bus.on("wipe", () => {
+    wipeOff()
+    wetIdle = 0
+    setWipeSay(false)
+  })
   // рассвет: дождь кончился, сигналов нет — подсказки не к месту
   bus.on("stage", (s) => {
     if (s !== "dawn") return
     tapOff()
     wipeOff()
+    glassWet = false
+    setWipeSay(false)
   })
 
   // ── телефон: качается, точка-пятно над ним ходит в такт ──
@@ -271,7 +303,14 @@ export const mountCoach = (scene: Scene): void => {
     position: "absolute", left: 0, top: 0, width: 220, height: 14, borderRadius: 7,
     bgGradient: "linear-gradient(90deg, rgba(246,241,228,0), rgba(246,241,228,0.45), rgba(246,241,228,0))",
   })
-  const wipeGlyph = UIBox(trail, wipeHand).named("coach-wipe").style({ width: 220, height: 64, opacity: 0 })
+  // «СМАХНИ» под пальцем — только когда стекло долго стоит мокрым (`WIPE_NAG`); в первый раз хватает маха
+  const wipeText = Shaded(caps("Смахни"), { ...TEXT.label, fontSize: SIZE.title, color: GOLD, textAlign: "center" })
+  wipeText.label.named("coach-wipe-say")
+  // `Shaded` держит свой бокс `relative` — к низу пиктограммы его ставит обёртка
+  const wipeSayBox = UIBox(wipeText.box).style({
+    position: "absolute", left: 0, right: 0, top: 58, alignItems: "center", opacity: 0,
+  })
+  const wipeGlyph = UIBox(trail, wipeHand, wipeSayBox).named("coach-wipe").style({ width: 220, height: 92, opacity: 0 })
   const sweep = () => Math.sin((TAU * beat.value) / 1.6)
   // палец клонится по ходу маха, след тянется за ним
   wipeHand.style({
@@ -294,6 +333,13 @@ export const mountCoach = (scene: Scene): void => {
     if (on === wipeShown) return
     wipeShown = on
     wipeGlyph.animateTo({ opacity: on ? 1 : 0, duration: on ? 400 : 300 })
+  })
+  let sayShown = false
+  effect(() => {
+    const on = wipeSay.value
+    if (on === sayShown) return
+    sayShown = on
+    wipeSayBox.animateTo({ opacity: on ? 1 : 0, duration: on ? 450 : 300 })
   })
 
   scene.widgets.append(tiltW)
