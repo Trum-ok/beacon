@@ -286,7 +286,10 @@ export class Weather extends System<"weather"> {
   private sky!: Mesh
   private veil!: Mesh
   private bolt!: Mesh
-  private moon: Light | null = null
+  /** Солнце сцены (ночью — луна). Читается живым: на рассвете `finale.ts` пересоздаёт его с тенями. */
+  private get moon(): Light | null {
+    return Light.lastSun
+  }
   private rainKey = -1
   private windKey = -1
   private flashKey = -1
@@ -323,7 +326,6 @@ export class Weather extends System<"weather"> {
 
   protected onAttach(): void {
     const scene = this.scene
-    this.moon = Light.lastSun
     this.buildWater()
 
     const rain = (o: (typeof RAIN)["near"], name: string): Particles => {

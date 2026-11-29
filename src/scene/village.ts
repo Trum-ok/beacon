@@ -314,8 +314,8 @@ export class Village extends System<"village"> {
       const n = HOUSES.filter((h) => h.tiles === i).length
       return new InstancedMesh(roofGeo, Math.max(1, n), { name: "village-roof", material: m, castShadows: true })
     })
-    const chimneys = new InstancedMesh(box, HOUSES.length, { name: "village-chimney", material: this.chimney, castShadows: false })
-    const plinths = new InstancedMesh(box, HOUSES.length, { name: "village-plinth", material: this.plinth, castShadows: false })
+    const chimneys = new InstancedMesh(box, HOUSES.length, { name: "village-chimney", material: this.chimney, castShadows: true })
+    const plinths = new InstancedMesh(box, HOUSES.length, { name: "village-plinth", material: this.plinth, castShadows: true })
     const figMat = Material.unlit({ color: "#1a1626" })
     const wallAt = [0, 0, 0]
     const roofAt = [0, 0]

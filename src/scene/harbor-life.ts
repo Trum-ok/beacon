@@ -237,7 +237,7 @@ export class HarborLife extends System<"harbor-life"> {
         node.add(lamp)
       }
       ;(spot.model === "row" ? rowKit : boatKit).use((m) => {
-        m.castShadows = false
+        m.castShadows = true // тень — только у солнца рассвета (`finale.ts`)
         if (spot.model === "fishing") for (const p of modelParts(m)) p.setMaterial(hull)
         node.add(m)
       })

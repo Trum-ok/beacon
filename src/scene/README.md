@@ -8,7 +8,7 @@
 
 | Файл | Что | Экспорты / события |
 |---|---|---|
-| `world.ts` | небо, луна, фонарная комната, постобработка, палитры этапов, камера, fov под экран | `createWorld`, system `Framing`, `ATMOS`, `CAMERA`, `WATER_COLOR`, `WINDOW_DEPTH`, `paintSky`, `paintMoon`, `grade`, `fogOptions`, `fogVeil`, `showLantern`, `fitFov`, `setFov`, `hex`; пишет `viewport` |
+| `world.ts` | небо, луна, фонарная комната, постобработка, палитры этапов, камера, fov под экран | `createWorld`, system `Framing`, `ATMOS`, `CAMERA`, `WATER_COLOR`, `WINDOW_DEPTH`, `paintSky`, `paintMoon`, `grade`, `fogOptions`, `fogVeil`, `showLantern`, `relight`, `RENDER`, `MOON_DIR`, `fitFov`, `setFov`, `hex`; пишет `viewport` |
 | `shore.ts` | берег снаружи маяка (башня, мыс, вода) и полёт камеры по ключам | `shore(scene)` → `Shore`, `fly(cam, path, k)`, `along`, `Key`, `V3` |
 | `coast.ts` | берега залива по краям кадра с лесом по гребням и огни деревни (декорация за игровой зоной) | `coast(scene)` (зовёт `createWorld`) |
 | `flora.ts` | растения из простых граней (ель, лиственное, куст) и палитра граней — для `coast`, `nearshore`, `shore` | `Facets`, `spruce`, `broadleaf`, `bush`, `palettePixels`, `hash2`, `noise2`, `FloraCells` |
@@ -53,7 +53,7 @@
   Остальные брусья — по одной `InstancedMesh` на материал (`lantern-post`, `lantern-brass`,
   `lantern-glass`, `gallery-iron`; в headless не рисуются), пол, лампа (`lamp-pedestal`, светящаяся `lamp-lens`, `lamp-cap` —
   видна только на проезде). Всё ниже ~41° вниз от камеры — гавань не закрыта. Стена, подоконник и галерея
-  unlit: прожектор луча с пары метров высветил бы их добела. Под телефон: `renderScale` 0,75 + `dynamicResolution`, лунный свет без теней (`shadowsQuality: 0`), прогрев шейдеров — `intro.ts`. `WINDOW_DEPTH` — глубина окна, от неё начинается
+  unlit: прожектор луча с пары метров высветил бы их добела. Под телефон: `RENDER` — `renderScale` 0,75 + `dynamicResolution`, лунный свет без теней (`shadowsQuality: 0`; рассвет меняет солнце — `relight`, `MOON_DIR`), прогрев шейдеров — `intro.ts`. `WINDOW_DEPTH` — глубина окна, от неё начинается
   конус луча. Постобработка: ACES, bloom,
   виньетка в тёмно-синий, баланс белого. `ATMOS[этап]` — палитра этапа: зенит и горизонт неба, вода,
   оттенок тумана, лунный свет и окружение (лк), цвет луны, `temperature`/`exposure` цветокоррекции,
@@ -181,6 +181,17 @@
   рассвета (`DAWN_SHORE`). Сел — `[evt] finale land` и событие `landscape`; дальше камера ~40 с едва
   плывёт к `DRIFT`. На `night` («Ещё ночь», и во время пролёта) — камера на план `CAMERA`, берег и
   солнце убраны (`[evt] finale off`). Лог `[evt] finale fly ms=…`.
+  Длинные тени рассвета (#173): на `dawn` солнце сцены пересоздаётся с тенями (`relight` из `world.ts`,
+  `SUNLIGHT`: PCF `shadowsQuality: 1`, `shadowDistance` 90, один каскад) и за первые ~60 % пролёта
+  поворачивается от лунного направления к низкому (~12°) солнцу справа-спереди пейзажа — тени домиков,
+  деревьев, маяка, свай и лодок гавани ложатся по траве и причалу влево, через кадр. На `night` — обратно
+  луна без теней. Кастеры (`castShadows: true`): башня `shore-tower` и глыбы (модели), деревья `shore-green`,
+  домики `village-wall/roof/chimney/plinth`, причал и молы `bay.ts` (`put`, бочки), лодки `harbor-life`;
+  ночью у солнца `shadowsQuality: 0`, прохода теней нет — кастеры ничего не стоят (проверено на desktop).
+  Вода (`water.mat`, unlit) тени не принимает. **Грабли:** с `dynamicResolution` тени на desktop пропадают
+  целиком (движок под нагрузкой ужимает буферы) — `Finale` на рассвет выключает его
+  (`scene.setRenderOptions(RENDER.scale, false)`), на ночь включает обратно. Weather берёт `Light.lastSun`
+  живым (геттер `moon`) — после пересоздания красит новое солнце.
 - `glass.ts` — system `Glass` (перед `Beam`): стекло фонарной (#90) — единственный писатель `glass` (0 — чистое,
   1 — залито); на `night` — 0, с этапа `dawn` (ещё ночь) и после неё высыхает за ~3 с (`LOOK.dry`). До рассвета заливает по `weather.rain` × `GLASS.fillRate`
   (× до `GLASS.stormBoost` по `weather.wind`), каждый `wipe` снимает `GLASS.perWipe`. Картинка — слой прямо

@@ -59,9 +59,10 @@ export const ATMOS: Record<Stage, Atmos> = {
     moonLux: 3600, env: 4600, moon: [160, 180, 220], temperature: -0.25, exposure: -0.2, moonShow: 0,
     mist: [34, 58, 124], veil: 0.15,
   },
+  // #173: на рассвете солнце сильнее, окружение слабее (было 26000 / 16000) — тени пролёта читаются
   dawn: {
     zenith: [74, 98, 168], horizon: [255, 192, 148], water: [72, 104, 156], fog: [240, 196, 180],
-    moonLux: 26000, env: 16000, moon: [255, 214, 176], temperature: 0.3, exposure: 0.15, moonShow: 0.35,
+    moonLux: 50000, env: 12000, moon: [255, 214, 176], temperature: 0.3, exposure: 0.15, moonShow: 0.35,
     mist: [241, 193, 165], veil: 1,
   },
 }
@@ -155,6 +156,32 @@ const glowTexture = (): Texture => {
 
 /** Где луна: над горизонтом, чуть левее центра кадра; дальше `FOG.cutoff` — туман её не гасит. */
 export const MOON_AT: Rgb = [-400, 128, -1020]
+
+/** Разрешение 3D: доля экрана и динамическое ужатие под нагрузкой (рассвет его выключает — `finale.ts`). */
+export const RENDER = { scale: 0.75, dynamic: true }
+
+/** Куда светит луна (направление света). */
+export const MOON_DIR: Rgb = [0.35, -0.45, -0.8]
+
+/** Солнце сцены — одно (`Light.lastSun`): ночью луна без теней. Тени задаются только при создании, поэтому
+ *  рассвет (`finale.ts`) меняет его на новое с тенями и обратно — `relight`; цвет и сила переходят к новому. */
+export const relight = (scene: Scene, shadows: { quality: 1 | 2; distance: number } | null, direction: readonly number[] = MOON_DIR): Light => {
+  const old = Light.lastSun
+  const color = old ? old.color : hex(ATMOS.calm.moon)
+  const intensity = old ? old.intensity : ATMOS.calm.moonLux
+  const sun = Light.sun({
+    direction: [direction[0], direction[1], direction[2]],
+    color,
+    intensity,
+    ...(shadows ? { shadowsQuality: shadows.quality, shadowDistance: shadows.distance } : { shadowsQuality: 0 as const }),
+  })
+  scene.add(sun)
+  if (old) {
+    scene.remove(old)
+    old.destroy()
+  }
+  return sun
+}
 
 /** Постобработка ночи: ACES, мягкий bloom (луч, огни, луна), виньетка в тёмно-синий, холодный баланс.
  *  Баланс белого и экспозицию по этапу меняет `grade` (каждая перемена — перепечка LUT, поэтому ступеньками). */
@@ -445,8 +472,8 @@ export const createWorld = (): Scene => {
   const a = ATMOS.calm
   const scene = new Scene({
     // 3D в 0,75 разрешения (UI нативный), под нагрузкой движок сам ужимает ниже; headless игнорирует
-    renderScale: 0.75,
-    dynamicResolution: true,
+    renderScale: RENDER.scale,
+    dynamicResolution: RENDER.dynamic,
     skybox: "#30508a",
     fog: fogOptions(0.2, 0, a.fog),
     environmentIntensity: a.env,
@@ -459,9 +486,9 @@ export const createWorld = (): Scene => {
     },
   })
 
-  // лунный свет — холодный и мягкий, сзади-сбоку: вода читается, но не пересвечена. Без теней: у всего
-  // в кадре ночи `castShadows: false`, проход теней шёл бы впустую
-  scene.add(Light.sun({ direction: [0.35, -0.45, -0.8], color: hex(a.moon), intensity: a.moonLux, shadowsQuality: 0 }))
+  // лунный свет — холодный и мягкий, сзади-сбоку: вода читается, но не пересвечена. Без теней: прохода
+  // теней ночью нет вовсе (`castShadows` у башни, домиков, причала — только для солнца рассвета, `finale.ts`)
+  scene.add(Light.sun({ direction: MOON_DIR, color: hex(a.moon), intensity: a.moonLux, shadowsQuality: 0 }))
 
   // небо — купол с градиентом (туман его не трогает: `cutoff`)
   paintSky(a.zenith, a.horizon)

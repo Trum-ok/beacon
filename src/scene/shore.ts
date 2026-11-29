@@ -255,7 +255,7 @@ export const shore = (scene: Scene): Shore => {
       map: Texture.fromPixels(GREEN.cells.length * 4, 4, palettePixels(GREEN.cells)),
       roughness: 1,
     }),
-    castShadows: false,
+    castShadows: true, // деревья кладут тени на рассвете (`finale.ts`); ночью теней нет
   })
   // глыбы по урезу — копии `rock_cluster` из пака (их цвета — палитра пака)
   const rocks: Model[] = []

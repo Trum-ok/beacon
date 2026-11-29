@@ -2,12 +2,13 @@
 // заливом, разворачивается и садится на пейзаж — маяк на мысу, гавань с лодками у причала, за башней
 // встаёт солнце. Дальше камера едва заметно плывёт, пока на экране итог. Ведёт пролёт `Timeline` со
 // свободным значением 0…1 на часах игры (`clock: "game"`) — на всех хостах и в headless кадр в кадр.
-// Сел на пейзаж — событие `landscape` (итог `ui/dawn.ts` проявляет журнал). «Ещё ночь» (`night`) —
-// камера обратно на план `CAMERA`, берег и солнце убраны.
+// Солнце рассвета даёт длинные тёплые тени (`SUNLIGHT`): на старте пролёта солнце сцены пересоздаётся с
+// тенями (`relight`), «Ещё ночь» возвращает луну без них. Сел на пейзаж — событие `landscape` (итог
+// `ui/dawn.ts` проявляет журнал). «Ещё ночь» (`night`) — камера обратно на план `CAMERA`, берег и солнце убраны.
 import { bus, evt } from "../core/events"
 import { phase } from "../core/state"
 import { fly, shore, type Key, type Shore, type V3 } from "./shore"
-import { ATMOS, CAMERA, hex, setFov } from "./world"
+import { ATMOS, CAMERA, MOON_DIR, RENDER, hex, relight, setFov } from "./world"
 
 /** Пролёт до пейзажа, мс. */
 const DURATION = 8200
@@ -32,6 +33,14 @@ const DRIFT: Key = { at: [2.5, 5.2, -53.3], look: [21.3, 6.2, -21], fov: 45.5 }
 
 /** Солнце над горизонтом за башней: диск и ореол (плоскость к камере пейзажа). Дальше `FOG.cutoff`. */
 const SUN = { at: [240, 66, 1011] as V3, size: 34, glow: 520, disc: "#fff6e4" }
+
+/** Солнце рассвета: низкое (~12°, тени ≈4,7 высоты предмета) и справа-спереди камеры пейзажа — тени домиков,
+ *  деревьев, маяка и свай тянутся по траве и причалу влево и к зрителю, через кадр. Против света (с диска `SUN`) лица
+ *  предметов к камере сами в тени и длинные тени не читаются — проверено. Тени — только у него:
+ *  `quality` 1 — PCF, ~3 % кадра (2 — VSM: кладёт в карту каждого приёмника, с куполом неба и водой — дороже).
+ *  `distance` — от камеры пейзажа хватает до маяка и домиков за ним. Направление ведётся от лунного к `dir`
+ *  за первую часть пролёта (`turn`) — тени разворачиваются, а не прыгают. */
+const SUNLIGHT = { dir: [0.547, -0.208, -0.811] as V3, quality: 1 as const, distance: 90, turn: 0.6 }
 
 /** Цвета берега на рассвете: трава острова — зелень пака (камень обрыва — `shore.ts`), подложка воды — вода рассвета. */
 const DAWN_SHORE = { headland: "#5f7a4a", sea: hex(ATMOS.dawn.water) }
@@ -62,6 +71,8 @@ export class Finale extends System<"finale"> {
   private shore!: Shore
   private sun!: Mesh
   private glow!: Mesh
+  /** Солнце сейчас с тенями (рассвет). */
+  private shadows = false
 
   protected onAttach(): void {
     this.shore = shore(this.scene)
@@ -92,6 +103,15 @@ export class Finale extends System<"finale"> {
     bus.on("night", () => this.stop())
   }
 
+  /** Солнце с тенями на рассвет / луна без теней на ночь. Динамическое разрешение на рассвете выключено:
+   *  под нагрузкой движок, ужимая буферы, перестаёт рисовать тени (проверено на desktop) — а пролёт лёгкий. */
+  private light(dawn: boolean): void {
+    if (dawn === this.shadows) return
+    this.shadows = dawn
+    relight(this.scene, dawn ? SUNLIGHT : null)
+    this.scene.setRenderOptions(RENDER.scale, !dawn && RENDER.dynamic)
+  }
+
   private showSun(v: boolean): void {
     this.sun.visible = v
     this.glow.visible = v
@@ -99,6 +119,7 @@ export class Finale extends System<"finale"> {
 
   private start(): void {
     this.cancel()
+    this.light(true)
     this.shore.paint(DAWN_SHORE.headland, DAWN_SHORE.sea, true)
     this.shore.show(true)
     this.showSun(true)
@@ -113,6 +134,12 @@ export class Finale extends System<"finale"> {
   private pose(k: number): void {
     if (phase.value !== "dawn") return
     this.shore.follow(fly(this.scene.camera, PATH, k))
+    const sun = Light.lastSun
+    if (sun) {
+      const t = Math.min(1, k / SUNLIGHT.turn)
+      const s = t * t * (3 - 2 * t)
+      sun.direction = [0, 1, 2].map((i) => MOON_DIR[i] + (SUNLIGHT.dir[i] - MOON_DIR[i]) * s) as V3
+    }
   }
 
   /** Сели на пейзаж: итог проявляет журнал, камера дальше едва плывёт. */
@@ -138,6 +165,7 @@ export class Finale extends System<"finale"> {
   private stop(): void {
     if (!this.tl && !this.drift && !this.sun.visible) return
     this.cancel()
+    this.light(false)
     this.shore.show(false)
     this.showSun(false)
     evt("finale", "off")

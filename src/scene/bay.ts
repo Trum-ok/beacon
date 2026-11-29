@@ -415,7 +415,8 @@ export class Bay extends System<"bay"> {
         m.position = at
         m.scale = scale
         m.eulerAngles = [0, yaw, 0]
-        m.castShadows = false
+        // тени — только у солнца рассвета (`finale.ts`); ночью прохода теней нет, кастер ничего не стоит
+        m.castShadows = true
         if (mat) for (const part of modelParts(m)) part.setMaterial(mat)
         scene.add(m)
       })
@@ -507,7 +508,7 @@ export class Bay extends System<"bay"> {
     const barrels = new InstancedMesh(Geometry.cylinder({ radius: 0.3, edges: 10 }), BARRELS.length, {
       name: "harbor-barrels",
       material: Material.lit({ map: barrelTexture(), roughness: 0.85 }),
-      castShadows: false,
+      castShadows: true,
     })
     BARRELS.forEach(([bx, bz, yaw], i) => barrels.setAt(i, { position: [HARBOR.x + bx, top + 0.4, face + bz], rotation: Quat.fromEuler(0, yaw, 0), scale: [1, 0.8, 1] }))
     scene.add(barrels.commit())
