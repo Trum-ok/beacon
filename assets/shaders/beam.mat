@@ -1,0 +1,76 @@
+// beam.mat — свет луча маяка (`src/scene/beam.ts`): конус `beam-cone`, ореолы `beam-haze`,
+// `beam-spot-haze`, блик на стекле `beam-glare`. Unlit, аддитивный: свет только прибавляется к ночи —
+// не забеливает её, как alpha-смешение. Сердцевина конуса — HDR > 1, её берёт bloom.
+// Не загрузился — beam.ts остаётся на Material.unlit transparent.
+// Имя материала — не «beam»: desktop-shaders.sh ищет семейство .filamat по имени, а `beam` — uniform моря.
+
+material {
+    name : lightshaft,
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    doubleSided : true,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float3, name : tint },      // @color тёплый цвет лампы, линейный
+        { type : float4, name : glow },      // @vec сила (HDR), сердцевина (доля), мягкость края, сгустки 0…1
+        { type : float4, name : along },     // @vec проявление у стекла (доля длины), у фонаря, у пятна, время (с)
+        { type : float4, name : mode }       // @vec круг 0/1, гашение у воды (м), длина луча (м), —
+    ]
+}
+
+fragment {
+    highp float hash12(highp vec2 p) {
+        highp vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+    }
+
+    highp float vnoise(highp vec2 p) {
+        highp vec2 i = floor(p);
+        highp vec2 f = fract(p);
+        highp vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash12(i);
+        float b = hash12(i + vec2(1.0, 0.0));
+        float c = hash12(i + vec2(0.0, 1.0));
+        float d = hash12(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getUV0();
+        vec4 G = materialParams.glow;
+        vec4 A = materialParams.along;
+        vec4 M = materialParams.mode;
+        float k;
+        if (M.x > 0.5) {
+            // ореол-круг: мягкий спад от центра, без кромки
+            float r = min(1.0, length(uv - 0.5) * 2.0);
+            float s = 1.0 - r;
+            k = s * s * (1.0 + G.y * s * s * s);
+        } else {
+            // поперёк: широкое мягкое тело + узкая сердцевина; вдоль: проявление у стекла, затухание к пятну
+            float x = abs(2.0 * uv.x - 1.0);
+            float body = pow(max(0.0, 1.0 - x), G.z);
+            float core = exp(-x * x * 14.0);
+            float v = uv.y;
+            float fadeIn = smoothstep(0.0, A.x, v);
+            float lv = mix(A.y, A.z, pow(v, 0.7)) * fadeIn;
+            // сердцевина гаснет к пятну быстрее тела: у окна столб горит, у воды — мягкий свет
+            float cv = fadeIn * (1.0 - v) * (1.0 - v);
+            // плывущие сгустки пыли/тумана: шум в метрах вдоль луча, медленно уходит от фонаря
+            highp float s = v * M.z;
+            float n = vnoise(vec2(x * 2.6 + 3.7, s * 0.32 - A.w * 0.45));
+            float n2 = vnoise(vec2(x * 5.1 - 1.3, s * 0.9 - A.w * 0.8));
+            float dust = mix(1.0, 0.45 + 1.1 * (0.65 * n + 0.35 * n2), G.w);
+            k = (body * lv + G.y * core * cv) * dust;
+            // у пятна конус уходит в воду мягко, а не кромкой
+            float y = getUserWorldPosition().y;
+            k *= smoothstep(0.0, max(M.y, 0.01), y) * (1.0 - 0.5 * smoothstep(0.85, 1.0, v));
+        }
+        material.baseColor = vec4(materialParams.tint * (G.x * k), 0.0);
+    }
+}

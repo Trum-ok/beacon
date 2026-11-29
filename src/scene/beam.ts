@@ -2,8 +2,9 @@
 // на воде и мягкое пятно-ореол; радиус и яркость — от завода (`lamp`, `beamRadius`). Туман по этапу
 // ведёт `weather.ts`.
 // Луч — плоская трапеция вдоль оси «фонарь → пятно», повёрнутая к камере (так у неё мягкие края, а у
-// цилиндра-конуса были бы жёсткий силуэт и крышка). `Material.unlit` с alpha-смешением (во встроенных
-// нет «add»): тёплый цвет с малой альфой на синем читается как свет; аддитивный `.mat` — полировка.
+// цилиндра-конуса были бы жёсткий силуэт и крышка). Конус и ореолы — свой аддитивный шейдер
+// `assets/shaders/beam.mat` (свет прибавляется к ночи, сердцевина HDR под bloom, сгустки пыли вдоль луча);
+// пока он не загрузился или на хосте без `.mat` — `Material.unlit` с alpha-смешением, как раньше.
 import { clock } from "../core/clock"
 import { BEAM, CRANK, HARBOR, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
@@ -62,6 +63,36 @@ const LIGHT = {
   maxAngle: 44,
   /** У бокового края ореол сжимается по косинусу угла от оси кадра, но не меньше этой доли. */
   minSide: 0.55,
+  /** Пятно-диск `beam-spot` — доля альфы: свет пятна рисует шейдер воды (`water.mat`, uniform `beam`),
+   *  диск — только мягкий ореол поверх. */
+  spotAlpha: 0.45,
+  /** Ядро прожектора — доля `angle`: край подсветки на кораблях мягкий, а не кромкой. */
+  innerFrac: 0.4,
+}
+
+/** Аддитивный шейдер луча (`beam.mat`). Сила — линейная яркость (HDR), сердцевина > 1 берёт bloom. */
+const SHAFT = {
+  /** Тёплый свет лампы, линейный. */
+  tint: [1.0, 0.72, 0.36],
+  /** Конус: сила тела, доля сердцевины (её пик = сила × доля у стекла), мягкость края, сгустки 0…1. */
+  coneGlow: 0.26,
+  coneCore: 5,
+  coneSoft: 1.6,
+  coneDust: 0.55,
+  /** Вдоль: проявление у стекла (доля длины), уровень тела у стекла и у пятна. */
+  fadeIn: 0.08,
+  near: 1,
+  far: 0.35,
+  /** У пятна луч гаснет к воде за столько метров высоты. */
+  waterFade: 1.4,
+  /** Ореол луча (стекло, туман): сила, мягкость, сгустки. */
+  hazeGlow: 0.2,
+  hazeSoft: 2.6,
+  hazeDust: 0.8,
+  /** Ореол пятна и блик на стекле: сила и прибавка в центре. */
+  spotHazeGlow: 0.25,
+  glareGlow: 0.6,
+  glareCore: 2,
 }
 
 /** Текстура луча: u — поперёк (мягкие края), v — вдоль (0 у фонаря, 1 у пятна; тускнеет к пятну). */
@@ -207,6 +238,11 @@ export class Beam extends System<"beam"> {
   private spotHaze!: Mesh
   private glare!: Mesh
   private light!: Light
+  /** Аддитивные `beam.mat` конуса и ореолов — когда загрузились (до того и без них — unlit-фоллбэк). */
+  private sCone: Material | null = null
+  private sHaze: Material | null = null
+  private sSpotHaze: Material | null = null
+  private sGlare: Material | null = null
   /** Луч упёрся в препятствие до воды (#174, `beam-block.ts`). */
   private blocked = false
   private brightKey = -1
@@ -252,8 +288,37 @@ export class Beam extends System<"beam"> {
     this.light.position = [LAMP.x, LAMP.y, LAMP.z]
     scene.add(this.cone, this.haze, this.disc, this.spotHaze, this.glare, this.light)
     bus.on("crank", () => { this.pulse = 1 })
+    this.loadShaft()
 
     this.place()
+  }
+
+  /** Свой аддитивный шейдер на конус и ореолы — по экземпляру на узел; не загрузился — остаётся unlit. */
+  private loadShaft(): void {
+    const url = asset("../../assets/shaders/beam.mat")
+    const S = SHAFT
+    const one = (mesh: Mesh, radial: boolean, soft: number, dust: number, core: number, fade: number,
+      done: (m: Material) => void): Promise<void> =>
+      Material.load(url).then((m) => {
+        m.set("tint", S.tint)
+        m.set("glow", [0, core, soft, dust])
+        m.set("along", [S.fadeIn, S.near, S.far, 0])
+        m.set("mode", [radial ? 1 : 0, fade, 40, 0])
+        mesh.material = m
+        done(m)
+      })
+    Promise.all([
+      one(this.cone, false, S.coneSoft, S.coneDust, S.coneCore, S.waterFade, (m) => { this.sCone = m }),
+      one(this.haze, false, S.hazeSoft, S.hazeDust, 0, S.waterFade * 2, (m) => { this.sHaze = m }),
+      one(this.spotHaze, true, 1, 0, 0, 1, (m) => { this.sSpotHaze = m }),
+      one(this.glare, true, 1, 0, S.glareCore, 1, (m) => { this.sGlare = m }),
+    ]).then(
+      () => {
+        this.brightKey = -1
+        evt("beam", "shader")
+      },
+      (e) => evt("beam", "unlit", String(e).slice(0, 80).replace(/\s+/g, "_")),
+    )
   }
 
   update(): void {
@@ -379,7 +444,20 @@ export class Beam extends System<"beam"> {
     }
 
     this.light.lookAt(aim)
-    this.light.angle = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
+    const ang = Math.min(LIGHT.maxAngle, (2 * Math.atan((R * 1.25) / len) * 180) / Math.PI)
+    this.light.angle = ang
+    this.light.innerAngle = ang * LIGHT.innerFrac
+
+    // шейдер: сгустки плывут по игровым часам (та же ночь кадр в кадр), шум — в метрах вдоль луча
+    const ln = blen * (1 - k0)
+    if (this.sCone) {
+      this.sCone.set("along", [SHAFT.fadeIn, SHAFT.near, SHAFT.far, clock.now])
+      this.sCone.set("mode", [0, SHAFT.waterFade, ln, 0])
+    }
+    if (this.sHaze && wet) {
+      this.sHaze.set("along", [SHAFT.fadeIn, SHAFT.near, SHAFT.far, clock.now])
+      this.sHaze.set("mode", [0, SHAFT.waterFade * 2, ln, 0])
+    }
 
     // яркость от завода (садится сильнее радиуса) и стекла: тусклый, но не гаснет; ниже `CRANK.low` — «чихает»
     const k = beamBright(lamp.value) * (beamRadius(1, glass.value) / BEAM.radius) * this.sputter() // brightFloor…1
@@ -398,13 +476,23 @@ export class Beam extends System<"beam"> {
       this.light.intensity = LIGHT.lumens * kk * (1 + LIGHT.pulseBright * pp)
       // сквозь залитое стекло ядро луча и пятна тусклее, свет уходит в ореол
       const sharp = 1 - 0.45 * g
-      this.cone.material.color = "#ffffff" + hex2(255 * Math.min(1, kk + 0.4 * pp) * sharp)
-      this.disc.material.color = "#ffffff" + hex2(255 * Math.min(1, 0.4 + 0.6 * kk + 0.3 * pp) * sharp)
+      const coneK = Math.min(1, kk + 0.4 * pp) * sharp
+      this.disc.material.color = "#ffffff" + hex2(255 * LIGHT.spotAlpha * Math.min(1, 0.4 + 0.6 * kk + 0.3 * pp) * sharp)
       const lk = Math.min(1, kk + 0.3 * pp)
       const hz = Math.max(g, fv * LIGHT.fogGlow)
-      this.haze.material.color = "#ffffff" + hex2(255 * LIGHT.hazeAlpha * hz * lk)
-      this.spotHaze.material.color = "#ffffff" + hex2(255 * LIGHT.spotHazeAlpha * hz * lk * (1 - LIGHT.harborDim * hk))
-      this.glare.material.color = "#ffffff" + hex2(255 * LIGHT.glareAlpha * g * lk)
+      const hazeK = LIGHT.hazeAlpha * hz * lk
+      const spotHazeK = LIGHT.spotHazeAlpha * hz * lk * (1 - LIGHT.harborDim * hk)
+      const glareK = LIGHT.glareAlpha * g * lk
+      const S = SHAFT
+      // шейдер: сила ∝ тем же долям, что альфа фоллбэка; вспышка рукояти — ярче сердцевина
+      if (this.sCone) this.sCone.set("glow", [S.coneGlow * coneK, S.coneCore * (1 + 0.5 * pp), S.coneSoft, S.coneDust])
+      else this.cone.material.color = "#ffffff" + hex2(255 * coneK)
+      if (this.sHaze) this.sHaze.set("glow", [S.hazeGlow * hazeK / LIGHT.hazeAlpha, 0, S.hazeSoft, S.hazeDust])
+      else this.haze.material.color = "#ffffff" + hex2(255 * hazeK)
+      if (this.sSpotHaze) this.sSpotHaze.set("glow", [S.spotHazeGlow * spotHazeK / LIGHT.spotHazeAlpha, 0, 1, 0])
+      else this.spotHaze.material.color = "#ffffff" + hex2(255 * spotHazeK)
+      if (this.sGlare) this.sGlare.set("glow", [S.glareGlow * glareK / LIGHT.glareAlpha, S.glareCore, 1, 0])
+      else this.glare.material.color = "#ffffff" + hex2(255 * glareK)
     }
   }
 }
