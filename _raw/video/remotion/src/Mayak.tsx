@@ -32,8 +32,12 @@ const useFont = (): void => {
   }, [handle])
 }
 
-const fade = (f: number, from: number, to: number, k = 12): number =>
-  interpolate(f, [from, from + k, to - k, to], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
+const fade = (f: number, from: number, to: number, k = 12): number => {
+  // короткий отрезок: окно затухания не больше трети длины (inputRange должен строго расти)
+  const w = Math.max(0.5, Math.min(k, (to - from) / 3))
+  if (to - from < 2) return 1
+  return interpolate(f, [from, from + w, to - w, to], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
+}
 
 /** Телефон в руках: силуэт в альбомной ориентации, наклон — как у игрока в сценарии. */
 const Phone: React.FC<{ yaw: number; pitch: number }> = ({ yaw, pitch }) => (
