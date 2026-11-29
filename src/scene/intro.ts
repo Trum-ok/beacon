@@ -81,7 +81,7 @@ const ROCK_LOOK = { dark: [22, 28, 40], lit: [52, 62, 80], roughness: 0.42, glow
  *  входа в комнату. */
 const FAR_LIGHTS = {
   boats: [
-    [-230, 430, "sail", 34, 4], [-60, 510, "steam", 38, -3], [170, 410, "sail", 30, -5], [300, 480, "steam", 36, 3.5],
+    [-230, 430, "sail", 13, 4], [-60, 510, "steam", 14, -3], [170, 410, "sail", 12, -5], [300, 480, "steam", 14, 3.5],
   ] as [number, number, FarBoatKind, number, number][],
   rock: { deg: 3, period: 4.2 },
   warm: [24, 11, 3] as V3,

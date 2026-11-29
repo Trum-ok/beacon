@@ -113,7 +113,7 @@ const VESSELS = {
   z: [-310, -420],
   x: [-230, 230],
   speed: [0.6, 1.3],
-  length: [21, 28],
+  length: [8, 11],
   rock: { deg: 3, period: [3.5, 5.5] },
   hull: { night: [26, 34, 62] as Rgb, dawn: [70, 58, 72] as Rgb },
   sail: { night: [118, 130, 172] as Rgb, dawn: [236, 206, 196] as Rgb },
