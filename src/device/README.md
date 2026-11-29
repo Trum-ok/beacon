@@ -45,7 +45,7 @@
   (`unsupported` — viewer со старым SDK без метода; desktop и headless вызов молча игнорируют).
 - `haptics.ts` — `haptic(style, why)` — единственный вызов `device.vibrate`, лог `[evt] haptic <стиль> <повод>`;
   `installHaptics()` — вибрация на события шины: `ship` → `lit` — `selection` (не чаще раза в 2,5
-  игровых с на корабль), `docked` — `success`, `wrecked` — `heavy`; `warn` — `warning`; `lightning` —
+  игровых с на корабль), `docked` — `success`, `wrecked` — `heavy`; `warn` — `warning` (не чаще раза в 6 игровых с на залив); `lightning` —
   `thud`; `crank` — `light`; `wipe` — `soft`; `page` (листнули стопку записок на рассвете, `ui/dawn.ts`) —
   `soft`. Звук на те же события — `audio/cues.ts`.
 - `torch.ts` — `installTorch()` (#104): настоящий фонарик на обороте телефона. `reply` (луч поймал мигающего) — вспышка

@@ -154,10 +154,14 @@ def horn_far():
 
 
 def horn_warn():
-    out = silence(1.3)
-    for k, (f, at) in enumerate([(220, 0.0), (185, 0.3), (220, 0.68), (185, 0.98)]):
-        mix(out, horn_tone(f, 0.28, 0.025, 0.1, bright=1.1, lp=1600, odd=True), at, 1.0 if k < 2 else 0.85)
-    return normalize(out, 0.7)
+    # два низких мягких «ду-у… ду-у» вниз (было четыре коротких на нечётных гармониках — пищало
+    # «туду-туду»): полный ряд гармоник, медленная атака, глухой фильтр, второй голос шире
+    out = silence(1.5)
+    for k, (f, at) in enumerate([(175, 0.0), (147, 0.55)]):
+        a = horn_tone(f, 0.5, 0.08, 0.22, bright=1.6, lp=800)
+        b = horn_tone(f * 1.004, 0.5, 0.1, 0.22, bright=1.6, lp=800)
+        mix(out, [x + 0.5 * y for x, y in zip(a, b)], at, 1.0 if k == 0 else 0.9)
+    return normalize(lowpass(echo(out, [(0.22, 0.2)]), 1000)[: int(1.5 * SR)], 0.6)
 
 
 # ── колокол ──────────────────────────────────────────────────────────────────

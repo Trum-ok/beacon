@@ -38,7 +38,7 @@ freesound (`_raw/audio/*_src.*`, кладёт пользователь; без �
 | `call` | `horn-far` |
 | `signal` | `signal` — два свистка вдали (корабль мигает, просит ответа) |
 | `reply` | `flash` — «пшш-тинь»: луч поймал мигающего, маяк ответил; ответивший ещё гудит `horn-near` (`ship` → `lit`) |
-| `warn` | `horn-warn` |
+| `warn` | `horn-warn` (на весь залив не чаще раза в 6 игровых с) |
 | `ship` → `docked` | `bell` |
 | `ship` → `wrecked` | `wreck` |
 | `lightning` | `thunder` через 0,5 + (1 − сила) × 1,4 игровых с (по кадрам, не таймером) |

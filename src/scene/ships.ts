@@ -1488,7 +1488,8 @@ export class Ships extends System<"ships"> {
           changed = true
           evt("warn", b.info.id, "rock=" + i)
           bus.emit("warn", b.info.id)
-        } else if (b.warned.has(i) && d > rk.r + H.warnRadius + 3) b.warned.delete(i)
+          // снова гудит у этой скалы, только отойдя на 8 м за порог (было 3 — петляя у края, гудел подряд)
+        } else if (b.warned.has(i) && d > rk.r + H.warnRadius + 8) b.warned.delete(i)
       }
     }
     if (changed) this.publish()

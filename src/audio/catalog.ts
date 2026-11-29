@@ -38,8 +38,8 @@ export const CATALOG = {
   "horn-near": { src: asset("../../assets/audio/horn-near.mp3"), volume: 0.75, voices: 3 },
   /** Потерянный зовёт: гудок вдали, с эхом. */
   "horn-far": { src: asset("../../assets/audio/horn-far.mp3"), volume: 0.55 },
-  /** Корабль идёт на скалу: «ду-ду, ду-ду». */
-  "horn-warn": { src: asset("../../assets/audio/horn-warn.mp3"), volume: 0.45 },
+  /** Корабль идёт на скалу: два низких мягких «ду-у… ду-у» вниз; не чаще раза в 6 с (`cues.ts`). */
+  "horn-warn": { src: asset("../../assets/audio/horn-warn.mp3"), volume: 0.4 },
   /** Корабль в гавани: колокол «динь-дилинь». */
   bell: { src: asset("../../assets/audio/bell.mp3"), volume: 0.95 },
   /** Крушение: удар о скалу и треск дерева. */

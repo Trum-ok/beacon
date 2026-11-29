@@ -19,6 +19,9 @@ const PROLOGUE = { wind: 0.5 }
 const THUNDER = { lead: 0.5, spread: 1.4 }
 /** Один корабль, мелькающий на краю луча, гудит не чаще раза в столько игровых секунд. */
 const LIT_GAP = 2.5
+/** Тревожный гудок у скал — один на весь залив не чаще раза в столько игровых секунд (несколько
+ *  кораблей у камней не гудят наперебой). Вибрация — тот же интервал (`device/haptics.ts`). */
+const WARN_GAP = 6
 
 const q = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 20) / 20
 
@@ -35,6 +38,7 @@ export const installCues = (): void => {
   let dawn = false
   let thunder: number[] = [] // игровые секунды (clock.now), когда грянуть
   const litAt = new Map<number, number>()
+  let warnAt = -Infinity
 
   sound.loop("ambient-sea", { volume: MIX.seaBase })
   sound.loop("music-theme", { volume: MUSIC.intro, fade: MUSIC.introFade })
@@ -70,6 +74,7 @@ export const installCues = (): void => {
     dawn = false
     thunder = []
     litAt.clear()
+    warnAt = -Infinity
     sound.loop("ambient-sea", { volume: MIX.seaBase })
     sound.volume("ambient-sea", MIX.seaBase, { fade: 2 })
     // тема вступления (или рассвета прошлой ночи) тише ведёт тихий вечер
@@ -96,7 +101,11 @@ export const installCues = (): void => {
   bus.on("signal", () => sound.once("signal"))
   // вспышка — всегда «пшш-тинь»; ответивший корабль ещё и гудит, войдя в «луч» (`ship lit`)
   bus.on("reply", () => sound.once("flash"))
-  bus.on("warn", () => sound.once("horn-warn"))
+  bus.on("warn", () => {
+    if (clock.now - warnAt < WARN_GAP) return
+    warnAt = clock.now
+    sound.once("horn-warn")
+  })
   bus.on("gull", () => sound.once("gull"))
   bus.on("again", () => sound.once("gull", { volume: 0.6 })) // «Ещё ночь» — чайка провожает пролёт к фонарю
   // пролог вступления (#125): на палубе — ветер громче, луч нашёл — лодка гудит в ответ, чайка кричит;

@@ -16,11 +16,17 @@ export const haptic = (style: HapticStyle, why: string): void => {
 
 /** Корабль, мелькающий на краю луча, «щёлкает» не чаще раза в столько игровых секунд (как и гудок). */
 const LIT_GAP = 2.5
+/** Тревога у скал — не чаще раза в столько игровых секунд на весь залив (как и гудок, `audio/cues.ts`). */
+const WARN_GAP = 6
 
 /** Вибрация на события шины (docs/DESIGN.md, «Звук и вибрация»). Подключает `src/boot.ts`. */
 export const installHaptics = (): void => {
   const litAt = new Map<number, number>()
-  bus.on("night", () => litAt.clear())
+  let warnAt = -Infinity
+  bus.on("night", () => {
+    litAt.clear()
+    warnAt = -Infinity
+  })
   bus.on("ship", (id, state) => {
     if (state === "lit") {
       const last = litAt.get(id)
@@ -30,7 +36,11 @@ export const installHaptics = (): void => {
     } else if (state === "docked") haptic("success", "docked")
     else if (state === "wrecked") haptic("heavy", "wrecked")
   })
-  bus.on("warn", () => haptic("warning", "warn"))
+  bus.on("warn", () => {
+    if (clock.now - warnAt < WARN_GAP) return
+    warnAt = clock.now
+    haptic("warning", "warn")
+  })
   bus.on("lightning", () => haptic("thud", "lightning"))
   bus.on("crank", () => haptic("light", "crank"))
   bus.on("reply", () => haptic("medium", "reply")) // луч поймал мигающего — маяк ответил
