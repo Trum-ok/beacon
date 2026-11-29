@@ -8,10 +8,10 @@
   (`ui/crank.ts`); `loading` — загрузочный экран до проезда (`scene/intro.ts`); `glass` — стекло фонарной 0…1 (`scene/glass.ts`); `coach` — немые подсказки (`ui/coach.ts`); `marks` — их цели на экране (`scene/marks.ts`); `fleet` (`scene/ships.ts`) и из него `docked` / `total`; `viewport` (размер экрана) и из него `portrait` (`scene/world.ts`, system `Framing`); `report`, `best`
   (`night.ts`); `dawnNotes` (`ai/`).
 - `events.ts` — шина `bus` (`on/off/emit`) по карте `GameEvents` (у каждого события — кто шлёт и кто
-  ловит), тип `Stage`. Жесты (#88): `tap` и `wipe` шлёт `device/input.ts`, `signal` и `reply` —
+  ловит), тип `Stage`. Жесты (#88): `wipe` шлёт `device/input.ts`, `signal` и `reply` —
   `scene/ships.ts`, `glass` — `scene/glass.ts`; `evt()` — строка `[evt] … f=<кадр>` для flow-тестов и видео.
 - `controls.ts` — все параметры управления и ощущения: `LAMP`, `BAY`, `HARBOR`, `TILT`, `FINGER`,
-  `SMOOTH`, `BEAM`, `SHIP`, `ROCKS`, `CRANK`, `FLASH` (тап-вспышка, сигнал корабля), `GLASS` (заливка
+  `SMOOTH`, `BEAM`, `SHIP`, `ROCKS`, `CRANK`, `FLASH` (сигнал корабля и ответ лучом), `GLASS` (заливка
   стекла, мах-протирка), `WAVE`, `beamRadius(lamp, glass)` — радиус «в луче» с заводом и стеклом, `beamBright(lamp)` — яркость от завода. Только данные — числа крутить здесь.
 - `wave.ts` — `waveAt(x, z, t, wind, out)` заполняет и возвращает `out: WavePoint` `{ y, pitch, roll }`
   (без аллокаций: у вызывающего свой объект, поля забирать сразу): одна волна для воды (`scene/weather.ts`)

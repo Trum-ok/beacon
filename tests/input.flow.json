@@ -11,12 +11,10 @@
     { "drag": { "x": 422, "y": 195 }, "to": { "x": -300, "y": 900 }, "ms": 300, "expect": { "log": "[evt] spot x=-34.0 z=-17.0" } },
     { "key": "Digit1", "ms": 20, "expect": { "log": "[evt] input script probe" } },
     { "frames": 150, "expect": { "log": "[evt] spot x=-34.0 z=-80.0" } },
-    { "frames": 1, "expect": { "log": "[evt] tap u=0.00 v=-0.50" } },
     { "frames": 1, "expect": { "log": "[evt] wipe n=2" } },
     { "frames": 170, "expect": { "log": "[evt] spot x=34.0 z=-17.0" } },
     { "frames": 150, "expect": { "log": "[evt] spot x=0.0 z=-48.5" } },
     { "key": "Digit0", "ms": 20 },
-    { "drag": { "x": 300, "y": 300 }, "to": { "x": 302, "y": 301 }, "ms": 60, "expect": { "log": "[evt] tap u=-0.28" } },
     { "drag": { "x": 100, "y": 200 }, "to": { "x": 700, "y": 200 }, "ms": 150, "expect": { "log": "[evt] wipe n=3" } },
     { "drag": { "x": 422, "y": 300 }, "to": { "x": 422, "y": 0 }, "ms": 300, "expect": { "log": "[evt] spot x=0.0 z=-80.0" }, "screenshot": "input.png" }
   ]

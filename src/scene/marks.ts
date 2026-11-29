@@ -1,5 +1,4 @@
-// Цели немых подсказок на экране: какую лодку осветить, где ворота гавани и по какому фонарю сигнала
-// тапнуть. Что подсказывать, решает `ui/coach.ts` (`coach`); здесь — только где это на экране: мировая
+// Цели немых подсказок на экране: какую лодку осветить и где ворота гавани. Что подсказывать, решает `ui/coach.ts` (`coach`); здесь — только где это на экране: мировая
 // точка → logical px через линзу камеры. Единственный писатель `marks`.
 import { coach, marks, spot, type ScreenMark } from "../core/state"
 import { GATE } from "./bay"
@@ -8,7 +7,7 @@ import { boatsNow, Ships } from "./ships"
 /** м над водой: верх стрелки над воротами (над лодкой — `boatsNow[].mast` × масштаб, у шхуны выше). */
 const GATE_TOP = 2.2
 
-const NONE = { ship: null, gate: null, signal: null }
+const NONE = { ship: null, gate: null }
 
 /** Та же точка на экране, что `lens.transformPoint` (с делением на w), — без Vec3 на вызов. */
 const clipW = (a: ArrayLike<number>, x: number, y: number, z: number): number => a[3] * x + a[7] * y + a[11] * z + a[15] || 1
@@ -27,14 +26,12 @@ export class Marks extends System<"marks"> {
   static after = [Ships]
   /** Лодка-цель держится, пока потеряна, — стрелка не прыгает между лодками. */
   private target = -1
-  /** Так же держится лодка-сигнал, пока мигает. */
-  private caller = -1
 
   update(): void {
     const c = coach.value
-    if (!c.ship && !c.harbor && !c.tap) {
-      this.target = this.caller = -1
-      if (marks.value.ship || marks.value.gate || marks.value.signal) marks.value = NONE
+    if (!c.ship && !c.harbor) {
+      this.target = -1
+      if (marks.value.ship || marks.value.gate) marks.value = NONE
       return
     }
     const cam = this.scene.camera
@@ -79,36 +76,11 @@ export class Marks extends System<"marks"> {
     const gy = hasGate ? screenY(L, GATE.x, 0, GATE.z, h) : 0
     const gt = hasGate ? screenY(L, GATE.x, GATE_TOP, GATE.z, h) : 0
 
-    // сигнал: `y` — фонарь (туда стучит палец), `top` — тоже фонарь
-    let hasSig = false
-    let cx = 0, cy = 0
-    if (c.tap) {
-      let b: (typeof boatsNow)[number] | undefined
-      for (const o of boatsNow)
-        if (o.id === this.caller && o.signal) {
-          b = o
-          break
-        }
-      if (!b)
-        for (const o of boatsNow)
-          if (o.signal) {
-            b = o
-            break
-          }
-      this.caller = b ? b.id : -1
-      if (b) {
-        hasSig = true
-        cx = screenX(L, b.x, b.lantern, b.z, w)
-        cy = screenY(L, b.x, b.lantern, b.z, h)
-      }
-    } else this.caller = -1
-
     const was = marks.value
-    if (!same(was.ship, hasShip, sx, sy, st) || !same(was.gate, !!hasGate, gx, gy, gt) || !same(was.signal, hasSig, cx, cy, cy))
+    if (!same(was.ship, hasShip, sx, sy, st) || !same(was.gate, !!hasGate, gx, gy, gt))
       marks.value = {
         ship: hasShip ? { x: sx, y: sy, top: st } : null,
         gate: hasGate ? { x: gx, y: gy, top: gt } : null,
-        signal: hasSig ? { x: cx, y: cy, top: cy } : null,
       }
   }
 }
