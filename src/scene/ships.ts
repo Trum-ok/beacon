@@ -11,7 +11,7 @@ import type { ShipInfo, ShipKind, ShipState } from "../core/report"
 import { clock } from "../core/clock"
 import { daylight, fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
-import { WINDOW_DEPTH } from "./world"
+import { WINDOW_DEPTH, fogVeil } from "./world"
 import { Wakes, lightTexture } from "./wakes"
 import { Bows, type Surf, surfOf } from "./surf"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
@@ -68,6 +68,9 @@ const BOAT = {
   size: 2.1,
   lifeboatSize: 2.6,
   farLight: 0.9,
+  /** Туман (#156, `fogVeil` = 1): ореол фонаря корабля вне луча шире — размытый огонь в мгле, по нему
+   *  корабль и ищут; в луче ореол обычный (корпус и так виден). */
+  fogGlow: 1.6,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
   dockSize: 0.95,
   /** с — гаснет у причала, когда место занял новый (входящему туда идти дольше — не налезают). */
@@ -1864,7 +1867,10 @@ export class Ships extends System<"ships"> {
     // у сигнала ореол-сфера чуть шире огня: крупная читалась плоским диском-«печеньем»
     // только что из-за горизонта — огонь разгорается из точки
     const kindle = Math.max(0.05, Math.min(1, arrive / ARRIVE.light))
-    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 1.2 * ackK) * lf * kindle
+    // туман (#156): ореол корабля вне луча шире; ступенями 1/20 — масштаб меняется только при заметной перемене
+    const fv = Math.round(fogVeil(weather.value.fog) * 20) / 20
+    const fogK = st === "lost" || st === "waited" ? 1 + BOAT.fogGlow * fv : 1
+    const gs = (sig ? 0.9 + 0.5 * puff : 1 + 1.2 * ackK) * lf * kindle * fogK
     const ls = (sig ? 1.25 + 0.3 * puff : 1 + 1.2 * ackK) * lf * kindle
     if (gs !== seen.gs) r.glow.scale = seen.gs = gs
     if (ls !== seen.ls) r.lantern.scale = seen.ls = ls
