@@ -8,6 +8,7 @@ import { clock } from "../core/clock"
 import { daylight, flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { newWaveFrame, swell, SWELL, WAVE_N, WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
 import { beamAt } from "./beam"
+import { beamBlock } from "./beam-block"
 import { ATMOS, type Atmos, CAMERA, MOON_AT, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
@@ -74,6 +75,11 @@ const FLASH = {
   veilColor: "#c4d6ff",
   /** Зигзаг виден, пока `flash` выше этой доли силы удара (первые доли секунды). */
   bolt: 0.45,
+  /** Свечение зигзага, линейное HDR: ярче 1 — bloom и `lensFlare` на миг удара дают блик. */
+  /** В 300 м туман шторма съедает почти всё (`maxOpacity` 0,94): при 12 зигзаг выходил серой ниткой. */
+  boltGlow: [48, 50, 56] as [number, number, number],
+  /** Полуширина зигзага у верха, м (в 300 м от камеры). */
+  boltHalf: 3.2,
   /** Удар (#137): первые `peakFrames` кадров вспышка держится на полную силу удара (`flash` в ядре
    *  сразу начинает гаснуть), засветка сильнее и свет ×2 — на видео и на телефоне вспышку видно
    *  3–4 кадра, а не только догадываешься по зигзагу. */
@@ -389,7 +395,9 @@ export class Weather extends System<"weather"> {
     this.veil.scale = [4, 4, 1]
     this.bolt = Mesh.from(this.boltGeometry(1), {
       name: "lightning-bolt",
-      material: Material.unlit({ color: "#f4f7ff" }),
+      // HDR (свечение ≫ 1): сквозь туман вспышки берёт bloom и `lensFlare`; видимость — только `visible`
+      // (`lightning`), материал не меняется
+      material: Material.lit({ color: "#000000", roughness: 1, emissive: FLASH.boltGlow }),
       castShadows: false,
       // поверх гряд тумана (`renderPriority` 3): зигзаг не тонет в дальней гряде
       renderPriority: 4,
@@ -769,7 +777,9 @@ export class Weather extends System<"weather"> {
     const s = beamAt()
     const w = weather.value
     // на рассвете луч гаснет (`beam.ts`) — гаснут и блики
-    this.seaLit += ((daylight.value ? 0 : beamBright(lamp.value)) - this.seaLit) * 0.08
+    // луч упёрся в крышу или мол (#174, `beam-block.ts`): до воды он не доходит — свет в воде гаснет
+    const reach = beamBlock(s.x, s.z) < 0.999 ? 0 : 1
+    this.seaLit += ((daylight.value ? 0 : beamBright(lamp.value) * reach) - this.seaLit) * 0.08
     const lit = this.seaLit
     m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit * s.power])
     m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
@@ -929,8 +939,8 @@ export class Weather extends System<"weather"> {
     const ns: number[] = []
     const uv: number[] = []
     const ix: number[] = []
-    // ~3 px на экране в 300 м — зигзаг читается и на телефоне
-    const W = 2.2
+    // ~4 px на экране в 300 м — зигзаг читается и на телефоне, а свечению есть где набрать bloom
+    const W = FLASH.boltHalf
     for (let i = 0; i < pts.length; i++) {
       const [px, py] = pts[i]
       const half = W * (1 - (i / segs) * 0.6)

@@ -197,7 +197,7 @@ const POST = {
 
 /** Грязная линза: сила `dirt` на сухом и на залитом стекле (`glass` 0…1), прибавка `intensity` bloom на
  *  залитом, шаг — перемена не чаще 1/10, размер текстуры. */
-const DIRT = { dry: 0.04, wet: 1, bloom: 0.22, softFrom: 0.3, softBloom: 0.34, step: 10, w: 256, h: 128 }
+const DIRT = { dry: 0.04, wet: 2.5, bloom: 0.1, step: 10, w: 256, h: 128 }
 
 /** Текстура «грязной линзы» (множитель bloom): тусклый фон, мягкие разводы, капли кольцом с ярким бликом,
  *  потёки сверху вниз. Сид фиксирован — каждая ночь одна и та же. */
@@ -279,13 +279,12 @@ export const lensDirt = (scene: Scene, glass: number): void => {
   if (q === dirtKey) return
   dirtKey = q
   const k = q / DIRT.step
-  // мокрое стекло и рассеивает сильнее: ореолы огней шире — на них и проступают капли
-  const soft = k >= DIRT.softFrom
+  // порог bloom не снимаем и на залитом стекле: без него bloom мылил весь кадр (шторм молочный, корабли
+  // не читались); капли проступают вокруг HDR-огней — за счёт сильной `dirtStrength`, а не мути
   scene.postProcessing.apply({
     bloom: {
       dirtStrength: DIRT.dry + (DIRT.wet - DIRT.dry) * k,
-      threshold: !soft,
-      intensity: soft ? DIRT.softBloom * k : POST.bloom.intensity + DIRT.bloom * k,
+      intensity: POST.bloom.intensity + DIRT.bloom * k,
     },
   })
 }
