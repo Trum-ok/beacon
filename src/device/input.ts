@@ -5,7 +5,8 @@
 // - `script` — записанный ввод по кадрам (headless-тесты и видео): тот же сид + сценарий → та же ночь.
 //
 // Источник отдаёт нормированную точку (u, v) ∈ [−1, 1]²: u — вправо, v — к горизонту. Система `Input`
-// выбирает источник, сглаживает (`SMOOTH`) и отображает в акваторию (`BAY`) — пишет `spot` и
+// выбирает источник, отображает в область пятна (`SPOT`: от уреза до `BAY.far`, не шире кадра) и
+// сглаживает (`SMOOTH`) — пишет `spot` и
 // `inputKind`. Все числа — `core/controls.ts`. Рукоять — не здесь (`ui/crank.ts`): она про завод, не про пятно.
 //
 // Кроме прицела источник отдаёт жесты кадра (`Gesture`): мах (протирка стекла, #90). Палец распознаёт
@@ -16,12 +17,12 @@
 // Сценарий включает клавиша: `Digit1`…`Digit9` — сценарий из `SCRIPTS` по номеру, `Digit0` — назад к
 // живому вводу (flow: `{ "key": "Digit1", "ms": 20 }`). Код — `playScript(script)`.
 import { clock, Clock } from "../core/clock"
-import { BAY, FINGER, GLASS, SMOOTH, TILT } from "../core/controls"
+import { BAY, FINGER, GLASS, LAMP, SMOOTH, SPOT, spotHalfWidth, TILT } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { inputKind, phase, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
-import { aim, deadzone, startMotion, wrapDeg } from "./tilt"
+import { aim, deadzone, poseOf, relTilt, startMotion, steer, wrapDeg, type Pose } from "./tilt"
 import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
 
 /** Нормированная точка прицела: u — вправо, v — к горизонту, обе в −1…1. */
@@ -233,20 +234,24 @@ class TiltSource implements AimSource {
   get faked(): boolean {
     return this.fake !== null
   }
-  private pose(dt: number): { a: { yaw: number; pitch: number; flat: boolean }; noData: boolean } | null {
+  /** Поза «ноля» настоящего датчика (оси телефона в мире) — от неё считается `relTilt`. */
+  private zeroPose: Pose | null = null
+  /** Тангаж в мире в позе «ноля», ° — веса рыскания и руля (`steer`). */
+  private zeroPitch = 0
+  private pose(dt: number): { a: { yaw: number; pitch: number; flat: boolean }; q: Quat | null; noData: boolean } | null {
     if (this.fake) {
       this.fake.t += dt
-      return { a: { yaw: fakeYaw(this.fake.t), pitch: 0, flat: this.fake.flat }, noData: false }
+      return { a: { yaw: fakeYaw(this.fake.t), pitch: 0, flat: this.fake.flat }, q: null, noData: false }
     }
     const m = device.motion
     if (!m.enabled) return null
     const q = m.attitude
-    return { a: aim(q), noData: q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1 }
+    return { a: aim(q), q, noData: q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1 }
   }
   read(dt: number): Aim | null {
     const p = this.pose(dt)
     if (!p) return null
-    const { a, noData } = p
+    const { a, q, noData } = p
     if (noData || a.flat) {
       this.idle += dt
       if (this.idle > 2 && !this.idleLogged) {
@@ -267,12 +272,25 @@ class TiltSource implements AimSource {
       }
       if (a.flat) return null
       this.zero = { yaw: a.yaw, pitch: a.pitch }
+      this.zeroPose = q ? poseOf(q) : null
+      this.zeroPitch = a.pitch
       evt("tilt", "zero", "n=" + ++this.zeros)
     }
     if (a.flat) return null
-    const dy = deadzone(wrapDeg(a.yaw - this.zero.yaw), TILT.deadzone)
-    const dp = deadzone(a.pitch - this.zero.pitch, TILT.deadzone)
-    return { u: clamp1(dy / TILT.rangeYaw), v: clamp1(dp / TILT.rangePitch) }
+    let dy: number
+    let dp: number
+    if (q && this.zeroPose) {
+      // от позы «ноля» в её осях: у отвеса рыскание в мире неустойчиво — пятно улетало за край (29.11)
+      const r = relTilt(this.zeroPose, q)
+      dy = steer(r.yaw, r.roll, this.zeroPitch, TILT.rollMin)
+      dp = r.pitch
+    } else {
+      dy = wrapDeg(a.yaw - this.zero.yaw)
+      dp = a.pitch - this.zero.pitch
+    }
+    const u = deadzone(dy, TILT.deadzone) / TILT.rangeYaw
+    const v = deadzone(dp, TILT.deadzone) / TILT.rangePitch
+    return { u: clamp1(u), v: clamp1(v) }
   }
   recenter(): void {
     if (device.motion.enabled && !this.fake) device.motion.recenter()
@@ -567,11 +585,29 @@ class ScriptSource implements AimSource {
   }
 }
 
-/** Точка (u, v) → мировая точка в `BAY` (за край не выходит). */
-const toBay = (a: Aim): { x: number; z: number } => ({
-  x: BAY.left + ((clamp1(a.u) + 1) / 2) * (BAY.right - BAY.left),
-  z: BAY.near + ((clamp1(a.v) + 1) / 2) * (BAY.far - BAY.near),
-})
+/** Точка пятна в допустимой области: z — от `SPOT.near` до `BAY.far`, x — не шире кадра на этой глубине
+ *  (`spotHalfWidth`). */
+const clampSpot = (p: { x: number; z: number }): { x: number; z: number } => {
+  const z = Math.max(BAY.far, Math.min(SPOT.near, p.z))
+  const hw = spotHalfWidth(z)
+  return { x: Math.max(LAMP.x - hw, Math.min(LAMP.x + hw, p.x)), z }
+}
+
+/** Живой ввод (палец, наклон): (u, v) → точка пятна. v — от `SPOT.near` (−1) до `BAY.far` (1), u — на
+ *  всю ширину допустимой области на этой глубине: край экрана пальцем и край наклона — край кадра у
+ *  берега и край `BAY` вдали. */
+const toSpot = (a: Aim): { x: number; z: number } => {
+  const z = SPOT.near + ((clamp1(a.v) + 1) / 2) * (BAY.far - SPOT.near)
+  return clampSpot({ x: LAMP.x + clamp1(a.u) * spotHalfWidth(z), z })
+}
+
+/** Сценарий: (u, v) → `BAY` линейно, как при записи сценариев (ключи `video` запёк автопилот), — и в
+ *  допустимую область (за неё выходит только `probe`, нарочно). */
+const scriptToSpot = (a: Aim): { x: number; z: number } =>
+  clampSpot({
+    x: BAY.left + ((clamp1(a.u) + 1) / 2) * (BAY.right - BAY.left),
+    z: BAY.near + ((clamp1(a.v) + 1) / 2) * (BAY.far - BAY.near),
+  })
 
 /** `[evt] aim u=… v=… yaw=… pitch=… x=… z=…`: прицел сценария, наклон телефона от позы старта, который
  *  дал бы тот же прицел (°, обратное к `TiltSource`, без мёртвой зоны), и пятно после сглаживания (м) —
@@ -668,8 +704,9 @@ export class Input extends System<"input"> {
     if (paused !== (this.pausedAt !== null)) this.onPause(paused)
     if (paused) return
     // рукоять наклону не мешает (#117): палец на диске забран UI, пятно ведёт наклон
-    if (a) this.target = toBay(a)
-    this.follow(dt)
+    const scripted = this.source instanceof ScriptSource
+    if (a) this.target = scripted ? scriptToSpot(a) : toSpot(a)
+    this.follow(dt, !scripted)
     const gs = this.source.gestures?.() ?? []
     if (phase.value === "night") for (const g of gs) this.gesture(g)
     if (a && this.source instanceof ScriptSource && this.source.script.logAim) logAim(a)
@@ -699,8 +736,19 @@ export class Input extends System<"input"> {
     bus.emit("wipe", this.wipes)
   }
 
-  /** Сглаживание: малый сдвиг — `SMOOTH.slow` (тремор), большой — `SMOOTH.fast`. */
-  private follow(dt: number): void {
+  /** Цель прошлого кадра и сглаженная скорость цели, м/с — догон живого ввода (`SMOOTH.live`). */
+  private prevTarget = { ...spot.value }
+  private targetSpeed = 0
+
+  /** Сглаживание: малый сдвиг — `SMOOTH.slow` (тремор), большой — `SMOOTH.fast`; у живого ввода (`live`)
+   *  ещё и по скорости цели — плавный наклон не отстаёт. */
+  private follow(dt: number, live: boolean): void {
+    const L = SMOOTH.live
+    if (dt > 0) {
+      const v = Math.hypot(this.target.x - this.prevTarget.x, this.target.z - this.prevTarget.z) / dt
+      this.targetSpeed += (v - this.targetSpeed) * (1 - Math.exp(-L.speedRate * dt))
+    }
+    this.prevTarget = { ...this.target }
     const cur = spot.value
     const dx = this.target.x - cur.x
     const dz = this.target.z - cur.z
@@ -710,7 +758,8 @@ export class Input extends System<"input"> {
     if (d < SNAP) next = { ...this.target }
     else {
       const frac = Math.min(1, d / (BAY.right - BAY.left) / SMOOTH.fastFrom)
-      const rate = SMOOTH.slow + (SMOOTH.fast - SMOOTH.slow) * frac
+      let rate = SMOOTH.slow + (SMOOTH.fast - SMOOTH.slow) * frac
+      if (live) rate = Math.max(rate, L.rest + (L.fast - L.rest) * Math.min(1, this.targetSpeed / L.fastSpeed))
       const k = 1 - Math.exp(-rate * dt)
       next = { x: cur.x + dx * k, z: cur.z + dz * k }
     }

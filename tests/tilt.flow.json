@@ -17,9 +17,9 @@
     { "tap": "continue", "expect": { "log": "[evt] spot held moved=0.0" } },
     { "key": "KeyY", "ms": 16, "expect": { "log": "[evt] tilt fake flat" } },
     { "frames": 90 },
-    { "drag": { "x": 422, "y": 250 }, "to": { "x": 150, "y": 250 }, "ms": 1500, "expect": { "log": "[evt] spot x=-24.1 z=-38.7" } },
+    { "drag": { "x": 422, "y": 250 }, "to": { "x": 150, "y": 250 }, "ms": 1500, "expect": { "log": "[evt] spot x=-24.1 z=-43.3" } },
     { "key": "KeyY", "ms": 16, "expect": { "log": "[evt] tilt fake up" } },
     { "frames": 10, "expect": { "log": "[evt] tilt zero n=2" } },
-    { "frames": 60, "expect": { "log": "[evt] spot x=0.0 z=-48.5" } }
+    { "frames": 60, "expect": { "log": "[evt] spot x=0.0 z=-52.0" } }
   ]
 }
