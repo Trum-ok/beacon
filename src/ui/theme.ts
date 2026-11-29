@@ -95,6 +95,7 @@ export const ICON = {
   newNight: assetIcon("tabler:refresh"),
   anchor: assetIcon("tabler:anchor"),
   moon: assetIcon("tabler:moon"),
+  share: assetIcon("tabler:share"),
   sun: assetIcon("tabler:sun"),
   calm: assetIcon("tabler:moon-stars"),
   fog: assetIcon("tabler:mist"),

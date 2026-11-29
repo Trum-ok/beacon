@@ -55,6 +55,9 @@ export type GameEvents = {
   again: () => void
   /** Записки этой ночи (`dawnNotes`) — на стену фонарной комнаты. Шлёт `ui/dawn.ts` (кнопка «на стену»); ловит `scene/notes-wall.ts`. */
   pin: () => void
+  /** Открытку ночи отдали в системное меню «Поделиться». Шлёт `ui/dawn.ts` (кнопка, `ui/postcard.ts`);
+   *  ловят audio (щелчок), device (вибрация). */
+  share: () => void
   /** Листнули стопку записок на рассвете: `index` — номер верхнего листа после листания (0 — обложка), `total` —
    *  листов в стопке. Шлёт `ui/dawn.ts`; ловят audio (шорох бумаги), device (вибрация). */
   page: (index: number, total: number) => void

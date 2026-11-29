@@ -46,4 +46,5 @@ export const installHaptics = (): void => {
   bus.on("reply", () => haptic("medium", "reply")) // луч поймал мигающего — маяк ответил
   bus.on("wipe", () => haptic("soft", "wipe")) // мах по стеклу
   bus.on("page", () => haptic("soft", "page")) // листнули стопку записок на рассвете
+  bus.on("share", () => haptic("soft", "share")) // открытка ночи — в «Поделиться»
 }

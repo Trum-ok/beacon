@@ -3,14 +3,15 @@
 // написанная строка журнала). Записки — бумага разной формы (`ui/dawn-notes.ts`): судовой журнал из настоящих
 // событий корабля (`ui/shiplog.ts`), телеграмма, изредка рисунок юнги. Листают ярлыком «›» на краю стопки или
 // свайпом влево: лист уходит под низ стопки, `page`. Внизу — «Ещё ночь» (с луной, как «Новая ночь» в паузе) →
-// `againNight()`: итог гаснет, камера летит обратно к фонарю (`scene/finale.ts`), ночь — с новым сидом; и тише
-// «Записки на стену». Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только
+// `againNight()`: итог гаснет, камера летит обратно к фонарю (`scene/finale.ts`), ночь — с новым сидом; рядом
+// «Поделиться» — открытка ночи (`ui/postcard.ts`) в системное меню; и тише «Записки на стену». Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только
 // счёт (стопки, вуали и кнопок до того нет и в раскладке — `display`); села (`landscape`) и записки пришли —
 // слева разом проявляются тёплая вуаль, стопка и кнопки, правая половина — чистый пейзаж.
 import { bus, evt } from "../core/events"
 import { againNight } from "../core/night"
 import { best, dawnNotes, phase, portrait, report } from "../core/state"
 import { firstSentences, formsOf, noteSheet } from "./dawn-notes"
+import { drawPostcard, pickPostcardNote } from "./postcard"
 import { installShipLog } from "./shiplog"
 import { C, FONT, ICON, SIZE, TRACK, W, caps } from "./theme"
 
@@ -347,12 +348,64 @@ export const mountDawn = (scene: Scene): void => {
     opacity: 0, transform: "translate(0px, 0px) rotate(-6deg) scale(1)", pointerEvents: "none",
   })
   const pinWrap = UIBox(pin, paper).style({
-    ml: 18,
+    ml: 10,
     display: () => (shown.value && (hasNotes() || (!dawnNotes.value && saved() > 0)) ? "flex" : "none"),
   })
 
+  // «Поделиться» — открытка ночи (`ui/postcard.ts`) в системное меню; на касание её миниатюра вылетает из
+  // кнопки вверх — отклик картинкой, даже где меню нет (headless, веб-плеер скачивает файл молча)
+  const card = signal<Canvas | null>(null)
+  let sharing = false
+  const thumb = UIColumn(() => (card.value ? [UIImage(card.value).style({ width: 132, height: 88, objectFit: "fill" })] : []))
+    .named("postcard")
+    .style({
+      position: "absolute", left: -8, bottom: 40, width: 140, height: 96, p: 4, bgColor: C.sheet,
+      boxShadow: SHEET_SHADOW, opacity: 0, transform: "translate(0px, 0px) rotate(-4deg) scale(0.6)", pointerEvents: "none",
+    })
+  const shareBtn = UIButton(
+    UIRow(
+      UIImage(ICON.share).style({ width: 16, height: 16, tintColor: C.ink, objectFit: "fill", mr: 6 }),
+      label("Поделиться", C.ink, SIZE.label),
+    ).style({ alignItems: "center" }),
+  )
+    .named("share-night")
+    .style({ ...inkButton(false), px: 12 })
+    .onClick(async () => {
+      if (fading || sharing || !report.value) return
+      sharing = true
+      const n = dawnNotes.value
+      const pc = drawPostcard({
+        saved: saved(), of: of(), seed: report.value.seed,
+        note: n ? pickPostcardNote(n.notes, n.log, report.value, firstSentences) : { text: keeperLine(saved(), of()), ship: null },
+      })
+      card.value = pc
+      bus.emit("share")
+      play(shareBtn.animateTo({ transform: ["scale(1)", "scale(1.08)", "scale(1)"], duration: 300, easing: "outBack" }))
+      play(thumb.animateTo({
+        opacity: [0, 1, 1, 0],
+        transform: [
+          "translate(0px, 0px) rotate(-4deg) scale(0.6)",
+          "translate(4px, -20px) rotate(3deg) scale(1)",
+          "translate(4px, -26px) rotate(3deg) scale(1)",
+          "translate(10px, -70px) rotate(8deg) scale(0.8)",
+        ],
+        duration: 1600, easing: "outCubic",
+      }))
+      try {
+        const file = await pc.toFile(`mayak-night-${report.value.seed}.png`)
+        share(file, `Маяк: этой ночью спасено ${saved()} из ${of()}. https://cs2lky0e.le.codes`)
+        evt("share", "ok", `saved=${saved()}`, `of=${of()}`)
+      } catch (e) {
+        // без художника (сервер) `toFile` отказывает — открытка видна миниатюрой, игра идёт дальше
+        evt("share", "fail", String(e).slice(0, 60).replace(/\s+/g, "_"))
+      } finally {
+        sharing = false
+      }
+    })
+  const shareWrap = UIBox(shareBtn, thumb).style({ ml: 10, display: onShown })
+
   // стопка и кнопки — после посадки камеры; счёт — сразу
-  const after = UIColumn(stack, UIRow(again, pinWrap).style({ mt: 12, minHeight: 44, alignItems: "center", flexShrink: 0 }))
+  const after = UIColumn(stack, UIRow(again, shareWrap, pinWrap).style({ mt: 12, minHeight: 44, alignItems: "center", flexShrink: 0 }))
     .style({ alignSelf: "stretch", flexShrink: 1, minHeight: 0 })
 
   // слева — итог (под ним тёплая вуаль), правая половина — пейзаж с маяком (`scene/finale.ts`). Колонка — во

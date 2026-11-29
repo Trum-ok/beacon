@@ -1,0 +1,18 @@
+{
+  "name": "postcard",
+  "width": 844,
+  "height": 390,
+  "clients": { "keeper": {} },
+  "steps": [
+    { "client": "keeper", "tap": "light", "expect": { "log": "[evt] intro play" } },
+    { "client": "keeper", "tap": "intro", "expect": { "log": "[evt] intro skip" } },
+    { "client": "keeper", "tap": "start", "expect": { "log": "[evt] stage calm" } },
+    { "client": "keeper", "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
+    { "client": "keeper", "frames": 1, "timeout": 12000, "expect": { "log": "[evt] dawn saved=" } },
+    { "client": "keeper", "frames": 1, "timeout": 15000, "expect": { "log": "[evt] finale land", "node": "share-night", "text": "ПОДЕЛИТЬСЯ" } },
+    { "client": "keeper", "tap": "share-night", "timeout": 5000,
+      "expect": { "log": "[evt] share ok saved=", "node": "postcard" } },
+    { "client": "keeper", "expect": { "log": "[evt] haptic soft share" } },
+    { "client": "keeper", "frames": 20, "screenshot": "postcard.png" }
+  ]
+}

@@ -123,6 +123,7 @@ export const installCues = (): void => {
   bus.on("lampLow", () => sound.once("click"))
   bus.on("wipe", () => sound.once("wipe"))
   bus.on("pin", () => sound.once("click")) // записки на стену — щелчок кнопки
+  bus.on("share", () => sound.once("click")) // открытка ночи ушла в «Поделиться»
   bus.on("page", () => sound.once("page")) // лист стопки ушёл под низ — шорох бумаги (не `wipe`: в нём скрип-тон)
   bus.on("glass", (state) => {
     if (state === "wet") sound.once("drip")

@@ -26,7 +26,8 @@ src/scene/finale.ts     finale dawn* intro
 src/scene/beam.ts       beam finale glass intro
 src/scene/notes-wall.ts notes-wall
 src/ui/*                night pause
-src/ui/dawn.ts          dawn* viewport finale notes-wall
+src/ui/dawn.ts          dawn* viewport finale notes-wall postcard
+src/ui/postcard.ts      postcard
 src/ui/dawn-notes.ts    dawn* video-night
 src/ui/shiplog.ts       dawn* video-night
 src/ui/crank.ts         crank

@@ -58,7 +58,7 @@
   `installHaptics()` — вибрация на события шины: `ship` → `lit` — `selection` (не чаще раза в 2,5
   игровых с на корабль), `docked` — `success`, `wrecked` — `heavy`; `warn` — `warning` (не чаще раза в 6 игровых с на залив); `lightning` —
   `thud`; `crank` — `light`; `wipe` — `soft`; `page` (листнули стопку записок на рассвете, `ui/dawn.ts`) —
-  `soft`. Звук на те же события — `audio/cues.ts`.
+  `soft`; `share` (открытка ночи, `ui/dawn.ts`) — `soft`. Звук на те же события — `audio/cues.ts`.
 - `torch.ts` — `installTorch()` (#104): настоящий фонарик на обороте телефона. `reply` (луч поймал мигающего) — вспышка
   `TORCH.replyMs` на полном уровне; `lightning` — мигание `lightningMinMs…lightningMaxMs` по силе, уровень —
   сила. Не чаще `TORCH.minGap` игровых с; гасим по игровым часам (`nightTime`), поэтому лог
@@ -115,7 +115,7 @@
 - `[evt] tilt zero n=…` — снят «ноль» наклона (номер); `[evt] tilt on fake` — подставной наклон (`KeyT`); `[evt] tilt fake flat|up` — подставной телефон плашмя / поднят (`KeyY`); `[evt] tilt on|off available= enabled=` — датчик включился / нет; `[evt] tilt idle no-data|flat` — 2 с без годного отсчёта (нет данных / телефон плашмя);
 - `[evt] torch unsupported|available|off-by-config` — есть ли фонарик; `[evt] torch on reply|lightning <уровень>`,
   `[evt] torch off done|pause|dawn|night` — вспышка (по ним ролик рисует свет у телефона); `[evt] torch failed <код>`;
-- `[evt] haptic <стиль> <повод>` — каждый импульс вибрации (`lit`, `docked`, `wrecked`, `warn`, `lightning`, `crank`, `reply`, `wipe`, `page`);
+- `[evt] haptic <стиль> <повод>` — каждый импульс вибрации (`lit`, `docked`, `wrecked`, `warn`, `lightning`, `crank`, `reply`, `wipe`, `page`, `share`);
 - `[evt] spot x=… z=…` (м, 1 знак) — пятно сдвинулось больше 2 м с прошлой строки или встало на цель;
 - `[evt] aim u=… v=… yaw=… pitch=… x=… z=…` — каждый кадр сценария с `logAim` (`video`): прицел,
   наклон телефона от позы старта, который дал бы его (°, `TILT.range*`), и пятно после сглаживания (м) —
