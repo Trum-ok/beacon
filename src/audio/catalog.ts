@@ -62,6 +62,8 @@ export const CATALOG = {
   wipe: { src: asset("../../assets/audio/wipe.mp3"), volume: 0.55, voices: 3, bus: "inside" },
   /** Стекло залило дождём: капли стучат по стеклу (#90). */
   drip: { src: asset("../../assets/audio/drip.mp3"), volume: 0.5, voices: 1, bus: "inside" },
+  /** Рассвет: лист стопки записок ушёл под низ — шорох бумаги, без тона (у `wipe` скрип-тон — пищал). */
+  page: { src: asset("../../assets/audio/page.mp3"), volume: 0.45, voices: 2, bus: "inside" },
 } satisfies Record<string, SoundDef>
 
 /** Звук, который есть в каталоге. */

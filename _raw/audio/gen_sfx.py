@@ -25,6 +25,7 @@
   signal     0,8 с  корабль просит ответа: два коротких свистка вдали «фью-фьюить»
   wipe       0,4 с  мах по стеклу фонарной: шорох тряпки и короткий скрип
   drip       0,9 с  стекло залило: капли стучат по стеклу
+  page       0,38 с рассвет: лист стопки записок ушёл под низ — шорох бумаги, без тона
   theme      26,7 с петля-заглушка темы: музыкальная шкатулка (если нет записанной)
   storm      12 с   петля-заглушка тревожного слоя шторма: низкий дрон
 """
@@ -395,6 +396,29 @@ def wipe(rnd):
     return normalize(lowpass(out[:n], 4000), 0.55)
 
 
+# ── рассвет: стопка записок ──────────────────────────────────────────────────
+
+def page(rnd):
+    """Лист бумаги уходит под низ стопки: сухой шорох и хруст, без тона (у `wipe` — скрип-тон, он пищит)."""
+    dur = 0.38
+    n = int(dur * SR)
+    body = bandpass(noise(n, rnd), 450, 2600)
+    out = []
+    for i in range(n):
+        t = i / n
+        # два наплыва: лист подняли — и он скользнул по стопке
+        env = 0.55 * math.exp(-((t - 0.12) / 0.07) ** 2) + math.exp(-((t - 0.45) / 0.16) ** 2)
+        out.append(0.7 * body[i] * env)
+    # хруст: редкие короткие щелчки шума — волокна бумаги
+    k = int(0.004 * SR)
+    for _ in range(26):
+        at = rnd.uniform(0.04, 0.7) * dur
+        g = rnd.uniform(0.15, 0.45)
+        grain = bandpass(noise(k, rnd), 1200, 3800)
+        mix(out, [v * math.exp(-j / (0.0012 * SR)) for j, v in enumerate(grain)], at, g)
+    return normalize(lowpass(out[:n], 3800), 0.5)
+
+
 def drip(rnd):
     out = silence(0.9)
     for at, f, g in [(0.02, 2400, 1.0), (0.21, 2900, 0.7), (0.47, 2150, 0.85), (0.66, 3100, 0.5)]:
@@ -489,6 +513,7 @@ def main():
     glass_rnd = random.Random(90)  # свой rnd: прежние звуки не меняются
     sounds["wipe"] = wipe(glass_rnd)
     sounds["drip"] = drip(glass_rnd)
+    sounds["page"] = page(random.Random(130))  # свой rnd: прежние звуки не меняются
     # музыка-заглушка: build-audio.sh берёт её, только если нет записанной темы (_raw/audio/theme_src.*)
     sounds["theme"] = theme()
     sounds["storm"] = storm_drone(random.Random(102))

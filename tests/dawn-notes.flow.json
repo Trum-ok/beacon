@@ -16,7 +16,7 @@
     { "expect": { "node": "dawn-stack", "text": "1 / 6" } },
     { "tap": "dawn-next", "expect": { "log": "[evt] page i=1 n=6", "node": "dawn-note-1", "text": "из шлюпки" } },
     { "expect": { "log": "[evt] haptic soft page" } },
-    { "expect": { "log": "[evt] sound once wipe" } },
+    { "expect": { "log": "[evt] sound once page" } },
     { "frames": 40, "expect": { "text": "2 / 6" }, "screenshot": "dawn-notes-2.png" },
     { "drag": { "x": 300, "y": 220 }, "to": { "x": 110, "y": 226 }, "ms": 250, "expect": { "log": "[evt] page i=2 n=6", "node": "dawn-note-2" } },
     { "frames": 40, "expect": { "text": "3 / 6" }, "screenshot": "dawn-notes-3.png" },
