@@ -8,7 +8,13 @@ type V = [number, number, number]
 
 /** Геометрия из треугольников: `smooth` — нормали усреднены по вершинам, иначе грани плоские (вершины
  *  дублируются). `out` — точка, от которой нормали смотрят наружу (замкнутые тела без порядка обхода). */
-const geo = (v: number[], idx: number[], smooth: boolean, out?: (x: number, y: number, z: number) => V): Geometry => {
+const geo = (
+  v: number[],
+  idx: number[],
+  smooth: boolean,
+  out?: (x: number, y: number, z: number) => V,
+  uvOf?: (x: number, y: number, z: number) => [number, number],
+): Geometry => {
   let pos = v
   let ind = idx
   if (!smooth) {
@@ -46,6 +52,12 @@ const geo = (v: number[], idx: number[], smooth: boolean, out?: (x: number, y: n
     n[k + 2] = z / l
   }
   const uv = new Float32Array((pos.length / 3) * 2)
+  if (uvOf)
+    for (let k = 0; k < pos.length / 3; k++) {
+      const [u, w] = uvOf(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2])
+      uv[k * 2] = u
+      uv[k * 2 + 1] = w
+    }
   return new Geometry(new Float32Array(pos), n, new Uint16Array(ind), uv)
 }
 
@@ -127,6 +139,78 @@ const slab = (side: number, L: number, cr: number, ct: number, zr: number, zt: n
 const mesh = (g: Geometry, material: Material, name: string, position?: V, eulerAngles?: V): Mesh =>
   Mesh.from(g, { name, material, position, eulerAngles, castShadows: false, receiveShadows: false })
 
+// ——— фактура обшивки ———
+
+/** Шум для фактуры: хеш клетки и сглаженный value-noise (детерминированный — тот же кадр на каждом запуске). */
+const hash = (x: number, y: number): number => {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
+  return s - Math.floor(s)
+}
+const noise = (x: number, y: number): number => {
+  const xi = Math.floor(x), yi = Math.floor(y)
+  const fx = x - xi, fy = y - yi
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy)
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1)
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
+}
+
+/** Множитель фактуры (sRGB-байт множителя цвета материала): `PLANK.base` — среднее, швы темнее, кромка доски
+ *  под швом светлее (фаска), потёртости — до 1. Цвет материала делится на `base` (`plankColor`), чтобы
+ *  средний тон лодки остался прежним. */
+const PLANK = { base: 0.8, seam: 0.45, bevel: 0.9, wear: 1 }
+
+/** Доски обшивки, 256 × 128: `strakes` поясов поперёк v, вдоль u — доски со стыками вразбежку, у
+ *  каждой свой тон, волокна, тёмные сучки и светлые потёртости краски (гуще у верхней кромки). `tone` —
+ *  ещё тон по высоте (v 0 — низ: у воды темнее, «мокрый»). Без мипов — швы мягкие, чтобы не рябили издали. */
+const plankTexture = (strakes: number, tone: boolean): Texture => {
+  const W = 256, H = 128
+  const px = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    const v = (y + 0.5) / H
+    const sv = v * strakes
+    const s = Math.floor(sv)
+    const f = sv - s
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W
+      // доски пояса: 3 на длину, стыки сдвинуты от пояса к поясу
+      const su = u * 3 + hash(s, 7) * 3
+      const seg = Math.floor(su)
+      const fu = su - seg
+      let k = PLANK.base * (0.9 + 0.14 * hash(s, seg))
+      // волокна: тонкие волнистые полосы вдоль доски
+      const grain = Math.sin((sv * 9 + noise(u * 14, sv * 2) * 2.2) * Math.PI * 2)
+      k *= 0.96 + 0.05 * grain
+      // сучки — редкие тёмные пятнышки
+      const knot = noise(u * 60, sv * 6)
+      if (knot > 0.86) k *= 1 - (knot - 0.86) * 2.2
+      // потёртости краски: светлые пятна, гуще к верху пояса и к верху борта
+      const wear = noise(u * 22 + 3, sv * 3.1) * 0.7 + noise(u * 70, sv * 9) * 0.3
+      const wearAt = 0.66 - (tone ? 0.1 * v : 0) - 0.06 * f
+      if (wear > wearAt) k += (Math.min(1, (wear - wearAt) * 7) * (PLANK.wear - k)) * 0.75
+      // фаска под швом светлее, сам шов и стык — темнее (мягко, на 2–3 px)
+      const fy = f * (H / strakes)
+      if (fy < 1.6) k = PLANK.seam + (k - PLANK.seam) * (fy / 1.6) * 0.6
+      else if (fy < 3.2) k = Math.max(k, PLANK.bevel * (1 - (fy - 1.6) / 4))
+      const ju = Math.min(fu, 1 - fu) * (W / 3)
+      if (ju < 1.2) k *= 0.62 + 0.38 * (ju / 1.2)
+      // тон по высоте: у воды темнее
+      if (tone) k *= 0.78 + 0.26 * Math.min(1, v * 1.4)
+      const g = Math.max(0, Math.min(1, k))
+      const i = (y * W + x) * 4
+      // чуть тёплый тон: под краской дерево
+      px[i] = Math.round(g * 255)
+      px[i + 1] = Math.round(g * 250)
+      px[i + 2] = Math.round(g * 240)
+      px[i + 3] = 255
+    }
+  }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Цвет материала под фактурой: делим на средний множитель `PLANK.base` (в sRGB — как и множитель). */
+const plankColor = (c: string): string =>
+  "#" + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) / PLANK.base)).toString(16).padStart(2, "0")).join("")
+
 // ——— лодка ———
 
 /** Лодка пролога (модель до масштаба `BOAT_LOOK.size`, нос — +z, ватерлиния — y 0): размеры корпуса (как у
@@ -174,13 +258,18 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
   const C = BOAT_COLORS
   const lit = (color: string, rough = 0.85, emissive?: string): Material =>
     Material.lit({ color, roughness: rough, doubleSided: true, ...(emissive ? { emissive } : {}) })
+  // фактура обшивки, палубы и стенок рубки: камера пролога в паре метров — без неё заливка плоская
+  const hullTex = plankTexture(12, true)
+  const deckTex = plankTexture(12, false)
+  const planked = (color: string, rough: number, map: Texture): Material =>
+    Material.lit({ color: plankColor(color), map, roughness: rough, doubleSided: true })
   const m = {
-    hull: lit(C.hull, 0.6),
-    bottom: lit(C.bottom),
+    hull: planked(C.hull, 0.6, hullTex),
+    bottom: planked(C.bottom, 0.85, hullTex),
     stripe: lit(C.stripe, 0.7),
-    deck: lit(C.deck),
+    deck: planked(C.deck, 0.85, deckTex),
     plank: lit(C.plank),
-    cabin: lit(C.cabin, 0.8),
+    cabin: planked(C.cabin, 0.8, deckTex),
     roof: lit(C.roof, 0.7),
     trim: lit(C.trim, 0.6),
     window: lit(C.window, 0.4, C.windowGlow),
@@ -209,7 +298,13 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
   // сечение: от киля острым V к скуле, выше — почти отвесный борт с лёгким завалом внутрь
   const half = (w: number, t: number): number => w * (t < 0.55 ? Math.pow(Math.sin((t / 0.55) * Math.PI * 0.5), 0.75) : 1 - 0.05 * ((t - 0.55) / 0.45) ** 2)
   const J = 12
-  const band = (lo: (s: ReturnType<typeof st>) => number, hi: (s: ReturnType<typeof st>) => number, mat: Material, name: string): void => {
+  // UV фактуры: u — вдоль корпуса (вся длина — одна текстура), v — по высоте, пояса по 0,12 м: швы
+  // приходятся на рейки поясов обшивки (y 0,2 / 0,32 / 0,44, ниже)
+  const len = B.bow - B.stern
+  const hullUV = (_x: number, y: number, z: number): [number, number] => [(z - B.stern) / len, (y + 0.52) / 1.44]
+  const transomUV = (x: number, y: number): [number, number] => [(x + 0.85) / len, (y + 0.52) / 1.44]
+  const deckUV = (x: number, _y: number, z: number): [number, number] => [(z - B.stern) / len, (x + 0.75) / 1.5]
+  const band =(lo: (s: ReturnType<typeof st>) => number, hi: (s: ReturnType<typeof st>) => number, mat: Material, name: string): void => {
     const v: number[] = []
     const idx: number[] = []
     for (const side of [-1, 1]) {
@@ -230,7 +325,7 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
           idx.push(p, p + J + 1, p + 1, p + 1, p + J + 1, p + J + 2)
         }
     }
-    add(mesh(geo(v, idx, true, (_x, y, z) => [0, Math.min(y, 0.2), z]), mat, name))
+    add(mesh(geo(v, idx, true, (_x, y, z) => [0, Math.min(y, 0.2), z], hullUV), mat, name))
   }
   band(() => -9, () => 0.07, m.bottom, "hero-boat-bottom")
   band(() => 0.07, (s) => s.h - 0.1, m.hull, "hero-boat-hull")
@@ -249,7 +344,7 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
     ]
     for (const p of pts) v.push(...p)
     for (let i = 1; i < pts.length; i++) idx.push(0, i, i + 1)
-    add(mesh(geo(v, idx, false, (x, y, z) => [x, y, z + 1]), m.hull, "hero-boat-transom"))
+    add(mesh(geo(v, idx, false, (x, y, z) => [x, y, z + 1], transomUV), m.hull, "hero-boat-transom"))
   }
 
   // палуба и доски
@@ -263,7 +358,7 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
       v.push(-w, B.deck, s.z, w, B.deck, s.z)
       if (k < K) idx.push(k * 2, k * 2 + 2, k * 2 + 1, k * 2 + 1, k * 2 + 2, k * 2 + 3)
     }
-    add(mesh(geo(v, idx, true, (x) => [x, -1, 0]), m.deck, "hero-boat-deck"))
+    add(mesh(geo(v, idx, true, (x) => [x, -1, 0], deckUV), m.deck, "hero-boat-deck"))
     for (const x of [-0.5, -0.25, 0.25, 0.5]) {
       const path: V[] = []
       for (let k = 0; k <= K; k++) {

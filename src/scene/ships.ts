@@ -262,7 +262,149 @@ const faceKit = () => {
       tri([c[0], y1, c[2]], p(a0, y1), p(a1, y1), cap, [c[0], y0, c[2]])
     }
   }
-  return { at, tri, quad, hull, box, prism }
+  /** Брус от `a` до `b` прямоугольного сечения `w` × `h` (h — по вертикали, у отвесного — по z): леер,
+   *  ванта, привальный брус, полоса по борту. Без торцов (не видны). */
+  const rod = (a: V3, b: V3, w: number, h: number, cell: Cell): void => {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const dl = Math.hypot(d[0], d[1], d[2]) || 1
+    const t = d.map((x) => x / dl)
+    const ref = Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1]
+    let s = [t[1] * ref[2] - t[2] * ref[1], t[2] * ref[0] - t[0] * ref[2], t[0] * ref[1] - t[1] * ref[0]]
+    const sl = Math.hypot(s[0], s[1], s[2]) || 1
+    s = s.map((x) => x / sl)
+    const u = [s[1] * t[2] - s[2] * t[1], s[2] * t[0] - s[0] * t[2], s[0] * t[1] - s[1] * t[0]]
+    const c = (p: V3, i: number, j: number): V3 => [
+      p[0] + (s[0] * i * w + u[0] * j * h) / 2,
+      p[1] + (s[1] * i * w + u[1] * j * h) / 2,
+      p[2] + (s[2] * i * w + u[2] * j * h) / 2,
+    ]
+    const mid: V3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
+    const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    for (let k = 0; k < 4; k++) {
+      const [i0, j0] = corners[k], [i1, j1] = corners[(k + 1) % 4]
+      quad(c(a, i0, j0), c(a, i1, j1), c(b, i1, j1), c(b, i0, j0), cell, mid)
+    }
+  }
+  /** Брус по ломаной (по точкам контура борта) и зеркально по x, если `mirror`. */
+  const rail = (path: V3[], w: number, h: number, cell: Cell, mirror = true): void => {
+    for (const sx of mirror ? [1, -1] : [1])
+      for (let i = 0; i + 1 < path.length; i++) {
+        const p = path[i], q = path[i + 1]
+        rod([p[0] * sx, p[1], p[2]], [q[0] * sx, q[1], q[2]], w, h, cell)
+      }
+  }
+  /** Спасательный круг: кольцо радиуса `R` (толщина `r`) в плоскости, перпендикулярной оси `axis`
+   *  (стенка рубки по борту — "x", по корме — "z"); сегменты по очереди в клетках `cells` (красно-белый). */
+  const lifering = (c: V3, axis: "x" | "z", R: number, r: number, cells: Cell[]): void => {
+    const n = 8
+    const nrm: V3 = axis === "x" ? [1, 0, 0] : [0, 0, 1]
+    const e1: V3 = [0, 1, 0]
+    const e2: V3 = axis === "x" ? [0, 0, 1] : [1, 0, 0]
+    const P = (a: number, k: number): V3 => {
+      const cr = Math.cos(a), sr = Math.sin(a)
+      const d: V3 = [e1[0] * cr + e2[0] * sr, e1[1] * cr + e2[1] * sr, e1[2] * cr + e2[2] * sr]
+      // сечение ромбом: наружу, к стенке, внутрь, от стенки
+      const off = [[d, r], [nrm, r], [d, -r], [nrm, -r]][k] as [V3, number]
+      return [c[0] + d[0] * R + off[0][0] * off[1], c[1] + d[1] * R + off[0][1] * off[1], c[2] + d[2] * R + off[0][2] * off[1]]
+    }
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2
+      const am = (a0 + a1) / 2
+      const mid: V3 = [c[0] + (e1[0] * Math.cos(am) + e2[0] * Math.sin(am)) * R, c[1] + (e1[1] * Math.cos(am) + e2[1] * Math.sin(am)) * R, c[2] + (e1[2] * Math.cos(am) + e2[2] * Math.sin(am)) * R]
+      for (let k = 0; k < 4; k++) quad(P(a0, k), P(a1, k), P(a1, (k + 1) % 4), P(a0, (k + 1) % 4), cells[i % cells.length], mid)
+    }
+  }
+  // то же сечение, что у `hull`: полоса до deckY − 0,2 (k 0,98, dz 0,01), ниже — к килю (y −0,35, k 0,42, dz 0,1)
+  const section = (deckY: number, y: number): { k: number; dz: number } => {
+    const t = (y + 0.35) / (deckY - 0.2 + 0.35)
+    return { k: 0.42 + (0.98 - 0.42) * t, dz: 0.1 - 0.09 * t }
+  }
+  /** Полуширина борта корпуса `hull(half, deckY)` на высоте `y` (ниже полосы) у `z` — куда сажать иллюминатор. */
+  const sideX = (half: [number, number][], deckY: number, y: number, z: number): number => {
+    let w = half[0][0]
+    for (let i = 0; i + 1 < half.length; i++) {
+      const [x0, z0] = half[i], [x1, z1] = half[i + 1]
+      if (z >= z0 && z <= z1) w = x0 + ((x1 - x0) * (z - z0)) / (z1 - z0)
+    }
+    return w * section(deckY, y).k
+  }
+  /** Пояс по борту корпуса `hull(half, deckY)` между высотами `y0`…`y1` (ватерлиния), чуть навыкат. */
+  const belt = (half: [number, number][], deckY: number, y0: number, y1: number, cell: Cell): void => {
+    const ring = (y: number): V3[] => {
+      const s = section(deckY, y)
+      const k = s.k * 1.02, dz = s.dz
+      const r = half.map(([x, z]) => [x * k, y, z * (1 - dz)] as V3)
+      const l = half.slice(0, -1).reverse().map(([x, z]) => [-x * k, y, z * (1 - dz)] as V3)
+      return [...r, ...l]
+    }
+    const lo = ring(y0), hi = ring(y1)
+    const mid: V3 = [0, (y0 + y1) / 2, 0]
+    for (let i = 0; i < lo.length; i++) {
+      const j = (i + 1) % lo.length
+      quad(hi[i], hi[j], lo[j], lo[i], cell, mid)
+    }
+  }
+  /** Привальный брус по кромке палубы корпуса `hull(half, deckY)` — светлый планширь, и через корму. */
+  const gunwale = (half: [number, number][], deckY: number, cell: Cell): void => {
+    const path = half.map(([x, z]) => [x + 0.02, deckY + 0.03, z] as V3)
+    rail(path, 0.12, 0.07, cell)
+    rod([half[0][0], deckY + 0.03, half[0][1]], [-half[0][0], deckY + 0.03, half[0][1]], 0.12, 0.07, cell)
+  }
+  /** Иллюминаторы по обоим бортам корпуса `hull(half, deckY)` на высоте `y` у точек `zs`. */
+  const portholes = (half: [number, number][], deckY: number, y: number, zs: number[], cell: Cell): void => {
+    for (const z of zs) {
+      const x = sideX(half, deckY, y, z) + 0.02
+      for (const sx of [1, -1]) box([sx * x, y, z], [0.04, 0.15, 0.15], cell)
+    }
+  }
+  return { at, tri, quad, hull, box, prism, rod, rail, lifering, belt, gunwale, portholes }
+}
+
+/** Клетки палитры для деталей всех кораблей (`BOAT_PALETTE`, ни одну не перекрашивает облик ни у какого
+ *  типа): светлое дерево планширя, белая ватерлиния и полоса круга, тёплое стекло иллюминаторов, тёмное
+ *  дерево ящиков, ржавая бочка и её крышка, канат вант, оранжевый и тёмно-красный (круг у пароходика). */
+const DCELL = {
+  cap: [2, 3], white: [0, 1], glass: [5, 2], crate: [2, 0], barrel: [2, 2], lid: [6, 0], rope: [3, 2],
+  yellow: [4, 1], red: [1, 1], deepRed: [4, 3], orange: [5, 1], dark: [3, 3],
+} as const
+
+/** Ящики и бочка на палубе (высота палубы `y`): у каждого корабля свои места. */
+const cargoOn = (f: ReturnType<typeof faceKit>, y: number, crates: [number, number, number][], barrels: [number, number][]): void => {
+  for (const [x, z, s] of crates) {
+    f.box([x, y + s / 2, z], [s, s, s], DCELL.crate)
+    // светлая обвязка поперёк — ящик читается ящиком, а не кубом
+    f.box([x, y + s / 2, z], [s + 0.02, s * 0.18, s + 0.02], DCELL.cap)
+  }
+  for (const [x, z] of barrels) {
+    f.prism([x, y + 0.18, z], 0.14, 0.36, 8, DCELL.barrel, DCELL.lid)
+    f.prism([x, y + 0.18, z], 0.15, 0.06, 8, DCELL.dark, DCELL.dark)
+  }
+}
+
+/** Детали рыбацкой лодки поверх модели пака (до масштаба; контур борта снят с `fishing_boat.glb`):
+ *  светлый планширь, белая ватерлиния, иллюминаторы, спасательный круг на рубке, ванты и штаг мачты,
+ *  ящики и бочка на баке. Одна геометрия на все лодки, материал — облик корпуса (тот же draw-материал). */
+const fishingGeometry = (): Geometry => {
+  const f = faceKit()
+  // кромка фальшборта (x, верх, z) от кормы к носу
+  const top: V3[] = [[0.6, 0.91, -1.82], [0.79, 0.89, -1.1], [0.81, 0.9, -0.2], [0.72, 0.97, 0.7], [0.46, 1.09, 1.35], [0.05, 1.19, 1.83]]
+  f.rail(top.map(([x, y, z]) => [x + 0.02, y, z] as V3), 0.11, 0.06, DCELL.cap)
+  f.rod([0.62, 0.91, -1.83], [-0.62, 0.91, -1.83], 0.11, 0.06, DCELL.cap)
+  // ватерлиния: борт на высоте 0,3
+  const wl: V3[] = [[0.57, 0.3, -1.8], [0.74, 0.3, -1.1], [0.76, 0.3, -0.2], [0.68, 0.3, 0.7], [0.44, 0.3, 1.35], [0.06, 0.3, 1.82]]
+  f.rail(wl, 0.07, 0.09, DCELL.white)
+  f.rod([0.57, 0.3, -1.81], [-0.57, 0.3, -1.81], 0.07, 0.09, DCELL.white)
+  // иллюминаторы по борту
+  for (const [z, x] of [[-0.8, 0.79], [-0.2, 0.8], [0.4, 0.76]] as [number, number][])
+    for (const sx of [1, -1]) f.box([sx * x, 0.58, z], [0.04, 0.14, 0.14], DCELL.glass)
+  // спасательный круг на стенке рубки
+  for (const sx of [1, -1]) f.lifering([sx * 0.53, 1.0, -0.55], "x", 0.13, 0.04, [DCELL.red, DCELL.white])
+  // ванты от концов реи к бортам, штаг от топа к форштевню
+  for (const sx of [1, -1]) f.rod([sx * 0.33, 2.15, 0.25], [sx * 0.76, 0.95, 0.05], 0.035, 0.035, DCELL.rope)
+  f.rod([0, 2.5, 0.27], [0, 1.2, 1.8], 0.035, 0.035, DCELL.rope)
+  // бак: ящики и бочка
+  cargoOn(f, 0.73, [[0.26, 0.78, 0.28], [0.22, 1.08, 0.2]], [[-0.27, 0.64]])
+  return geometryOf(f.at.to)
 }
 
 /** Геометрия шхуны: корпус, мачты и реи — в материале корпуса (палитра пака, UV — в центр клетки),
@@ -273,8 +415,22 @@ const schoonerGeometry = (): { hull: Geometry; sails: Geometry } => {
   const hullBuf = f.at.to
   const sails = newBuf()
   const { box, quad, tri } = f
-  f.hull([[0.75, -3], [0.95, -2], [0.95, 0.5], [0.75, 2], [0.35, 2.9], [0, 3.4]], 0.9, CELL)
+  const half: [number, number][] = [[0.75, -3], [0.95, -2], [0.95, 0.5], [0.75, 2], [0.35, 2.9], [0, 3.4]]
+  f.hull(half, 0.9, CELL)
   box([0, 1.2, -2.05], [1.05, 0.6, 1.3], CELL.cabin)
+  // детали: планширь, ватерлиния, иллюминаторы, окна каюты, круг на корме каюты, ванты, груз
+  f.gunwale(half, 0.9, DCELL.cap)
+  f.belt(half, 0.9, 0.1, 0.22, DCELL.white)
+  f.portholes(half, 0.9, 0.45, [-1.6, -0.95, -0.25, 0.45, 1.15], DCELL.glass)
+  for (const z of [-2.4, -1.7])
+    for (const sx of [1, -1]) box([sx * 0.535, 1.27, z], [0.03, 0.2, 0.3], DCELL.glass)
+  box([0, 1.27, -1.395], [0.5, 0.18, 0.03], DCELL.glass)
+  box([0, 1.53, -2.05], [1.15, 0.06, 1.4], DCELL.dark)
+  f.lifering([0, 1.2, -2.75], "z", 0.15, 0.045, [DCELL.red, DCELL.white])
+  for (const m of [SCH.fore, SCH.main])
+    for (const sx of [1, -1]) f.rod([0, m.top - 0.3, m.z], [sx * 0.93, 0.95, m.z - 0.4], 0.04, 0.04, DCELL.rope)
+  f.rod([0, SCH.main.top - 0.1, SCH.main.z], [0, SCH.fore.top - 0.1, SCH.fore.z], 0.04, 0.04, DCELL.rope)
+  cargoOn(f, 0.9, [[0.42, 0.25, 0.34], [0.36, -0.12, 0.26], [-0.4, 2.1, 0.3]], [[-0.42, 0.15], [-0.4, -0.2]])
   for (const m of [SCH.fore, SCH.main]) {
     box([0, (0.9 + m.top) / 2, m.z], [0.14, m.top - 0.9, 0.14], CELL.wood)
     // прямые паруса: трапеция поперёк корпуса с «пузом» вперёд (середина выдвинута) — тени по ветру
@@ -322,7 +478,26 @@ const SCELL = { hull: [0, 2], stripe: [7, 2], deck: [0, 0], wood: [2, 0], cabin:
 const steamerGeometry = (): Geometry => {
   const f = faceKit()
   const { box, prism } = f
-  f.hull([[0.8, -2.4], [0.95, -1.6], [0.95, 0.8], [0.7, 1.9], [0.3, 2.5], [0, 2.85]], 0.85, SCELL)
+  const half: [number, number][] = [[0.8, -2.4], [0.95, -1.6], [0.95, 0.8], [0.7, 1.9], [0.3, 2.5], [0, 2.85]]
+  f.hull(half, 0.85, SCELL)
+  // детали: планширь, ватерлиния, иллюминаторы, шлюпки на крыше надстройки, круги на рубке,
+  // леер на корме, ящики и бочка на баке
+  f.gunwale(half, 0.85, DCELL.cap)
+  f.belt(half, 0.85, 0.1, 0.22, DCELL.white)
+  f.portholes(half, 0.85, 0.42, [-2.0, -1.4, -0.8, -0.2, 0.4, 1.0], DCELL.glass)
+  for (const sx of [1, -1]) {
+    // шлюпка: белый корпус с оранжевым тентом, на шлюпбалках
+    box([sx * 0.5, 1.78, -1.2], [0.28, 0.16, 0.6], DCELL.white)
+    box([sx * 0.5, 1.89, -1.2], [0.22, 0.06, 0.5], DCELL.orange)
+    for (const z of [-1.45, -0.95]) box([sx * 0.62, 1.8, z], [0.04, 0.3, 0.04], DCELL.dark)
+    f.lifering([sx * 0.52, 1.92, 0.3], "x", 0.12, 0.04, [DCELL.deepRed, DCELL.white])
+  }
+  // леер вокруг кормы: стойки и поручень
+  const aft: V3[] = [[0.72, 1.2, -1.55], [0.75, 1.2, -2.05], [0.6, 1.2, -2.35]]
+  f.rail(aft, 0.04, 0.04, DCELL.cap)
+  f.rod([0.6, 1.2, -2.35], [-0.6, 1.2, -2.35], 0.04, 0.04, DCELL.cap)
+  for (const [x, , z] of aft) for (const sx of [1, -1]) f.rod([sx * x, 0.85, z], [sx * x, 1.2, z], 0.035, 0.035, DCELL.cap)
+  cargoOn(f, 0.85, [[0.32, 1.05, 0.3], [0.3, 0.8, 0.22]], [[-0.32, 0.95]])
   // надстройка и рубка
   box([0, 1.25, -0.45], [1.35, 0.8, 2.1], SCELL.cabin)
   box([0, 1.95, 0.15], [1.0, 0.6, 0.85], SCELL.cabin)
@@ -717,7 +892,7 @@ const boatRig = (
   kind: ShipKind,
   mats: Record<string, Material>,
   model: Kit,
-  geo: { schooner: () => { hull: Geometry; sails: Geometry }; steamer: () => Geometry },
+  geo: { fishing: () => Geometry; schooner: () => { hull: Geometry; sails: Geometry }; steamer: () => Geometry },
 ): Rig => {
   const node = new Node()
   node.name = "ship"
@@ -784,7 +959,11 @@ const boatRig = (
       smoke.push(p)
       node.add(p)
     }
-  } else
+  } else {
+    // детали поверх модели пака — сразу, модель досаживается позже
+    const d = Mesh.from(geo.fishing(), { name: "ship-detail", material: hullMat, castShadows: false })
+    hulls.push(meshPart(d))
+    node.add(d)
     model.use((m) => {
       m.name = "ship-body"
       m.castShadows = false
@@ -794,7 +973,8 @@ const boatRig = (
       }
       node.add(m)
     })
-  const paint = (hull: Material, sail: Material): void => {
+  }
+  const paint =(hull: Material, sail: Material): void => {
     hullMat = hull
     for (const h of hulls) h.setMaterial(hull)
     if (sails) sails.material = sail
@@ -902,7 +1082,9 @@ export class Ships extends System<"ships"> {
   private sinceSteam = 0
   private schGeo: { hull: Geometry; sails: Geometry } | null = null
   private stmGeo: Geometry | null = null
+  private fishGeo: Geometry | null = null
   private geo = {
+    fishing: (): Geometry => (this.fishGeo ??= fishingGeometry()),
     schooner: (): { hull: Geometry; sails: Geometry } => (this.schGeo ??= schoonerGeometry()),
     steamer: (): Geometry => (this.stmGeo ??= steamerGeometry()),
   }
