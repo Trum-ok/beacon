@@ -6,6 +6,7 @@ import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { daylight, flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
+import { VIDEO } from "../core/video"
 import { beamOverride } from "./beam"
 import { shoreZ } from "./nearshore"
 import { type Crest, SURF, type Surf, crestHit, crestState, surfGap, surfOf } from "./surf"
@@ -78,6 +79,10 @@ const ROCK_NAMES = [
   "Чёрный Зуб", "Три Сестры", "Старый Кит", "Вдовий Камень", "Ворчун", "Лысая Луда", "Бараний Лоб",
   "Совиный Камень", "Кривой Палец", "Серая Шапка", "Медвежья Спина", "Сонный Тюлень",
 ]
+
+/** Ролик с мостика (#103, `VIDEO.bridge`): скала в тени — тёмный силуэт в дымке (`bridge.ts`, `MIST`), а не
+ *  синий горб в тон воды, как в игре. */
+const BRIDGE_SHADE = { color: [22, 30, 46], emissive: "#050a16" }
 
 /** Цвета: скала в тени (почти как вода — тонет в тумане) → в луче; пена; молы и огни гавани. */
 const LOOK = {
@@ -422,7 +427,9 @@ export class Bay extends System<"bay"> {
     this.surf = surfOf(this.scene)
     this.foamTex = foamTexture(0.18)
     this.rippleTex = foamTexture(ROCK_RIPPLE.width)
-    this.darkRock = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockShade })
+    this.darkRock = VIDEO.bridge
+      ? Material.lit({ color: mix(BRIDGE_SHADE.color, BRIDGE_SHADE.color, 0), roughness: 0.95, emissive: BRIDGE_SHADE.emissive })
+      : Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockShade })
     this.rockKit = kit(Model.load(asset("../../assets/models/rock_cluster.glb")))
     this.buildHarbor()
     this.build(seed.value)

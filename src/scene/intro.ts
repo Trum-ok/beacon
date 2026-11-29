@@ -29,9 +29,9 @@ import { bus, evt } from "../core/events"
 import { endIntro } from "../core/night"
 import { daylight, loadStep, loading, phase, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
-import { GATE, GATE_RADIUS, foamTexture, kit, modelParts } from "./bay"
+import { GATE, GATE_RADIUS, foamTexture, kit, modelParts, revealRock, rocks as bayRocks } from "./bay"
 import { beamOverride } from "./beam"
-import { ROOM, bridge, type Bridge } from "./bridge"
+import { MIST, Mist, ROOM, bridge, type Bridge } from "./bridge"
 import { VIDEO } from "../core/video"
 import { farBoat, farBoatMaterials, type FarBoatKind } from "./far-boats"
 import { GULLS, heldPerch } from "./gulls"
@@ -337,6 +337,9 @@ export class Intro extends System<"intro"> {
   private lantern!: Mesh
   /** Рубка изнутри — только в ролике (`VIDEO.bridge`, `bridge.ts`). */
   private bridge: Bridge | null = null
+  /** Скалы в дымке — только в ролике с мостика (`bridge.ts`, `MIST`). */
+  private mist: Mist | null = null
+  private mistBay = false
   private rock!: Node
   private stone!: Material
   private stoneQ = -1
@@ -450,6 +453,31 @@ export class Intro extends System<"intro"> {
         }),
       )
       this.fogQ.push(-1)
+    }
+    // ролик с мостика: скала по курсу и ещё несколько скал залива — тёмные силуэты в клочьях тумана, луч
+    // показывает их по одной (`MIST`)
+    if (this.bridge) {
+      const mist = (this.mist = new Mist(fogMap))
+      mist.add(ROCK.at, ROCK.r, null)
+      for (const [x, z, r] of MIST.rocks) {
+        const node = new Node()
+        node.name = "bridge-mist-rock"
+        node.position = [x, 0, z]
+        const mat = Material.lit({ color: hex(MIST.dark), roughness: ROCK_LOOK.roughness, emissive: ROCK_LOOK.glow })
+        for (const [px, pz, w, h, yaw] of ROCK_PARTS)
+          rocks.use((m) => {
+            m.name = "bridge-mist-stone"
+            m.castShadows = false
+            m.position = [px * r, 0, pz * r]
+            m.scale = [w * r, h * r, w * r]
+            m.eulerAngles = [0, yaw + x * 37, 0]
+            for (const part of modelParts(m)) part.setMaterial(mat)
+            node.add(m)
+          })
+        mist.node.add(node)
+        mist.add([x, 0, z], r, mat)
+      }
+      this.scene.add(mist.node)
     }
 
     // чайка на макушке скалы — детальная (`hero.ts`): крупный план, у стайки над заливом риг проще
@@ -690,6 +718,14 @@ export class Intro extends System<"intro"> {
     this.foam.visible = rv > 0.02
     if (this.foam.visible) this.foam.material.color = "#eaf2ff" + Math.round(200 * rv).toString(16).padStart(2, "0")
     this.fogPose(ms, power * (1 - smooth(3, FOG.reach, near)), rv, cam, inside)
+    if (this.mist) {
+      // скалы залива (`bay.ts`) строятся после `Intro` — дымку к ним вешаем на первом кадре
+      if (!this.mistBay && bayRocks.length) {
+        this.mistBay = true
+        bayRocks.forEach((k, i) => this.mist?.add([k.x, 0, k.z], k.r, null, () => revealRock(i, 0.3)))
+      }
+      this.mist.pose(ms, sx, sz, power, cam.position, !inside)
+    }
 
     // чайка: на скале → вспорхнула в луче → летит к фонарю, заслоняет его и отваливает → (за светом) на поручне
     this.poseGull(ms, inside, rv > 0.45)
@@ -715,6 +751,7 @@ export class Intro extends System<"intro"> {
     while (dh > Math.PI) dh -= 2 * Math.PI
     while (dh < -Math.PI) dh += 2 * Math.PI
     B.turn(-(dh / 0.5) * ROOM.wheel.spin + HELM.wobble * Math.sin(ms / 900))
+    B.sway(ms)
     B.glow(power * (1 - smooth(HELM.near[0], HELM.near[1], spotDist)) + foundAt(ms) * 30)
   }
 
@@ -994,7 +1031,11 @@ export class Intro extends System<"intro"> {
     this.glow.visible = false
     this.far.visible = false
     this.halo.visible = false
-    if (this.bridge) this.bridge.node.visible = false
+    if (this.bridge) {
+      this.bridge.node.visible = false
+      this.bridge.sway(-1)
+    }
+    if (this.mist) this.mist.node.visible = false
     this.rock.visible = false
     this.foam.visible = false
     for (const m of this.fog) m.visible = false
