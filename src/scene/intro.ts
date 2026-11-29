@@ -163,8 +163,9 @@ const GULL_PATH = (from: V3): V3[] => {
 
 /** Камера за чайкой: от кормы (`from`) за `join` мс догоняет её — `back` м позади на линии «чайка → фонарь»,
  *  выше на `up` и вбок на `side` (крылья видны сверху на три четверти); к `center` уходит точно за чайку —
- *  она заслоняет фонарь. С `peel` мс камера летит дальше прямо к фонарю (`speed` м/с), а чайка отваливает. */
-const FLY = { from: BEAT.gull, join: 1200, back: 2.6, up: 0.8, side: 1.3, center: [12900, 13900], peel: 14350, speed: 5, fov: [50, 44] }
+ *  она заслоняет фонарь. С `peel` мс камера летит дальше прямо к фонарю (`speed` м/с), а чайка отваливает;
+ *  с пути чайки на прямую камера переходит за ±`blend` мс. */
+const FLY = { from: BEAT.gull, join: 1200, back: 2.6, up: 0.8, side: -1.3, center: [12900, 13900], peel: 14350, blend: 350, speed: 5, fov: [50, 44] }
 
 /** Луч в глаза: с `at[0]` по `at[1]` мс пятно уходит за спину камеры на продолжение линии «фонарь → камера»
  *  — луч разворачивается прямо в объектив, огонь фонаря разгорается (`glow` × размер). Ослепило — это и
@@ -255,6 +256,15 @@ const boatAt = (ms: number): V3 => along((i) => BOAT_PATH[i], BOAT_PATH.length, 
 const headingAt = (ms: number): number => {
   const a = boatAt(ms - 60)
   const b = boatAt(ms + 60)
+  return Math.atan2(b[0] - a[0], b[2] - a[2])
+}
+/** Курс для камеры за кормой: та же касательная, но по хорде ±`CAM_HEADING` мс. На ключах `BOAT_PATH`
+ *  кривизна сплайна ломается — камера на коротком курсе дёргалась (угловая скорость меняла знак за
+ *  кадр); широкая хорда усредняет поворот, и камера поворачивает вслед за лодкой плавно. */
+const CAM_HEADING = 800
+const camHeadingAt = (ms: number): number => {
+  const a = boatAt(ms - CAM_HEADING)
+  const b = boatAt(ms + CAM_HEADING)
   return Math.atan2(b[0] - a[0], b[2] - a[2])
 }
 
@@ -535,7 +545,7 @@ export class Intro extends System<"intro"> {
       return { at: [e.x, e.y, e.z], look: [g.x, g.y, g.z], fov: ROOM.fov }
     }
     const b = boatAt(ms)
-    const h = headingAt(ms)
+    const h = camHeadingAt(ms)
     waveAt(b[0], b[2], waveTime(), weather.value.wind, wp)
     const o = 1 - smooth(OPEN.hold, OPEN.until, ms)
     const k = (m: number): number => lerp(1, m, o)
@@ -692,11 +702,15 @@ export class Intro extends System<"intro"> {
     const k = this.gullK(ms)
     const g = this.gullAt(k)
     let a = g
-    if (ms > FLY.peel) {
+    // отвал: камера сходит с пути чайки на прямую к фонарю не в кадр, а за `FLY.blend` мс — без
+    // излома траектории и скачка скорости
+    const pl = smooth(FLY.peel - FLY.blend, FLY.peel + FLY.blend, ms)
+    if (pl > 0) {
       const p = this.gullAt(this.gullK(FLY.peel))
       const l = Math.hypot(LAMP.x - p[0], LAMP.y - p[1], LAMP.z - p[2]) || 1
       const s = (FLY.speed * (ms - FLY.peel)) / 1000
-      a = [p[0] + ((LAMP.x - p[0]) / l) * s, p[1] + ((LAMP.y - p[1]) / l) * s, p[2] + ((LAMP.z - p[2]) / l) * s]
+      const line: V3 = [p[0] + ((LAMP.x - p[0]) / l) * s, p[1] + ((LAMP.y - p[1]) / l) * s, p[2] + ((LAMP.z - p[2]) / l) * s]
+      a = [lerp(g[0], line[0], pl), lerp(g[1], line[1], pl), lerp(g[2], line[2], pl)]
     }
     const dx = LAMP.x - a[0]
     const dy = LAMP.y - a[1]
@@ -712,13 +726,24 @@ export class Intro extends System<"intro"> {
     const deck = this.deckView(ms)
     const join = smooth(FLY.from, FLY.from + FLY.join, ms)
     const at: V3 = [lerp(deck.at[0], chase[0], join), lerp(deck.at[1], chase[1], join), lerp(deck.at[2], chase[2], join)]
-    // смотрит: с палубы — на чайку на скале, потом на фонарь (чайка перед ним)
-    const from = deck.look
+    // смотрит: с палубы — на чайку на скале, потом на фонарь (чайка перед ним). Поворачивает направление
+    // взгляда, а не точку: смесь дальней точки палубы и близкой чайки давала рывок (~145°/с), пока глаз
+    // догонял чайку. Цель — как её видно с места за чайкой (`chase`): к концу догона это и есть взгляд.
+    // С чайки на фонарь — тоже поворотом направления: точка, уезжающая от близкой чайки к дальнему
+    // фонарю, проворачивала взгляд почти весь в первые кадры.
     const toLamp = smooth(FLY.center[0], FLY.peel, ms)
-    const tgt: V3 = [lerp(g[0], LAMP.x, toLamp), lerp(g[1], LAMP.y, toLamp), lerp(g[2], LAMP.z, toLamp)]
-    const lk = smooth(FLY.from, FLY.from + FLY.join * 0.7, ms)
+    const lk = smooth(FLY.from, FLY.from + FLY.join, ms)
+    const unit = (v: V3): V3 => {
+      const l = Math.hypot(v[0], v[1], v[2]) || 1
+      return [v[0] / l, v[1] / l, v[2] / l]
+    }
+    const mix = (a: V3, b: V3, t: number): V3 => unit([lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)])
+    const d0 = unit([deck.look[0] - deck.at[0], deck.look[1] - deck.at[1], deck.look[2] - deck.at[2]])
+    const toGull = unit([g[0] - chase[0], g[1] - chase[1], g[2] - chase[2]])
+    const toFire = unit([LAMP.x - chase[0], LAMP.y - chase[1], LAMP.z - chase[2]])
+    const dir = mix(d0, mix(toGull, toFire, toLamp), lk)
     cam.position = at
-    cam.lookAt([lerp(from[0], tgt[0], lk), lerp(from[1], tgt[1], lk), lerp(from[2], tgt[2], lk)])
+    cam.lookAt([at[0] + dir[0] * 10, at[1] + dir[1] * 10, at[2] + dir[2] * 10])
     setFov(cam, lerp(deck.fov, lerp(FLY.fov[0], FLY.fov[1], smooth(FLY.from, FLASH.swap, ms)), join))
     return at
   }
