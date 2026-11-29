@@ -79,8 +79,6 @@ const BOAT = {
   fogGlow: 1.6,
   /** Масштаб у причала: гавань у самого маяка — там лодка и так крупная, а мест под шесть. */
   dockSize: 0.95,
-  /** с — гаснет у причала, когда место занял новый (входящему туда идти дольше — не налезают). */
-  leave: 1.2,
   /** Гц и доля «горит» — мигание фонаря потерянного (заметное: гаснет целиком). */
   blinkHz: 1.1,
   blinkOn: 0.5,
@@ -548,14 +546,12 @@ type Boat = {
   sunk: number
   /** с — сколько на заливе (к `ARRIVE.time` — пришёл из-за горизонта). */
   age: number
-  /** Номер прихода в гавань (0, 1, …; −1 — не в гавани): по нему место у причала. */
-  dock: number
-  /** Место: 0…3 — `DOCK_SLOTS` в гавани, дальше — `OUTER` снаружи молов (−1 — не в гавани). */
+  /** Место: `DOCK_SLOTS` в гавани, дальше — `OUTER` снаружи молов, дальше — якорные `anchorAt` (−1 — не в гавани). */
   berth: number
   /** м — от входа (ворот или точки подхода) до места: по пройденной доле корпус сжимается к `dockSize`. */
   berthFrom: number
-  /** с — сколько гаснет у причала после того, как его место занял новый (0 — стоит). */
-  leave: number
+  /** К якорной стоянке: 0 — ещё идёт к точке подхода (`ex`, `ez` — мимо молов), 1 — к самому месту. */
+  via: number
   /** Шлюпка спущена (её узлы — `lifeboat`, пока она на воде; дошла — вернула в пул). */
   lifeboatSent: boolean
   lifeboat: Life | null
@@ -574,14 +570,26 @@ type Boat = {
   splash: (Splash & { at: { x: number; z: number } }) | null
 }
 
-/** Места у причала: носом к пирсу, по две в колонку вдоль каждого мола (сдвиг по x от середины
- *  гавани, ряд от пирса). Середина — проход: входящий идёт по нему и ни на кого не налезает; с общего
- *  плана четыре силуэта читаются по отдельности, пять и больше слипаются. Лодка 1,6 × 3,5 м (`dockSize`). */
-const DOCK_SLOTS: [number, number][] = [[-2.3, 0], [2.3, 0], [-2.3, 1], [2.3, 1]]
-/** Места, которые занимают по кругу после того, как все заняты: к ним путь от ворот свободен. */
-const DOCK_ROTATE = [2, 3]
 /** z носа у пирса (лицо причала — z −24,25), м между рядами (корма к носу). */
 const DOCK = { bow: 0.35, row: 3.8 }
+/** Центр места в гавани: `dx` м от середины гавани, ряд `row` от пирса (0 — у пирса), длина корпуса `len` м. */
+const harborSpot = (dx: number, row: number, len: number): { x: number; z: number } => ({
+  x: GATE.x + dx,
+  z: GATE.z + HARBOR.moleLen - 0.25 - DOCK.bow - len / 2 - row * DOCK.row,
+})
+
+/** Место лодки пролога (`intro.ts`): у пирса слева, носом к пирсу (курс 0), масштаб `size` — как у
+ *  лодок ночи у причала. Корабли ночи его не занимают (в `DOCK_SLOTS` его нет). */
+export const HERO_BERTH = { ...harborSpot(-2.65, 0, 3.69 * BOAT.dockSize), size: BOAT.dockSize }
+/** Где лодка пролога сейчас (пишет `intro.ts`, пока она в гавани): у неё тоже рябь от корпуса (`RIPPLE`). */
+export const heroAt = { on: false, x: 0, z: 0 }
+
+/** Места у причала — по порядку занятия, носом к пирсу (сдвиг по x от середины гавани, ряд от пирса).
+ *  Четыре колонки по два ряда, у соседних колонок борт о борт («лагом», зазор ~0,2 м); левое место у пирса
+ *  — `HERO_BERTH`. Сначала крайние колонки, потом внутренние у пирса, последними — внутренние у ворот:
+ *  путь от ворот к следующему месту идёт по свободной середине и ни на кого не налезает. Лодка 1,6 × 3,5 м
+ *  (`dockSize`). Все заняты — якорная стоянка снаружи (`anchorAt`): стоящие никуда не деваются. */
+const DOCK_SLOTS: [number, number][] = [[2.65, 0], [-2.65, 1], [2.65, 1], [-0.88, 0], [0.88, 0], [-0.88, 1], [0.88, 1]]
 
 /** Наружные причалы — у наружных боков молов, носом к берегу; заходят не через ворота, а с моря у самого
  *  места: корабль ближе `entryR` м к точке подхода (`ex`, `ez` — перед местом, в открытой воде) встаёт
@@ -592,25 +600,42 @@ const OUTER: { x: number; z: number; ex: number; ez: number; at: string }[] = [
   { x: HARBOR.x - HARBOR.width / 2 - 6.3, z: HARBOR.z + 3.1, ex: HARBOR.x - HARBOR.width / 2 - 6.6, ez: HARBOR.z - 1.6, at: "mole-left" },
   { x: HARBOR.x + HARBOR.width / 2 + 2.6, z: HARBOR.z + 1.7, ex: HARBOR.x + HARBOR.width / 2 + 3, ez: HARBOR.z - 2.6, at: "mole-right" },
 ]
+/** Номер первой якорной стоянки (`anchorAt`) среди мест `berth`. */
+const ANCHOR_BASE = DOCK_SLOTS.length + OUTER.length
 /** м — радиус подхода к наружному причалу; пятно ближе `lure` к точке подхода — корабль в луче правит туда. */
 const OUTER_ENTRY = { entryR: 2.4, lure: 7 }
 
 /** Ближе этого z к берегу корабль не идёт и не дрейфует (урез `SHORE.z` минус `SHORE.keepOff`), кроме гавани. */
 const COAST_Z = SHORE.z - SHORE.keepOff
-/** Кромка пены у каждого места (кольцо чуть шире лодки), низко над гребнем (`lift` м). Свободное место —
- *  бледный след; лодка встала — кромка вспыхивает до `busy` («пришвартовалась»), через `hold` с за
- *  `fade` с гаснет до `rest`: у стоящей лодки мягкий контур, а не белые «крючки» в шторм (#106). Тёплый
- *  огонь на мачте у стоящих. */
-const DOCK_RIM = {
-  scale: [3.3, 1, 5.5] as [number, number, number],
-  lift: 0.05,
-  idle: 16,
-  busy: 150,
-  rest: 32,
-  hold: 1,
-  fade: 1,
-  lantern: "#ffc764",
+/** Якорная стоянка, когда места у причала заняты: колонки борт о борт наружу от наружных причалов,
+ *  носом к берегу; `k` чётное — слева (от mole-left наружу), нечётное — справа (первая — перед
+ *  декоративной лодкой `harbor-life.ts` у правого мола и левее её пути в море на рассвете, дальше — за
+ *  этим путём). Идут туда мимо молов — через точку подхода в открытой воде (`ex`, `ez`). Колонок сколько
+ *  нужно (номер \`k\` не ограничен; при 20 спасённых — по 5–6 с каждой стороны). */
+const anchorAt = (k: number): { x: number; z: number; ex: number; ez: number } => {
+  const i = k >> 1
+  const left = (k & 1) === 0
+  const x = left ? OUTER[0].x - 2.6 * (i + 1) : i === 0 ? HARBOR.x + HARBOR.width / 2 + 4.9 : HARBOR.x + HARBOR.width / 2 + 9.1 + 2.6 * (i - 1)
+  const z = left || i > 0 ? HARBOR.z + 3.1 : HARBOR.z + 0.8
+  return { x, z, ex: x, ez: HARBOR.z - 2 }
 }
+
+/** Рябь у стоящего корпуса: `rings` кольца пены (чуть шире лодки, `scale`) по очереди расходятся от
+ *  корпуса до ×`grow` за `period` с и тают, низко над гребнем (`lift` м); проступают, когда лодка
+ *  подошла к месту ближе `settle` м. У пустого места колец нет. Пул — `pool` корпусов (≤ 3·pool плоскостей
+ *  на ночь, скрытые не рисуются). */
+const RIPPLE = {
+  scale: [3.3, 1, 5.5] as [number, number, number],
+  rings: 3,
+  grow: 1.1,
+  period: 3.6,
+  alpha: 72,
+  lift: 0.05,
+  settle: 1.5,
+  pool: 16,
+}
+/** Тёплый огонь на мачте у стоящих. */
+const DOCK_LANTERN = "#ffc764"
 
 /** Палитра пака (8 × 4 клетки, `CBP_Palette`) с тёмным корпусом: белые борта и мачта — в тёмный
  *  сланец, красный — глубже, окна — тёплый свет. Силуэт лодки тёмный на светлой воде и в пятне луча. */
@@ -645,7 +670,14 @@ export const paletteTexture = (cells: readonly string[]): Texture => {
 export const boatHull = (): Material => Material.lit({ map: paletteTexture(BOAT_PALETTE), roughness: 0.85, doubleSided: true })
 
 /** Лодка для пролога (`intro.ts`): масштаб модели и где на ней фонарь на мачте (до масштаба, нос — +z). */
-export const BOAT_LOOK = { size: BOAT.size, lantern: RIG.lantern, lanternLit: LOOK.lanternLit }
+export const BOAT_LOOK = {
+  size: BOAT.size,
+  lantern: RIG.lantern,
+  lanternLit: LOOK.lanternLit,
+  lanternDock: DOCK_LANTERN,
+  /** Качка на швартовах (°, °, м, рад/с) — как у лодок ночи у причала. */
+  moored: { roll: BOAT.mooredRoll, pitch: BOAT.mooredPitch, bob: BOAT.mooredBob, rate: BOAT.mooredRate },
+}
 
 /** Последняя записанная прозрачность (0…255) материала: тот же байт — не пишем, строка цвета не
  *  собирается каждый кадр. Пишут только `tint` (база цвета у материала одна). */
@@ -874,10 +906,6 @@ export class Ships extends System<"ships"> {
     schooner: (): { hull: Geometry; sails: Geometry } => (this.schGeo ??= schoonerGeometry()),
     steamer: (): Geometry => (this.stmGeo ??= steamerGeometry()),
   }
-  /** Сколько кораблей за ночь вошло в гавань (номер следующего прихода). */
-  private docked = 0
-  /** Сколько раз за ночь через ворота встали на занятое место (`DOCK_ROTATE` по кругу). */
-  private rotated = 0
   private spawnIn = 0
   private t = 0
   private ringTex!: Texture
@@ -888,13 +916,9 @@ export class Ships extends System<"ships"> {
   private boatKit!: Kit
   private rowKit!: Kit
   private oarKit!: Kit
-  /** Кромки пены мест у причала (по `DOCK_SLOTS`), их «занятость» 0…1 и последняя записанная прозрачность. */
-  private rims: Mesh[] = []
-  private rimSeen: number[] = []
-  /** Сколько секунд место занято стоящей лодкой (кромка гаснет после `DOCK_RIM.hold`). */
-  private rimHeld: number[] = []
-  /** Занятость мест за кадр — один массив на ночь, не новый на кадр. */
-  private rimBusy: number[] = []
+  /** Рябь у стоящих (`RIPPLE`): по `rings` колец на корпус, на ночь не пересоздаются; занятые за кадр. */
+  private ripples: Mesh[] = []
+  private rippleUsed = 0
   /** Свободные узлы пулов: спавн, крушение и шлюпка посреди ночи не создают ни мешей, ни материалов. */
   private freeRigs: Record<ShipKind, Rig[]> = { fishing: [], cargo: [], steamer: [] }
   /** Облик: материалы корпуса по типу и варианту (`PAINTS`), паруса шхуны (`SAILS`). */
@@ -917,7 +941,7 @@ export class Ships extends System<"ships"> {
     this.mats = {
       lanternLost: Material.unlit({ color: LOOK.lanternLost }),
       lanternLit: Material.unlit({ color: LOOK.lanternLit }),
-      lanternDock: Material.unlit({ color: DOCK_RIM.lantern }),
+      lanternDock: Material.unlit({ color: DOCK_LANTERN }),
       glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
       drop: Material.unlit({ color: LOOK.splash }),
@@ -948,7 +972,7 @@ export class Ships extends System<"ships"> {
     for (let i = 0; i < POOL.steamers; i++) this.freeRigs.steamer.push(this.newRig("steamer"))
     for (let i = 0; i < POOL.lifeboats; i++) this.freeLives.push(this.newLife())
     for (let i = 0; i < POOL.splashes; i++) this.freeSplashes.push(this.newSplash())
-    this.buildDock()
+    this.buildRipples()
     // вспышка — свет, не тело: цвет в текстурах (ядро белое, ореол тёплый), материал гасит прозрачность
     const fxMat = (map: Texture): Material =>
       Material.unlit({ color: "#ffffff00", map, transparent: true, doubleSided: true, depthWrite: false })
@@ -1006,8 +1030,6 @@ export class Ships extends System<"ships"> {
     this.sinceCargo = SCHOONER.every - 3
     // первый пароходик — 2-й или 3-й корабль с дождя
     this.sinceSteam = STEAMER.every - 2
-    this.docked = 0
-    this.rotated = 0
     this.spawnIn = 0
     this.t = 0
     this.flashT = 0
@@ -1102,9 +1124,8 @@ export class Ships extends System<"ships"> {
     if (prev === next) return
     if (prev === "lit" && next === "lost") b.info.lostTimes += 1
     b.info.state = next
-    if (next === "docked") b.dock = this.docked++
     // в гавани — ещё ход у ворот: шхуна входит заметно медленнее лодки; где встал
-    const v = next === "docked" ? ["v=" + b.speed.toFixed(1), "at=" + (b.berth < DOCK_SLOTS.length ? "harbor" : OUTER[b.berth - DOCK_SLOTS.length].at)] : []
+    const v = next === "docked" ? ["v=" + b.speed.toFixed(1), "at=" + (b.berth < DOCK_SLOTS.length ? "harbor" : b.berth < ANCHOR_BASE ? OUTER[b.berth - DOCK_SLOTS.length].at : "anchor")] : []
     evt("ship", b.info.id, next, "x=" + b.x.toFixed(1), "z=" + b.z.toFixed(1), ...v)
     if (publish) this.publish()
     bus.emit("ship", b.info.id, next, prev)
@@ -1152,10 +1173,9 @@ export class Ships extends System<"ships"> {
       warned: new Set(),
       sunk: 0,
       age: 0,
-      dock: -1,
       berth: -1,
       berthFrom: 0,
-      leave: 0,
+      via: 1,
       lifeboatSent: false,
       lifeboat: null,
       lifeboatAt: { x, z },
@@ -1580,17 +1600,17 @@ export class Ships extends System<"ships"> {
     b.h = wrap(b.h + Math.max(-max, Math.min(max, wrap(target - b.h))))
   }
 
-  /** Место свободно: на нём никто не стоит (уходящий тоже держит его, пока не погас). */
+  /** Место свободно: на нём никто не стоит и никто к нему не идёт. */
   private berthFree(i: number): boolean {
     for (const o of this.boats) if (o.info.state === "docked" && o.berth === i) return false
     return true
   }
 
-  /** Место для вошедшего в ворота: первое свободное в гавани; все заняты — по кругу из `DOCK_ROTATE`
-   *  (путь к нему от ворот свободен), а прежний там гаснет и уходит со сцены. */
+  /** Место для вошедшего в ворота: первое свободное в гавани; все заняты — первое свободное на якорной
+   *  стоянке (`anchorAt`). Стоящих никто не сменяет. */
   private gateBerth(): number {
     for (let i = 0; i < DOCK_SLOTS.length; i++) if (this.berthFree(i)) return i
-    return DOCK_ROTATE[this.rotated++ % DOCK_ROTATE.length]
+    for (let i = ANCHOR_BASE; ; i++) if (this.berthFree(i)) return i
   }
 
   /** Свободный наружный причал, к точке подхода которого корабль подошёл ближе `entryR` (−1 — нет). */
@@ -1623,83 +1643,96 @@ export class Ships extends System<"ships"> {
     return best
   }
 
-  /** Встал в гавань — на место `berth`. */
+  /** Встал в гавань — на место `berth` (на якорную стоянку — сперва к её точке подхода). */
   private dockAt(b: Boat, berth: number): void {
     b.berth = berth
+    b.via = berth >= ANCHOR_BASE ? 0 : 1
     const c = this.berthCenter(berth, BODY[b.info.kind].length * BODY[b.info.kind].dockSize)
     b.berthFrom = Math.max(0.5, Math.hypot(c.x - b.x, c.z - b.z))
     this.setState(b, "docked")
   }
 
-  /** Центр места (в гавани — по длине у причала: для лодки `3,69 × dockSize`; снаружи — по месту). */
+  /** Центр места (в гавани — по длине у причала: для лодки `3,69 × dockSize`; снаружи и на якоре — по месту). */
   private berthCenter(berth: number, len = BODY.fishing.length * BOAT.dockSize): { x: number; z: number } {
+    if (berth >= ANCHOR_BASE) return anchorAt(berth - ANCHOR_BASE)
     if (berth >= DOCK_SLOTS.length) return OUTER[berth - DOCK_SLOTS.length]
     const [dx, row] = DOCK_SLOTS[berth]
-    return { x: GATE.x + dx, z: GATE.z + HARBOR.moleLen - 0.25 - DOCK.bow - len / 2 - row * DOCK.row }
+    return harborSpot(dx, row, len)
   }
 
-  /** Кромки пены у мест причала — по одной на место, на ночь не пересоздаются. */
-  private buildDock(): void {
+  /** Пул колец ряби — на ночь не пересоздаются, скрытые не рисуются. */
+  private buildRipples(): void {
     const tex = foamTexture(0.16)
-    for (let i = 0; i < DOCK_SLOTS.length + OUTER.length; i++) {
-      const c = this.berthCenter(i)
-      const rim = Mesh.plane({
-        name: "dock-rim",
+    for (let i = 0; i < RIPPLE.pool * RIPPLE.rings; i++) {
+      const m = Mesh.plane({
+        name: "dock-ripple",
         normal: [0, 1, 0],
-        position: [c.x, 0.1, c.z],
-        scale: DOCK_RIM.scale,
-        material: Material.unlit({ color: "#ffffff" + DOCK_RIM.idle.toString(16).padStart(2, "0"), map: tex, transparent: true }),
+        scale: RIPPLE.scale,
+        material: Material.unlit({ color: "#ffffff00", map: tex, transparent: true, depthWrite: false }),
         castShadows: false,
       })
-      this.rims.push(rim)
-      this.rimSeen.push(DOCK_RIM.idle)
-      this.rimHeld.push(0)
-      this.rimBusy.push(0)
-      this.scene.add(rim)
+      m.visible = false
+      this.ripples.push(m)
+      this.scene.add(m)
     }
   }
 
-  /** Кромки мест: над гребнем волны, вспыхивают, когда лодка встала на место, и гаснут у стоящей. */
-  private drawDock(t: number, wind: number): void {
-    const dt = clock.dt > 0 ? clock.dt : 1 / 60
-    const busy = this.rimBusy
-    busy.fill(0)
+  /** Рябь у стоящих у причала и на якоре (и у лодки пролога на её месте); у пустых мест — ничего. */
+  private drawRipples(t: number, wind: number): void {
+    let n = 0
     for (const b of this.boats) {
-      if (b.info.state !== "docked" || b.berth < 0 || !b.rig || this.displaced(b)) continue
-      const s = b.berth
-      const c = this.berthCenter(s)
-      busy[s] = Math.max(busy[s], Math.max(0, Math.min(1, 1 - (Math.hypot(b.x - c.x, b.z - c.z) - 0.5) / 3)))
+      if (b.info.state !== "docked" || b.berth < 0 || !b.rig || b.via === 0) continue
+      const c = this.berthCenter(b.berth, BODY[b.info.kind].length * BODY[b.info.kind].dockSize)
+      n = this.ripple(n, b.x, b.z, Math.hypot(b.x - c.x, b.z - c.z), b.info.id, t, wind)
     }
-    for (let i = 0; i < this.rims.length; i++) {
-      const rim = this.rims[i]
-      // x/z кромки не меняются — скаляры узла, без Vec3 из геттера `position`
-      const px = rim.x
-      const pz = rim.z
-      rim.position = v3(px, waveAt(px, pz, t, wind, wp).y + DOCK_RIM.lift, pz)
-      this.rimHeld[i] = busy[i] >= 0.99 ? this.rimHeld[i] + dt : 0
-      const out = Math.max(0, Math.min(1, (this.rimHeld[i] - DOCK_RIM.hold) / DOCK_RIM.fade))
-      const top = DOCK_RIM.busy + (DOCK_RIM.rest - DOCK_RIM.busy) * out
-      const a = Math.round((DOCK_RIM.idle + (top - DOCK_RIM.idle) * busy[i]) / 8) * 8
-      if (a === this.rimSeen[i]) continue
-      this.rimSeen[i] = a
-      tint(rim.material, "#ffffff", a)
-    }
+    if (heroAt.on) n = this.ripple(n, heroAt.x, heroAt.z, Math.hypot(heroAt.x - HERO_BERTH.x, heroAt.z - HERO_BERTH.z), 0, t, wind)
+    for (let i = n; i < this.rippleUsed; i++) this.ripples[i].visible = false
+    this.rippleUsed = n
   }
 
-  /** Его место занял пришедший позже: гаснет (`BOAT.leave` с) и уходит со сцены. */
-  private displaced(b: Boat): boolean {
-    if (b.berth < 0) return false
-    for (const o of this.boats) if (o.info.state === "docked" && o.berth === b.berth && o.dock > b.dock) return true
-    return false
+  /** Кольца одного корпуса с `n`-го в пуле: по очереди расходятся и тают; `d` м — до его места (дальше
+   *  `RIPPLE.settle` — ещё идёт, колец нет). Фаза — от `id`: кадр в кадр при том же сиде. Возвращает
+   *  следующий свободный номер пула. */
+  private ripple(n: number, x: number, z: number, d: number, id: number, t: number, wind: number): number {
+    const settle = Math.max(0, Math.min(1, 1 - (d - 0.3) / RIPPLE.settle))
+    if (settle <= 0 || n + RIPPLE.rings > this.ripples.length) return n
+    const y = waveAt(x, z, t, wind, wp).y + RIPPLE.lift
+    const ph = id * 0.37
+    for (let k = 0; k < RIPPLE.rings; k++) {
+      const u = (this.t / RIPPLE.period + ph + k / RIPPLE.rings) % 1
+      const m = this.ripples[n++]
+      const a = Math.round((RIPPLE.alpha * settle * Math.min(1, u / 0.15) * (1 - u) * (1 - u)) / 4) * 4
+      if (a <= 0) {
+        if (m.visible) m.visible = false
+        continue
+      }
+      if (!m.visible) m.visible = true
+      const g = 1 + RIPPLE.grow * u
+      m.position = v3(x, y, z)
+      m.scale = v3(RIPPLE.scale[0] * g, 1, RIPPLE.scale[2] * g)
+      tint(m.material, "#ffffff", a)
+    }
+    return n
   }
 
-  /** В гавани: дальше сам — к своему месту у причала, сбавляя ход; у места разворачивается носом к пирсу. */
+  /** В гавани: дальше сам — к своему месту, сбавляя ход; у места разворачивается носом к пирсу (к берегу).
+   *  На якорную стоянку — сперва к точке подхода в открытой воде (мимо молов), оттуда к месту. */
   private harborStep(b: Boat, dt: number): void {
-    if (this.displaced(b)) {
-      b.leave += dt
-      return
-    }
     const c = this.berthCenter(b.berth, BODY[b.info.kind].length * BODY[b.info.kind].dockSize)
+    if (b.via === 0) {
+      const a = anchorAt(b.berth - ANCHOR_BASE)
+      const de = Math.hypot(a.ex - b.x, a.ez - b.z)
+      if (de < 1) {
+        b.via = 1
+        b.berthFrom = Math.max(0.5, Math.hypot(c.x - b.x, c.z - b.z))
+      } else {
+        this.turnTo(b, Math.atan2(a.ex - b.x, a.ez - b.z), dt)
+        const v = BOAT.harborSpeed
+        b.x += Math.sin(b.h) * v * dt
+        b.z += Math.cos(b.h) * v * dt
+        return
+      }
+    }
     const tx = c.x
     const tz = c.z
     const d = Math.hypot(tx - b.x, tz - b.z)
@@ -1787,9 +1820,8 @@ export class Ships extends System<"ships"> {
       if (b.rig && mode !== "none" && arrive > 0.6)
         this.bows.bow(b.info.id, px, pz, b.gh, B.bow * size, size * B.bowK, Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
       const st = b.info.state
-      // утонул целиком или погас у причала — узлы в пул
+      // утонул целиком — узлы в пул
       if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
-      else if (b.rig && st === "docked" && b.leave >= BOAT.leave) this.dropRig(b)
       if (b.rig) this.drawBoat(b, b.rig, t, wind, px, pz, arrive)
       if (b.splash) {
         const fx = b.splash
@@ -1840,7 +1872,7 @@ export class Ships extends System<"ships"> {
     }
     this.bows.end()
     this.wakes.draw(t, wind)
-    this.drawDock(t, wind)
+    this.drawRipples(t, wind)
   }
 
   /** Лодка с узлами: позиция и поворот — каждый кадр (качается в такт воде, у причала тоже — иначе в
@@ -1878,14 +1910,12 @@ export class Ships extends System<"ships"> {
       pitch += inK * BOAT.mooredPitch * Math.sin(w * 0.73 + ph * 1.7)
       y += inK * BOAT.mooredBob * Math.sin(w * 1.21 + ph * 0.6)
     }
-    // место занял новый: тонет в тени причала и гаснет
-    const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
-    r.node.position = v3(px, y - 0.8 * fade, pz)
+    r.node.position = v3(px, y, pz)
     r.node.eulerAngles = v3(pitch, deg(b.gh), roll)
     // только что из-за горизонта — проступает из дымки (`ARRIVE.show`)
     const sk = Math.min(1, arrive / ARRIVE.show)
     const grow = 0.05 + 0.95 * sk * sk * (3 - 2 * sk)
-    const sc = (open + (B.dockSize - open) * inK) * (1 - 0.6 * fade) * grow
+    const sc = (open + (B.dockSize - open) * inK) * grow
     if (sc !== seen.scale) r.node.scale = seen.scale = sc
     const e = (boatsPool[boatsNow.length] ??= { id: 0, x: 0, y: 0, z: 0, scale: 0, mast: 0, state: st, signal: false, lantern: 0 })
     e.id = b.info.id

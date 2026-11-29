@@ -27,14 +27,14 @@
 import { LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { endIntro } from "../core/night"
-import { loadStep, loading, phase, spot, weather } from "../core/state"
+import { daylight, loadStep, loading, phase, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
-import { GATE, foamTexture, kit, modelParts } from "./bay"
+import { GATE, GATE_RADIUS, foamTexture, kit, modelParts } from "./bay"
 import { beamOverride } from "./beam"
 import { farBoat, farBoatMaterials, type FarBoatKind } from "./far-boats"
 import { GULLS, heldPerch } from "./gulls"
 import { HERO_BOAT, heroBoat, heroFlap, heroFold, heroGull, type HeroGull } from "./hero"
-import { BOAT_LOOK } from "./ships"
+import { BOAT_LOOK, HERO_BERTH, heroAt } from "./ships"
 import { along, shore, type Shore, type V3 } from "./shore"
 import { waveTime } from "./weather"
 import { CAMERA, PERCH, hex, setFov, showLantern } from "./world"
@@ -187,8 +187,10 @@ const FOUND = { peak: 0.015, hold: 0.005, at: [7000, 7250], dim: 8200, gone: 960
  *  наименьший; вспыхивает на `BEAT.lamp` ярче (`burst`) и оседает. */
 const LAMP_GLOW = { size: 11, far: 90, min: 1.2, burst: 1.6, burstFor: 1300, ahead: 3, color: [255, 226, 160] }
 
-/** После пролога лодка сама идёт в гавань: ход, м/с; поворот, °/с; за воротами — уменьшается и прячется за молами за `sink` с. */
-const SAIL = { speed: 3.4, turn: 30, sink: 1.6 }
+/** После пролога лодка сама идёт в гавань: ход, м/с; поворот, °/с; ход в гавани, м/с (у места сбавляет).
+ *  Ближе `GATE_RADIUS` к воротам — к своему месту `HERO_BERTH` (`ships.ts`), по пути сжимается к его
+ *  `size`, как лодки ночи; там встаёт носом к пирсу и всю ночь качается на швартовах. */
+const SAIL = { speed: 3.4, turn: 30, harbor: 2.2 }
 
 /** Чайка на стыке сидит на поручне; на старте ночи улетает за `leave` с. */
 const PERCHED = { leave: 3 }
@@ -211,6 +213,8 @@ const smooth = (a: number, b: number, x: number): number => {
 }
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 const deg = (r: number): number => (r * 180) / Math.PI
+/** Угол в (−π, π]. */
+const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** Сила луча на `ms` пролога: темно до `BEAT.lamp`, фонарь занимается по `IGNITE`, дальше ровно. */
 const powerAt = (ms: number): number => {
@@ -328,8 +332,9 @@ export class Intro extends System<"intro"> {
   private prepared = false
   private startedAt = 0
   private loads: Promise<unknown>[] = []
-  /** После пролога: лодка идёт в гавань сама (x, z, курс, 1 → 0 за воротами), чайка на поручне. */
-  private sail = { x: 0, z: 0, h: 0, sink: 1, on: false, t: 0 }
+  /** После пролога: лодка идёт в гавань сама (x, z, курс; `inside` — у ворот и дальше к месту, `from` м до
+   *  места на входе; `moored` — встала), чайка на поручне. */
+  private sail = { x: 0, z: 0, h: 0, on: false, t: 0, inside: false, from: 1, moored: false, lamp: -1 }
   private perch = { on: false, leave: 0, t: 0 }
 
   protected onAttach(): void {
@@ -893,7 +898,7 @@ export class Intro extends System<"intro"> {
     this.lantern.material.color = BOAT_LOOK.lanternLit
     // лодка дальше идёт в гавань сама
     const b = boatAt(DURATION)
-    this.sail = { x: b[0], z: b[2], h: headingAt(DURATION), sink: 1, on: true, t: 0 }
+    this.sail = { x: b[0], z: b[2], h: headingAt(DURATION), on: true, t: 0, inside: false, from: 1, moored: false, lamp: -1 }
     // чайка — на поручне
     heldPerch.on = true
     this.gull.node.visible = true
@@ -901,34 +906,62 @@ export class Intro extends System<"intro"> {
     this.sitPerch(0)
   }
 
-  /** После пролога: лодка идёт к воротам и за ними прячется за молами; чайка сидит, на старте ночи улетает. */
-  private after(): void {
-    const dt = Time.dt
+  /** Ход лодки после пролога: к воротам, у ворот — к `HERO_BERTH`, сбавляя ход и разворачиваясь носом к
+   *  пирсу (курс 0); на месте — качка на швартовах, фонарь тёплый, утром гаснет. */
+  private sailStep(dt: number): void {
     const s = this.sail
-    if (s.on) {
-      s.t += dt
-      const inGate = s.z > GATE.z
-      const tx = GATE.x
-      const tz = inGate ? GATE.z + 10 : GATE.z
-      const want = Math.atan2(tx - s.x, tz - s.z)
-      let d = want - s.h
-      while (d > Math.PI) d -= 2 * Math.PI
-      while (d < -Math.PI) d += 2 * Math.PI
-      const turn = (SAIL.turn * Math.PI / 180) * dt
-      s.h += Math.max(-turn, Math.min(turn, d))
-      s.x += Math.sin(s.h) * SAIL.speed * dt
-      s.z += Math.cos(s.h) * SAIL.speed * dt
-      if (inGate) s.sink = Math.max(0, s.sink - dt / SAIL.sink)
-      waveAt(s.x, s.z, waveTime(), weather.value.wind, wp)
-      this.boat.position = [s.x, wp.y, s.z]
-      this.boat.eulerAngles = [deg(wp.pitch), deg(s.h), deg(wp.roll)]
-      this.boat.scale = BOAT_LOOK.size * Math.max(0.001, s.sink)
-      if (s.sink <= 0) {
-        s.on = false
-        this.boat.visible = false
+    s.t += dt
+    const B = HERO_BERTH
+    if (!s.inside && Math.hypot(s.x - GATE.x, s.z - GATE.z) < GATE_RADIUS) {
+      s.inside = true
+      s.from = Math.max(0.5, Math.hypot(B.x - s.x, B.z - s.z))
+    }
+    const tx = s.inside ? B.x : GATE.x
+    const tz = s.inside ? B.z : GATE.z
+    const d = Math.hypot(tx - s.x, tz - s.z)
+    // у места — носом к пирсу, издали — к цели
+    const near = s.inside ? clamp01(1 - (d - 0.5) / 2) : 0
+    const turn = (SAIL.turn * Math.PI / 180) * dt
+    s.h += Math.max(-turn, Math.min(turn, wrapPi(Math.atan2(tx - s.x, tz - s.z) * (1 - near) - s.h)))
+    if (!s.moored) {
+      const v = s.inside ? Math.min(d / Math.max(dt, 1e-3), SAIL.harbor * Math.min(1, d / 3 + 0.15)) : SAIL.speed
+      // последние метры — прямо к точке: курс уже выровнен, не кружит
+      const ax = near > 0.5 ? (tx - s.x) / Math.max(d, 1e-6) : Math.sin(s.h)
+      const az = near > 0.5 ? (tz - s.z) / Math.max(d, 1e-6) : Math.cos(s.h)
+      s.x += ax * v * dt
+      s.z += az * v * dt
+      if (s.inside && d < 0.15) {
+        s.moored = true
         evt("intro", "boat", "harbor")
       }
     }
+    // сжимается к размеру у причала за первые `GATE_RADIUS` м от ворот к месту — как лодки ночи
+    const inK = s.inside ? clamp01((s.from - Math.hypot(B.x - s.x, B.z - s.z)) / Math.min(s.from, GATE_RADIUS)) : 0
+    waveAt(s.x, s.z, waveTime(), weather.value.wind, wp)
+    const M = BOAT_LOOK.moored
+    const w = s.t * M.rate
+    const roll = deg(wp.roll) + inK * M.roll * Math.sin(w)
+    const pitch = deg(wp.pitch) + inK * M.pitch * Math.sin(w * 0.73 + 1.7)
+    this.boat.position = [s.x, wp.y + inK * M.bob * Math.sin(w * 1.21 + 0.6), s.z]
+    this.boat.eulerAngles = [pitch, deg(s.h), roll]
+    this.boat.scale = BOAT_LOOK.size + (B.size - BOAT_LOOK.size) * inK
+    heroAt.on = s.inside
+    heroAt.x = s.x
+    heroAt.z = s.z
+    // фонарь на мачте: в гавани тёплый, как у стоящих; утром погашен
+    const lamp = daylight.value ? 0 : s.inside ? 2 : 1
+    if (lamp !== s.lamp) {
+      s.lamp = lamp
+      this.lantern.visible = lamp > 0
+      if (lamp > 0) this.lantern.material.color = lamp === 2 ? BOAT_LOOK.lanternDock : BOAT_LOOK.lanternLit
+    }
+  }
+
+  /** После пролога: лодка идёт к воротам, за ними — к своему месту у пирса и стоит там всю ночь (и на
+   *  повторах); чайка сидит, на старте ночи улетает. */
+  private after(): void {
+    const dt = Time.dt
+    if (this.sail.on) this.sailStep(dt)
     const p = this.perch
     if (!p.on) return
     p.t += dt
