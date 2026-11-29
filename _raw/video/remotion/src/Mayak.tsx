@@ -63,10 +63,10 @@ const fade = (f: number, from: number, to: number, k = 12): number => {
 const rise = (f: number, at: number, d = 14): number => interpolate(f, [at, at + d], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
 const pick = (list: string[], f: number): string => list[Math.max(0, Math.min(list.length - 1, f))]
 
-/** Прицел из наклона (как в игре: yaw ≈ 22·u, pitch ≈ 14·v), зажатый в −1…1. */
+/** Прицел из наклона (как в игре, TILT: yaw ≈ 25·u, pitch ≈ 15·v), зажатый в −1…1. */
 const aimUV = (yaw: number, pitch: number): [number, number] => [
-  Math.max(-1, Math.min(1, yaw / 22)),
-  Math.max(-1, Math.min(1, pitch / 14)),
+  Math.max(-1, Math.min(1, yaw / 25)),
+  Math.max(-1, Math.min(1, pitch / 15)),
 ]
 
 /** Наклон на кадр `f` из списка (пропуски — ближайший прошлый). */
@@ -77,8 +77,8 @@ const aimAt = (list: Aim[] | undefined, f: number): Aim => {
 }
 
 /**
- * Телефон в руках: крупная векторная иллюстрация в углу кадра. Влево-вправо — «баранкой» в плоскости
- * экрана (как наклон в игре, `device.motion.gravity`) с лёгким поворотом вбок; к горизонту — телефон
+ * Телефон в руках: крупная векторная иллюстрация в углу кадра. Влево-вправо — телефон поворачивают, как
+ * фонарик, вокруг отвеса (как в игре с #189: курс `headingOf(attitude)`); к горизонту — телефон
  * выпрямляют, к себе — кладут плашмя. На экране — маленький залив, пятно луча идёт за прицелом. Дуги-стрелки
  * подсвечиваются по направлению движения.
  */
@@ -121,28 +121,30 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
   // Дуги и стрелки — непрозрачные цвета (тусклый янтарь → яркий), без opacity: на стыке дуги и наконечника
   // прозрачности не складываются.
   const arrow = (k: number) => interpolateColors(k, [0, 1], [ARC_DIM, ARC_LIT])
-  // Верхняя дуга — кусок окружности вокруг точки, где телефон поворачивается «баранкой» (transformOrigin
-  // 50% 60%): x = 50 + W/2, y = высота полосы дуги (90) + 0.6·H. Наконечники — по касательной на концах.
+  // Верхняя дуга — поворот вокруг отвеса: верх плоского эллипса (вид чуть сверху), от 158° до 22°;
+  // наконечники — по касательной на концах (разность с точкой на 8° внутрь).
   const cx = 50 + W / 2
-  const cy = 90 + H * 0.6
-  const r = 222
-  const th = (44 * Math.PI) / 180
-  const ax0 = cx - r * Math.sin(th)
-  const ax1 = cx + r * Math.sin(th)
-  const ay = cy - r * Math.cos(th)
+  const ell = (deg: number): [number, number] => {
+    const t = (deg * Math.PI) / 180
+    return [cx + 210 * Math.cos(t), 74 - 40 * Math.sin(t)]
+  }
+  const [lx, ly] = ell(158)
+  const [rx, ry] = ell(22)
+  const [lx1, ly1] = ell(150)
+  const [rx1, ry1] = ell(30)
   return (
     <div style={{ position: "absolute", left: 40, bottom: (h - (1920 * GH) / GW) / 2 + 24, width: W + 120, opacity: a }}>
-      {/* дуга «баранкой» над телефоном */}
+      {/* дуга поворота над телефоном */}
       <svg width={W + 120} height={90} viewBox={`0 0 ${W + 120} 90`} style={{ display: "block", overflow: "visible" }}>
-        <path d={`M ${ax0} ${ay} A ${r} ${r} 0 0 1 ${ax1} ${ay}`} fill="none" stroke={ARC_DIM} strokeWidth={6} strokeLinecap="round" />
-        <path d={head(ax0, ay, -Math.cos(th), Math.sin(th))} fill="none" stroke={arrow(left)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
-        <path d={head(ax1, ay, Math.cos(th), Math.sin(th))} fill="none" stroke={arrow(right)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={`M ${lx} ${ly} A 210 40 0 0 1 ${rx} ${ry}`} fill="none" stroke={ARC_DIM} strokeWidth={6} strokeLinecap="round" />
+        <path d={head(lx, ly, lx - lx1, ly - ly1)} fill="none" stroke={arrow(left)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={head(rx, ry, rx - rx1, ry - ry1)} fill="none" stroke={arrow(right)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <div style={{ position: "relative", width: W + 120, height: H, perspective: 900 }}>
         <div
           style={{
             position: "absolute", left: 50, top: 0, width: W, height: H, transformOrigin: "50% 60%",
-            transform: `rotateX(${16 - pitch * 1.8 * gain}deg) rotateZ(${yaw * 0.9 * gain}deg) rotateY(${yaw * 0.6}deg)`,
+            transform: `translateX(${yaw * 1.6 * gain}px) rotateY(${yaw * 1.5 * gain}deg) rotateX(${16 - pitch * 1.8 * gain}deg)`,
           }}
         >
           <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ overflow: "visible", filter: "drop-shadow(0 14px 26px rgba(0,0,0,0.55))" }}>
@@ -197,7 +199,7 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
         </svg>
       </div>
       <div style={{ position: "relative", zIndex: 2, marginTop: 26, textAlign: "center", color: C.paper, fontSize: 44, fontWeight: 700, letterSpacing: 1, textShadow: "0 3px 14px rgba(0,0,0,0.8)" }}>
-        наклоняй — <span style={{ color: C.amber }}>луч следом</span>
+        поворачивай — <span style={{ color: C.amber }}>луч следом</span>
       </div>
     </div>
   )
@@ -381,7 +383,7 @@ const CardView: React.FC<{ s: Card; f: number; w: number; h: number }> = ({ s, f
     {s.bg ? <Game src={s.bg} w={w} h={h} /> : null}
     <div style={{ position: "absolute", left: 0, right: 0, top: h * 0.64, textAlign: "center", opacity: rise(f, 18, 18) }}>
       <div style={{ color: C.amber, fontSize: 46, letterSpacing: 10 }}>НОЧЬ У ЗАЛИВА</div>
-      <div style={{ color: C.paper, fontSize: 48, marginTop: 22, textShadow: "0 3px 18px rgba(0,0,0,0.75)" }}>Наклоняй телефон — луч пойдёт следом</div>
+      <div style={{ color: C.paper, fontSize: 48, marginTop: 22, textShadow: "0 3px 18px rgba(0,0,0,0.75)" }}>Поворачивай телефон — луч пойдёт следом</div>
       <div style={{ color: C.muted, fontSize: 34, marginTop: 18 }}>Сделано на LeCodes · в LeStore</div>
     </div>
   </AbsoluteFill>
