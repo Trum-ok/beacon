@@ -33,6 +33,12 @@ const stepPhrase = (k: number): string =>
 /** Делений на шкале загрузки. */
 const TICKS = 12
 
+/** Загрузка в ролике (`VIDEO.quiet`): сколько мыс и знак тёмные после готовности, как долго разгораются,
+ *  период качания луча мыса (в игре — `BEAM_MS`). */
+const QUIET = { darkMs: 2000, fadeMs: 1000, beamMs: 5000 }
+/** Луч мыса в игре: туда-обратно, мс. */
+const BEAM_MS = 2500
+
 // ── картинки загрузки: width/height в разметке обязательны (без них растеризатор берёт 300×150) ──
 const svg = (w: number, h: number, body: string) =>
   SvgSource(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)
@@ -138,11 +144,14 @@ export const mountStart = (scene: Scene): void => {
     // по центру знака (шапка шириной со шкалу, 280)
     position: "absolute", left: -10, top: -70, width: 300, height: 190, opacity: 0, objectFit: "fill",
   })
+  // ролик (`core/video.ts`): знак загорается вместе с фонарём мыса — через `QUIET.darkMs` после готовности
+  const signLit = signal(false)
   const head = UIColumn(
     glow,
-    MayakSign({ size: 84, lit: () => ready.value, burst: () => !loading.value }).style({ alignSelf: "center" }),
-    UIColumn(progress, cta).style({ width: 280, mt: 6 }),
-  ).style({ alignItems: "center" })
+    MayakSign({ size: 84, lit: () => (VIDEO.quiet ? signLit.value : ready.value), burst: () => !loading.value }).style({ alignSelf: "center" }),
+    // ролик: ни шкалы, ни «коснись» — знак один по центру (ширина шапки та же — свечение по центру знака)
+    UIColumn(progress, cta).style({ width: 280, mt: 6, display: VIDEO.quiet ? "none" : "flex" }),
+  ).style({ alignItems: "center", width: VIDEO.quiet ? 280 : undefined })
   // бесконечные анимации загрузки — все гасятся, когда вуаль скрыта (иначе стопорят flow, skill lecodes)
   const loops: Animation[] = []
   const loop = (el: UIImage, spec: Parameters<UIImage["animateTo"]>[0]) => loops.push(el.animateTo(spec))
@@ -160,11 +169,15 @@ export const mountStart = (scene: Scene): void => {
   const capeBeam = UIImage(CAPE_BEAM).style({
     objectFit: "fill", position: "absolute", left: 70, top: 4, width: 160, height: 36, opacity: 0, transformOrigin: "0% 50%",
   })
+  // фонарь мыса разгорается по шагам загрузки; в ролике — тёмный, пока не зажжётся вместе со знаком
+  const capeLamp = UIImage(CAPE_LAMP).style({
+    objectFit: "fill", position: "absolute", left: 58, top: 10, width: 24, height: 24,
+    opacity: VIDEO.quiet ? 0 : () => loadStep.value,
+  })
   const cape = UIBox(
     capeBeam,
     UIImage(CAPE).style({ objectFit: "fill", position: "absolute", left: 0, top: 0, width: 140, height: 100 }),
-    // фонарь мыса разгорается по шагам загрузки
-    UIImage(CAPE_LAMP).style({ objectFit: "fill", position: "absolute", left: 58, top: 10, width: 24, height: 24, opacity: () => loadStep.value }),
+    capeLamp,
   ).style({ position: "absolute", right: "6%", bottom: "31%", width: 140, height: 100 })
   // пиктограмма «наклон → пятно» и подпись — внизу, на воде
   // центр пиктограммы — x = 60: телефон, вершина конуса в его фонаре, пятно под конусом
@@ -187,11 +200,13 @@ export const mountStart = (scene: Scene): void => {
         UIText("со звуком лучше").style({ ...TEXT.caption, fontSize: SIZE.body }),
       ).style({ alignItems: "center", mt: 2 }),
     ),
-  ).style({ alignItems: "center", opacity: VIDEO.quiet ? 0 : 1 })
+  ).style({ alignItems: "center", opacity: VIDEO.quiet ? 0 : 1, display: VIDEO.quiet ? "none" : "flex" })
+  // ролик: знак по центру кадра — распорки сверху и снизу поровну, пиктограммы нет
   const veil = UIButton(
     ...stars,
     ...waves,
     cape,
+    UIBox().style({ flex: 1, display: VIDEO.quiet ? "flex" : "none" }),
     head,
     UIBox().style({ flex: 1 }),
     howTo,
@@ -199,7 +214,8 @@ export const mountStart = (scene: Scene): void => {
     .named("loading")
     .style({
       flex: 1, flexDirection: "column", alignItems: "center",
-      pl: "max(comfort-left, 28px)", pr: "max(comfort-right, 28px)", pt: 38, pb: 16,
+      pl: "max(comfort-left, 28px)", pr: "max(comfort-right, 28px)",
+      pt: VIDEO.quiet ? 0 : 38, pb: VIDEO.quiet ? 0 : 16,
       // небо → светлый горизонт (≈ 69 %) → вода
       bgGradient:
         "linear-gradient(to bottom, #0a1636 0%, #15295c 55%, #3a5a9a 69%, #2a4680 70%, #1a3166 80%, #0d1c3c 100%)",
@@ -230,11 +246,23 @@ export const mountStart = (scene: Scene): void => {
   effect(() => {
     if (!ready.value || lit) return
     lit = true
+    if (VIDEO.quiet) {
+      // ролик (`core/video.ts`): мыс и знак ещё `QUIET.darkMs` тёмные, потом загораются вместе; «коснись» нет,
+      // касание экрана работает. Таймер — анимация свечения (оно и так 0).
+      void glow.animateTo({ opacity: 0, duration: QUIET.darkMs }).finished.then(() => {
+        if (!veiled.value) return
+        signLit.value = true
+        void glow.animateTo({ opacity: 1, duration: QUIET.fadeMs, easing: "outCubic" })
+        void capeLamp.animateTo({ opacity: [0, 1], duration: QUIET.fadeMs, easing: "outCubic" })
+        void capeBeam.animateTo({ opacity: 0.9, duration: QUIET.fadeMs, easing: "outCubic" })
+        if (loading.value) loop(capeBeam, { transform: ["scaleX(1)", "scaleX(-1)"], duration: QUIET.beamMs, easing: "inOutSine", loop: true })
+      })
+      return
+    }
     void glow.animateTo({ opacity: 1, duration: 900, easing: "outCubic" })
-    // ролик (`core/video.ts`): «коснись» не проявляется, касание по месту кнопки работает
-    if (!VIDEO.quiet) void cta.animateTo({ opacity: 1, duration: 500, delay: 400, easing: "outCubic" })
+    void cta.animateTo({ opacity: 1, duration: 500, delay: 400, easing: "outCubic" })
     void capeBeam.animateTo({ opacity: 0.9, duration: 700, easing: "outCubic" })
-    loop(capeBeam, { transform: ["scaleX(1)", "scaleX(-1)"], duration: 2500, easing: "inOutSine", loop: true })
+    loop(capeBeam, { transform: ["scaleX(1)", "scaleX(-1)"], duration: BEAM_MS, easing: "inOutSine", loop: true })
   })
   // зажгли — лучи знака вытягиваются через кадр (`burst` в `MayakSign`), вспышка, вуаль тает; знак
   // вступления проявляется, пока камера летит над заливом
