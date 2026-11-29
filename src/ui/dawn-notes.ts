@@ -346,12 +346,21 @@ const kidDrawing = (key: string): Canvas => {
 const KIDS = ["Петя", "Ваня", "Федя", "Маша", "Соня", "Гриша"]
 const KID_LINES = ["Спасибо маяку!!!", "Маяк самый лутший!", "Спасибо за свет!!!", "Я тоже буду смотритилем!"]
 
-/** Первые фразы текста, пока влезают в `max` знаков (первая — всегда): лист короче, а текст не режется
- *  на полуслове. */
+/** Не длиннее `max` знаков: по последнему слову с «…» (записка ИИ — до 120 знаков одной фразой). */
+const clip = (s: string, max: number): string => {
+  if (s.length <= max) return s
+  const cut = s.slice(0, max - 1)
+  const sp = cut.lastIndexOf(" ")
+  return (sp > max / 2 ? cut.slice(0, sp) : cut).replace(/[,.;:—–\s-]+$/, "") + "…"
+}
+
+/** Первые фразы текста, пока влезают в `max` знаков: лист короче, а текст не режется на полуслове.
+ *  Первая фраза — всегда, но длиннее `max` — по слову с «…», чтобы не вылезла за лист. */
 export const firstSentences = (text: string, max: number): string => {
   const parts = text.trim().match(/[^.!?…]+(?:[.!?…]+[»"”)]*|$)/g)?.map((p) => p.trim()).filter(Boolean) ?? []
-  if (parts.length === 0) return text.trim()
-  let out = parts[0]
+  if (parts.length === 0) return clip(text.trim(), max)
+  let out = clip(parts[0], max)
+  if (out !== parts[0]) return out
   for (const p of parts.slice(1)) {
     if (out.length + 1 + p.length > max) break
     out += " " + p
@@ -364,11 +373,14 @@ const tapesOf = (text: string): string[] =>
   (text.replace(/[«»"“”]/g, "").match(/[^.!?…]+[.!?…]*/g) ?? [])
     .map((p) => p.replace(/[.!?…]+$/, "").replace(/\s*[,—–-]\s*/g, " ").replace(/\s+/g, " ").trim())
     .filter(Boolean)
-    .map((p) => caps(p) + " ТЧК")
+    .map((p) => caps(clip(p, TAPE_CHARS)) + " ТЧК")
+
+/** Знаков в полоске телеграммы (без «ТЧК»): прописными вразрядку — две строки ленты. */
+const TAPE_CHARS = 60
 
 const tape = (s: string, i: number) =>
   UIBox(
-    UIText(s).style({ fontFamily: FONT, fontSize: 16, fontWeight: W.medium, letterSpacing: "0.06em", color: C.ink }),
+    UIText(s).style({ fontFamily: FONT, fontSize: 16, fontWeight: W.medium, letterSpacing: "0.06em", color: C.ink, lineClamp: 2 }),
   ).style({
     alignSelf: "flex-start", bgColor: "#fbf6e8", px: 8, py: 2, mt: i ? 6 : 0, ml: i === 1 ? 6 : 0,
     boxShadow: "0 1px 0 rgba(0,0,0,0.14)",
@@ -412,9 +424,9 @@ export const noteSheet = (n: Note, form: NoteForm, r: NightReport | null): UINod
     return UIColumn(
       UIImage(kidDrawing(`${n.ship}.${seed}`)).style({ width: "100%", aspectRatio: 360 / KID_H, flexShrink: 1, minHeight: 0 }),
       UIText(`${pick(KID_LINES, `kidl.${seed}`)} — ${pick(KIDS, `kidn.${n.ship}.${seed}`)}, юнга`).style({
-        fontFamily: FONT, fontSize: 19, fontWeight: W.medium, color: INK_BLUE, mt: 4,
+        fontFamily: FONT, fontSize: 19, fontWeight: W.medium, color: INK_BLUE, mt: 4, lineClamp: 1,
       }),
-      UIText(`${firstSentences(n.text, 70)} — капитан «${n.ship}»`).style({ fontFamily: FONT, fontSize: 15, color: "#6a5a46", mt: 4 }),
+      UIText(`${firstSentences(n.text, 70)} — капитан «${n.ship}»`).style({ fontFamily: FONT, fontSize: 15, color: "#6a5a46", mt: 4, lineClamp: 2 }),
     ).style({ alignSelf: "stretch", justifyContent: "center", bgColor: "#f6f0de", px: 12, pt: 8, pb: 10, boxShadow: SHADOW })
   }
 
@@ -424,7 +436,7 @@ export const noteSheet = (n: Note, form: NoteForm, r: NightReport | null): UINod
   const row = (l: Line) =>
     UIRow(
       UIText(l.at).style({ fontFamily: FONT, fontSize: 16, fontWeight: W.medium, color: INK_BLUE, width: 40, flexShrink: 0 }),
-      UIText(l.text).style({ fontFamily: FONT, fontSize: 16, color: l.ok ? (wrecked ? C.flare : C.amberInk) : C.ink, flexShrink: 1 }),
+      UIText(l.text).style({ fontFamily: FONT, fontSize: 16, color: l.ok ? (wrecked ? C.flare : C.amberInk) : C.ink, flexShrink: 1, lineClamp: 2 }),
     ).style({ minHeight: 22, alignItems: "center", borderBottomWidth: 1, borderColor: RULE })
   const page = UIColumn(
     UIText(`«${n.ship}»`).style({
@@ -432,8 +444,8 @@ export const noteSheet = (n: Note, form: NoteForm, r: NightReport | null): UINod
       pb: 2, borderBottomWidth: 1, borderColor: RULE,
     }),
     ...lines.map(row),
-    UIText(firstSentences(n.text, 70)).style({ fontFamily: FONT, fontSize: 16, color: C.ink, mt: 6 }),
-    UIText(signOf(n, s, seed)).style({ fontFamily: FONT, fontSize: 15, color: "#5a4632", alignSelf: "flex-end" }),
+    UIText(firstSentences(n.text, 70)).style({ fontFamily: FONT, fontSize: 16, color: C.ink, mt: 6, lineClamp: 2 }),
+    UIText(signOf(n, s, seed)).style({ fontFamily: FONT, fontSize: 15, color: "#5a4632", alignSelf: "flex-end", lineClamp: 1 }),
   ).style({ flex: 1, minWidth: 0, pl: 14, pr: 10, pt: 8, pb: 8, borderRightWidth: 1, borderColor: "rgba(40,70,120,0.25)" })
   const map = UIImage(routeMap(log, lost, wrecked, `${n.ship}.${seed}`)).style({ width: 96, height: 120, flexShrink: 0, m: 4, objectFit: "fill" })
   return UIRow(page, map).style({ alignSelf: "stretch", bgColor: SHEET, boxShadow: SHADOW, alignItems: "center" })
