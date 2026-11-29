@@ -94,7 +94,10 @@ const LOOK = {
   bronze: "#d7a84a",
   bronzeGlow: "#3a2a10",
   wood: "#8a5a36",
-  quayStone: "#b8977a",
+  /** Песчаник причала: камни в два тона и шов кладки (клетки палитры пака — `quayTexture`). */
+  quayStone: "#c09e80",
+  quayStone2: "#a6856a",
+  quaySeam: "#7d6350",
   quayGlow: "#1e140c",
   barrel: "#9c6a3e",
 }
@@ -154,6 +157,107 @@ const glowTexture = (): Texture => {
       px[k + 3] = Math.round(255 * Math.pow(1 - r, 2.2))
     }
   return Texture.fromPixels(N, N, px)
+}
+
+/** Палитра пака (`CBP_Palette`, клетки 8 × 4) с перекраской: `quay_wall_straight` красит блоки клетками
+ *  ряда 0 — 4 (шов, редко), 5 и 6 (камни в два тона). Один цвет на всю модель стирал кладку в «голую»
+ *  плиту (#169); здесь кладка остаётся, только в тёплом песчанике. Ряды отражены, как в `ships.ts`. */
+const quayTexture = (): Texture => {
+  const cells: Record<number, string> = { 4: LOOK.quaySeam, 5: LOOK.quayStone, 6: LOOK.quayStone2 }
+  const N = 64
+  const px = new Uint8Array(N * N * 4)
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const band = Math.floor(y / 8)
+      const row = band < 4 ? band : 7 - band
+      const c = (row === 0 && cells[Math.floor(x / 8)]) || LOOK.quayStone
+      const k = (y * N + x) * 4
+      px[k] = parseInt(c.slice(1, 3), 16)
+      px[k + 1] = parseInt(c.slice(3, 5), 16)
+      px[k + 2] = parseInt(c.slice(5, 7), 16)
+      px[k + 3] = 255
+    }
+  return Texture.fromPixels(N, N, px)
+}
+
+/** Мостовая поверх причала и каменных корней молов (#169): у блока пака верх — одна клетка палитры, сверху
+ *  (а камера смотрит сверху) он читался голой плитой. Плиты рядами вразбежку, каждая своего тона
+ *  песчаника, тёмный шов, светлая кромка по верхнему краю плиты — мягко, без шума. `w × d` м,
+ *  `PAVE.px` пикселей на метр; ряды идут вдоль `w`. Без ГПСЧ: тон — хеш номера плиты. */
+const PAVE = { px: 32, row: 0.62, stone: [0.9, 1.5] as [number, number], seam: 2, lift: 0.012 }
+const pavingTexture = (w: number, d: number, salt: number): Texture => {
+  const W = Math.max(8, Math.round(w * PAVE.px)), H = Math.max(8, Math.round(d * PAVE.px))
+  const px = new Uint8Array(W * H * 4)
+  const hex = (c: string): number[] => [1, 3, 5].map((o) => parseInt(c.slice(o, o + 2), 16))
+  const tones = [hex(LOOK.quayStone), hex(LOOK.quayStone2), hex("#b5937a"), hex("#c8a98c")]
+  const seam = hex(LOOK.quaySeam)
+  const h = (a: number, b: number): number => {
+    const s = Math.sin(a * 127.1 + b * 311.7 + salt * 74.7) * 43758.5453
+    return s - Math.floor(s)
+  }
+  const rowPx = PAVE.row * PAVE.px
+  for (let j = 0; j < H; j++) {
+    const r = Math.floor(j / rowPx)
+    const jr = j - r * rowPx
+    // плиты ряда: длины по хешу ряда, начало сдвинуто — швы вразбежку
+    let x0 = -Math.round(h(r, 0.5) * PAVE.stone[1] * PAVE.px)
+    let n = 0
+    const edges: number[] = []
+    while (x0 < W) {
+      edges.push(x0)
+      x0 += Math.round((PAVE.stone[0] + (PAVE.stone[1] - PAVE.stone[0]) * h(r, n + 1)) * PAVE.px)
+      n++
+    }
+    edges.push(x0)
+    let s = 0
+    for (let i = 0; i < W; i++) {
+      while (i >= edges[s + 1]) s++
+      const ir = i - edges[s]
+      const k = (j * W + i) * 4
+      let c: number[]
+      if (jr < PAVE.seam || ir < PAVE.seam) c = seam
+      else {
+        const t = tones[Math.floor(h(r, s + 0.25) * tones.length)]
+        const f = (jr < PAVE.seam + 2 ? 1.1 : 1) * (0.96 + 0.08 * h(r, s + 0.75))
+        c = t.map((v) => Math.min(255, Math.round(v * f)))
+      }
+      px[k] = c[0]
+      px[k + 1] = c[1]
+      px[k + 2] = c[2]
+      px[k + 3] = 255
+    }
+  }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Плоскость мостовой x0…x1 × z0…z1 на высоте `y`, UV — от углов (u вдоль x, v вдоль z). */
+const pavingMesh = (name: string, x0: number, x1: number, z0: number, z1: number, y: number, salt: number): Mesh => {
+  const pos = new Float32Array([x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1])
+  const nrm = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0])
+  const uv = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1])
+  const geo = new Geometry(pos, nrm, new Uint16Array([0, 2, 1, 0, 3, 2]), uv)
+  const map = pavingTexture(x1 - x0, z1 - z0, salt)
+  return Mesh.from(geo, { name, material: Material.lit({ map, roughness: 0.95, emissive: LOOK.quayGlow, doubleSided: true }), castShadows: false, receiveShadows: false })
+}
+
+/** Бочка: клёпки (вертикальные доски в два тона с тёмной щелью) и два тёмных обруча — симметрично по
+ *  высоте, верно при любом направлении v. Вместо одного цвета на гладком цилиндре. */
+const barrelTexture = (): Texture => {
+  const W = 64, H = 32
+  const px = new Uint8Array(W * H * 4)
+  const wood = [parseInt(LOOK.barrel.slice(1, 3), 16), parseInt(LOOK.barrel.slice(3, 5), 16), parseInt(LOOK.barrel.slice(5, 7), 16)]
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const v = (j + 0.5) / H
+      const stave = Math.floor(i / 8)
+      const gap = i % 8 === 0
+      const hoop = Math.abs(v - 0.22) < 0.06 || Math.abs(v - 0.78) < 0.06
+      const f = hoop ? 0.42 : gap ? 0.62 : stave % 2 ? 0.9 : 1.04
+      const k = (j * W + i) * 4
+      for (let c = 0; c < 3; c++) px[k + c] = Math.min(255, Math.round(wood[c] * f))
+      px[k + 3] = 255
+    }
+  return Texture.fromPixels(W, H, px)
 }
 
 /** Скала — `rock_cluster` (2,8 × 1,1 × 2,3 м) и рядом камень поменьше; масштаб — от радиуса скалы. */
@@ -305,8 +409,9 @@ export class Bay extends System<"bay"> {
         if (mat) for (const part of modelParts(m)) part.setMaterial(mat)
         scene.add(m)
       })
-    // камень причала — тёплый песчаник вместо серого бетона пака: в тон дереву мостков и огням
-    const quayStone = Material.lit({ color: LOOK.quayStone, roughness: 0.95, emissive: LOOK.quayGlow })
+    // камень причала — тёплый песчаник вместо серого бетона пака: в тон дереву мостков и огням; кладка пака
+    // (камни в два тона, швы) сохранена — палитра перекрашена, а не заменена одним цветом
+    const quayStone = Material.lit({ map: quayTexture(), roughness: 0.95, emissive: LOOK.quayGlow, doubleSided: true })
     const top = MOLE.y + 1.2
     // молы: от берега — каменные корни (блоки причала вдоль мола), ближе к воротам — деревянные мостки на
     // сваях по 2 м, у ворот — конец мостков; настил вровень с причалом
@@ -374,6 +479,16 @@ export class Bay extends System<"bay"> {
     const qn = Math.ceil(qw / 2.04)
     for (let i = 0; i < qn; i++)
       put(wall, "harbor-quay", [HARBOR.x - qw / 2 + ((i + 0.5) * qw) / qn, MOLE.y, HARBOR.z + len + 1], [qw / qn / 2.04, 1, 2.5 / 2.44], 0, quayStone)
+    // мостовая поверх: причал и каменные корни молов (корень кончается там, где начинается причал, —
+    // плоскости не перекрываются)
+    const pave = top + PAVE.lift
+    const qz = HARBOR.z + len + 1
+    scene.add(pavingMesh("harbor-quay-paving", HARBOR.x - qw / 2, HARBOR.x + qw / 2, qz - 1.25, qz + 1.25, pave, 0))
+    for (const side of [-1, 1]) {
+      const x = HARBOR.x + side * half
+      const z0 = HARBOR.z + (len * (n - MOLE.stoneRoot)) / n
+      scene.add(pavingMesh("harbor-mole-paving", x - MOLE.rootWidth / 2, x + MOLE.rootWidth / 2, z0, qz - 1.25, pave, side))
+    }
     // прибой о ближний берег (`nearshore.ts`) — по урезу в кадре, мимо причала; и о лицо причала за молами
     for (const bx of SHORE_SURF.at) this.breakers.push({ x: bx, z: shoreZ(bx) - SHORE_SURF.off, r: 0.9, kind: "shore", out: 0, crest: crestState(), n: 0 })
     for (const bx of [HARBOR.x - qw / 2 + 0.9, HARBOR.x + qw / 2 - 0.9])
@@ -381,7 +496,7 @@ export class Bay extends System<"bay"> {
     const face = HARBOR.z + len - 0.25
     const barrels = new InstancedMesh(Geometry.cylinder({ radius: 0.3, edges: 10 }), BARRELS.length, {
       name: "harbor-barrels",
-      material: Material.lit({ color: LOOK.barrel, roughness: 0.85 }),
+      material: Material.lit({ map: barrelTexture(), roughness: 0.85 }),
       castShadows: false,
     })
     BARRELS.forEach(([bx, bz, yaw], i) => barrels.setAt(i, { position: [HARBOR.x + bx, top + 0.4, face + bz], rotation: Quat.fromEuler(0, yaw, 0), scale: [1, 0.8, 1] }))

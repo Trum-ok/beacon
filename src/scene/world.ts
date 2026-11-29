@@ -243,6 +243,83 @@ const beamBetween = (bars: Bars, name: string, p: P2, q: P2, y: number, h: numbe
   bar(bars, name, material, [(p[0] + q[0]) / 2, y, (p[1] + q[1]) / 2], (Math.atan2(-dz, dx) * 180) / Math.PI, [Math.hypot(dx, dz), h, d])
 }
 
+/** Сплошные горизонтальные пояса (поручни, подоконник, стена) — одна сетка на материал: ломаная по углам
+ *  комнаты с прямоугольным сечением и **усовым стыком** на каждом углу (#169). Отдельные брусья на углах
+ *  налезали друг на друга торцами и оставляли клин снаружи — стык читался ступенькой. */
+type Runs = Map<Material, { name: string; pos: number[]; nrm: number[]; ind: number[] }>
+
+/** Пояс по ломаной `pts` (план, по порядку) на высоте `y` (центр сечения): `h` — высота, `d` — толщина. */
+const run = (runs: Runs, name: string, material: Material, pts: P2[], y: number, h: number, d: number): void => {
+  let set = runs.get(material)
+  if (!set) runs.set(material, (set = { name, pos: [], nrm: [], ind: [] }))
+  const s = set
+  const N = pts.length
+  // нормали отрезков в плане (наружу — влево от хода; знак неважен: стороны симметричны)
+  const nx: number[] = [], nz: number[] = []
+  for (let i = 0; i < N - 1; i++) {
+    const dx = pts[i + 1][0] - pts[i][0], dz = pts[i + 1][1] - pts[i][1]
+    const l = Math.hypot(dx, dz) || 1
+    nx.push(-dz / l)
+    nz.push(dx / l)
+  }
+  // смещение на полтолщины в вершине: на углу — по биссектрисе, удлинённое на 1/cos полуугла (ус)
+  const off = (k: number): P2 => {
+    const a = Math.max(0, k - 1), b = Math.min(N - 2, k)
+    let mx = nx[a] + nx[b], mz = nz[a] + nz[b]
+    const ml = Math.hypot(mx, mz) || 1
+    mx /= ml
+    mz /= ml
+    const c = mx * nx[b] + mz * nz[b] || 1
+    return [(mx / c) * (d / 2), (mz / c) * (d / 2)]
+  }
+  const y0 = y - h / 2, y1 = y + h / 2
+  const quad = (q: number[][], n: [number, number, number]): void => {
+    const base = s.pos.length / 3
+    for (const v of q) {
+      s.pos.push(v[0], v[1], v[2])
+      s.nrm.push(n[0], n[1], n[2])
+    }
+    // обход — против часовой, если смотреть со стороны нормали
+    const ux = q[1][0] - q[0][0], uy = q[1][1] - q[0][1], uz = q[1][2] - q[0][2]
+    const vx = q[2][0] - q[0][0], vy = q[2][1] - q[0][1], vz = q[2][2] - q[0][2]
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx
+    if (cx * n[0] + cy * n[1] + cz * n[2] >= 0) s.ind.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    else s.ind.push(base, base + 2, base + 1, base, base + 3, base + 2)
+  }
+  const L: P2[] = [], R: P2[] = []
+  for (let k = 0; k < N; k++) {
+    const o = off(k)
+    L.push([pts[k][0] + o[0], pts[k][1] + o[1]])
+    R.push([pts[k][0] - o[0], pts[k][1] - o[1]])
+  }
+  for (let i = 0; i < N - 1; i++) {
+    const a = L[i], b = L[i + 1], c = R[i + 1], e = R[i]
+    quad([[a[0], y1, a[1]], [b[0], y1, b[1]], [c[0], y1, c[1]], [e[0], y1, e[1]]], [0, 1, 0])
+    quad([[a[0], y0, a[1]], [b[0], y0, b[1]], [c[0], y0, c[1]], [e[0], y0, e[1]]], [0, -1, 0])
+    quad([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], [nx[i], 0, nz[i]])
+    quad([[e[0], y0, e[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [e[0], y1, e[1]]], [-nx[i], 0, -nz[i]])
+  }
+  // торцы на концах ломаной
+  const cap = (k: number, sign: number): void => {
+    const i = k === 0 ? 0 : N - 2
+    const tx = nz[i] * sign, tz = -nx[i] * sign
+    quad([[L[k][0], y0, L[k][1]], [R[k][0], y0, R[k][1]], [R[k][0], y1, R[k][1]], [L[k][0], y1, L[k][1]]], [tx, 0, tz])
+  }
+  cap(0, -1)
+  cap(N - 1, 1)
+}
+
+/** Пояса — по одной `Mesh` на материал. */
+const meshRuns = (runs: Runs): Mesh[] =>
+  [...runs].map(([material, s]) =>
+    Mesh.from(new Geometry(new Float32Array(s.pos), new Float32Array(s.nrm), new Uint16Array(s.ind), new Float32Array((s.pos.length / 3) * 2)), {
+      name: s.name,
+      material,
+      castShadows: false,
+      receiveShadows: false,
+    }),
+  )
+
 /** Брусья — по одной `InstancedMesh` на материал (имя — первого бруса этого материала). */
 const instanceBars = (bars: Bars): InstancedMesh[] =>
   [...bars].map(([material, set]) => {
@@ -299,28 +376,39 @@ const lanternRoom = (scene: Scene): void => {
     bar(bars, "lantern-brass", brass, [bx, Y + ROOM.sill + h / 2, bz], -a, [0.05, h, 0.03])
   }
 
+  // сплошные пояса — ломаные с усовыми стыками на углах: стена под окном, подоконник, латунная полоса
+  // по стене, латунный поручень внутри; снаружи — поручень и перекладина галереи
+  const runs: Runs = new Map()
+  const ring = (r: number): P2[] => ROOM.corners.map((a) => around(a, r))
+  const wallH = ROOM.sill - ROOM.wallLow
+  run(runs, "lantern-wall", wall, ring(ROOM.glassR), Y + ROOM.wallLow + wallH / 2, wallH, 0.12)
+  // наружная грань подоконника — на 1 см внутри стены (иначе совпадала с её гранью: z-fighting снаружи)
+  run(runs, "lantern-sill", sill, ring(ROOM.glassR - 0.13), Y + ROOM.sill, 0.12, 0.36)
+  run(runs, "lantern-rail", brass, ring(ROOM.glassR - 0.07), Y + ROOM.sill - 0.32, 0.05, 0.03)
+  run(runs, "lantern-rail", brass, ring(ROOM.glassR - ROOM.railIn), Y + ROOM.rail, 0.07, 0.07)
+  run(runs, "gallery-rail", iron, ring(ROOM.galleryR), Y + ROOM.galleryTop, 0.08, 0.1)
+  run(runs, "gallery-rail", iron, ring(ROOM.galleryR), Y + ROOM.galleryMid, 0.04, 0.04)
+
   for (let i = 0; i < n - 1; i++) {
     const a = ROOM.corners[i], b = ROOM.corners[i + 1]
     const g0 = around(a, ROOM.glassR), g1 = around(b, ROOM.glassR)
     const s0 = around(a, ROOM.glassR - 0.12), s1 = around(b, ROOM.glassR - 0.12)
     const r0 = around(a, ROOM.glassR - ROOM.railIn), r1 = around(b, ROOM.glassR - ROOM.railIn)
-    const wallH = ROOM.sill - ROOM.wallLow
-    // стена под окном, подоконник и латунная полоса по стене
-    beamBetween(bars, "lantern-wall", g0, g1, Y + ROOM.wallLow + wallH / 2, wallH, 0.12, wall)
-    beamBetween(bars, "lantern-sill", s0, s1, Y + ROOM.sill, 0.12, 0.36, sill)
-    beamBetween(bars, "lantern-brass", around(a, ROOM.glassR - 0.07), around(b, ROOM.glassR - 0.07), Y + ROOM.sill - 0.32, 0.05, 0.03, brass)
-    // латунный поручень внутри
-    beamBetween(bars, "lantern-brass", r0, r1, Y + ROOM.rail, 0.07, 0.07, brass)
     // стекло грани
     beamBetween(bars, "lantern-glass", g0, g1, Y + (ROOM.sill + ROOM.top) / 2, ROOM.top - ROOM.sill, 0.01, glass)
     // кронштейны поручня: на широком окне по два, на боковых гранях по одному
     const ks = Math.abs(b - a) > 60 ? [0.22, 0.78] : [0.5]
     for (const k of ks) {
       const m = (t: P2, u: P2): P2 => [t[0] + (u[0] - t[0]) * k, t[1] + (u[1] - t[1]) * k]
-      beamBetween(bars, "lantern-brass", m(r0, r1), m(s0, s1), Y + ROOM.rail - 0.12, 0.04, 0.04, brass)
-      // у кронштейна — стойка к подоконнику
+      // кронштейн ниже поручня (стойка у стены не выглядывает из-за поручня сверху), под поручнем — шейка
+      // до его середины: поручень не висит над кронштейном с зазором; стойка — от верха подоконника
+      const by = ROOM.rail - 0.12
+      beamBetween(bars, "lantern-brass", m(r0, r1), m(s0, s1), Y + by, 0.04, 0.04, brass)
+      const [rx, rz] = m(r0, r1)
+      bar(bars, "lantern-brass", brass, [rx, Y + (by + ROOM.rail) / 2, rz], 0, [0.035, ROOM.rail - by, 0.035])
       const [x, z] = m(s0, s1)
-      bar(bars, "lantern-brass", brass, [x, Y + (ROOM.rail + ROOM.sill) / 2 - 0.06, z], 0, [0.04, ROOM.rail - ROOM.sill - 0.12, 0.04])
+      const sy = ROOM.sill + 0.06
+      bar(bars, "lantern-brass", brass, [x, Y + (by + 0.02 + sy) / 2, z], 0, [0.04, by + 0.02 - sy, 0.04])
     }
   }
 
@@ -328,8 +416,6 @@ const lanternRoom = (scene: Scene): void => {
   const spots: { x: number; z: number }[] = []
   for (let i = 0; i < n - 1; i++) {
     const p = around(ROOM.corners[i], ROOM.galleryR), q = around(ROOM.corners[i + 1], ROOM.galleryR)
-    beamBetween(bars, "gallery-iron", p, q, Y + ROOM.galleryTop, 0.08, 0.1, iron)
-    beamBetween(bars, "gallery-iron", p, q, Y + ROOM.galleryMid, 0.04, 0.04, iron)
     const len = Math.hypot(q[0] - p[0], q[1] - p[1])
     const cnt = Math.max(1, Math.round(len / ROOM.balusterStep))
     for (let j = 0; j < cnt; j++) {
@@ -339,7 +425,7 @@ const lanternRoom = (scene: Scene): void => {
   }
   const bh = ROOM.galleryTop - ROOM.deck
   for (const s of spots) bar(bars, "gallery-iron", iron, [s.x, Y + ROOM.deck + bh / 2, s.z], 0, [0.05, bh, 0.05])
-  lantern.push(...instanceBars(bars))
+  lantern.push(...instanceBars(bars), ...meshRuns(runs))
 
   // пол комнаты и палуба галереи — один восьмигранник; лампа — пьедестал, светящаяся линза, колпак.
   // С плана ночи лампа за спиной камеры, видна только на проезде (`intro.ts`): луч бьёт из неё.
