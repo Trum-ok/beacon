@@ -204,6 +204,8 @@ class TiltSource implements AimSource {
   private zero: { yaw: number; lean: number } | null = null
   /** Знак `gravity.z` в позе «ноля» — `gravTilt`. */
   private zSign = 1
+  /** `zSign` снят с уверенно запрокинутого экрана — больше не меняется. */
+  private zSure = false
   /** с до следующей строки `[evt] tilt raw …` (на телефоне, для отладки по логу `lecodes dev`). */
   private rawIn = 0
   private settle = TILT.settle
@@ -262,7 +264,8 @@ class TiltSource implements AimSource {
     if (!p) return null
     const { g, q, noData } = p
     let a = this.tiltOf(g, q)
-    const flat = a.upright < TILT.flat
+    // «плашмя»: для «ноля» — строго (`flat`), когда «ноль» есть — только почти на столе (`flatHold`)
+    const flat = a.upright < (this.zero ? TILT.flatHold : TILT.flat)
     if (noData || flat) {
       this.idle += dt
       if (this.idle > 2 && !this.idleLogged) {
@@ -282,9 +285,12 @@ class TiltSource implements AimSource {
         if (this.settle > 0) return null
       }
       if (flat) return null
-      // знак z — так, чтобы экран, запрокинутый к небу в позе «ноля», давал lean ≥ 0
-      if (g && Math.abs(g.z) > 0.1) {
+      // знак z — так, чтобы экран, запрокинутый к небу в позе «ноля», давал lean ≥ 0. Уверенный (экран
+      // заметно запрокинут) — запоминается насовсем: знак — свойство датчика, не позы; иначе «ноль» с
+      // телефона, чуть наклонённого экраном вниз, переворачивал «к горизонту» до следующего «ноля»
+      if (g && !this.zSure && Math.abs(g.z) > 0.1) {
         this.zSign = g.z > 0 ? 1 : -1
+        this.zSure = Math.abs(g.z) > 0.25
         a = this.tiltOf(g, q)
       }
       this.zero = { yaw: a.yaw, lean: a.lean }
@@ -292,8 +298,21 @@ class TiltSource implements AimSource {
     }
     if (flat) return null
     // влево-вправо — повернуть, как фонарик (+ — вправо), к горизонту — экран выпрямляют к отвесу
-    const side = wrapDeg(a.yaw - this.zero.yaw)
-    const up = this.zero.lean - a.lean
+    let side = wrapDeg(a.yaw - this.zero.yaw)
+    let up = this.zero.lean - a.lean
+    // за краем «ноль» едет следом (`TILT.rangeSide`): край держится, обратный ход сразу ведёт луч назад
+    const limS = TILT.rangeSide + TILT.deadzone
+    const limU = TILT.rangeUp + TILT.deadzone
+    if (Math.abs(side) > limS) {
+      const over = side - Math.sign(side) * limS
+      this.zero.yaw = wrapDeg(this.zero.yaw + over)
+      side -= over
+    }
+    if (Math.abs(up) > limU) {
+      const over = up - Math.sign(up) * limU
+      this.zero.lean -= over
+      up -= over
+    }
     const u = clamp1(deadzone(side, TILT.deadzone) / TILT.rangeSide)
     const v = clamp1(deadzone(up, TILT.deadzone) / TILT.rangeUp)
     if (g) {
@@ -301,7 +320,7 @@ class TiltSource implements AimSource {
       if (this.rawIn <= 0) {
         this.rawIn = 1
         const f = (x: number): string => x.toFixed(2)
-        evt("tilt", "raw", "g=" + f(g.x) + "," + f(g.y) + "," + f(g.z), "yaw=" + a.yaw.toFixed(1), "side=" + side.toFixed(1), "up=" + up.toFixed(1), "u=" + f(u), "v=" + f(v))
+        evt("tilt", "raw", "g=" + f(g.x) + "," + f(g.y) + "," + f(g.z), "yaw=" + a.yaw.toFixed(1), "lean=" + a.lean.toFixed(1), "side=" + side.toFixed(1), "up=" + up.toFixed(1), "u=" + f(u), "v=" + f(v))
       }
     }
     return { u, v }
