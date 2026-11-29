@@ -6,7 +6,7 @@ import { BAY, LAMP, beamBright, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
 import { daylight, flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
-import { newWaveFrame, WAVE_N, WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
+import { newWaveFrame, swell, SWELL, WAVE_N, WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
 import { ATMOS, type Atmos, CAMERA, MOON_AT, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
@@ -747,7 +747,7 @@ export class Weather extends System<"weather"> {
     const ph = this.seaPh
     for (let i = 0; i < WAVE_N; i++) ph[i] = ((f.ph[i] % tau) + tau) % tau
     m.set("wave", ph)
-    m.set("shape", [f.amp, SEA.normalGain, 0, 0])
+    m.set("shape", [f.amp, SEA.normalGain, SWELL.amp, 0])
     m.set("fade", [LAMP.z, WATER.fullTo, WATER.zeroAt, t])
   }
 
@@ -842,10 +842,12 @@ export class Weather extends System<"weather"> {
           dx += ca * S.kx[w]
           dz += ca * S.kz[w]
         }
-        P[i * 3 + 1] = f.amp * y * g
+        // огибающая зыби (`swell`) — пятнами выше и ниже; её собственный уклон мал, нормаль — по волне
+        const m = swell(this.base[i * 3], this.base[i * 3 + 1], t) * g
+        P[i * 3 + 1] = f.amp * y * m
         // n = (−dy/dx, 1, −dy/dz) × normalGain
-        const nx = -gain * g * dx
-        const nz = -gain * g * dz
+        const nx = -gain * m * dx
+        const nz = -gain * m * dz
         const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz)
         N[i * 3] = nx * inv
         N[i * 3 + 1] = inv

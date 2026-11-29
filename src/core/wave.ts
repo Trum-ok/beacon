@@ -26,18 +26,28 @@ export const WAVE_SHAPE = {
   slope: 0.5 * WAVE.k,
 }
 
+/** Огибающая зыби — «группы волн»: медленные косые пятна, где волна выше, где ниже (×1 ± `amp`),
+ *  плывут по ветру. Без неё четыре синуса читаются ровной машинной рябью на всём заливе. Та же формула —
+ *  в шейдере `water.mat` (`swell`): нормали и высоты в такт. `k*` — 1/м, `w*` — рад/с волнового времени. */
+export const SWELL = { amp: 0.6, k1x: 0.047, k1z: 0.031, w1: 0.13, k2x: -0.029, k2z: 0.053, w2: 0.09, ph2: 1.3 }
+
+/** Множитель высоты зыби в точке (x, z) в момент `t` (секунды волны): 1 ± `amp`. */
+export const swell = (x: number, z: number, t: number): number =>
+  1 + SWELL.amp * Math.sin(SWELL.k1x * x + SWELL.k1z * z - SWELL.w1 * t) * Math.sin(SWELL.k2x * x + SWELL.k2z * z + SWELL.w2 * t + SWELL.ph2)
+
 /** Волна на один момент: амплитуда (м) и фазы бега каждой волны. Считается раз на кадр (`waveFrame`),
  *  дальше высота в любой точке — `waveY` без объектов: так вода гоняет по ней ~1800 вершин. */
-export type WaveFrame = { amp: number; ph: number[] }
+export type WaveFrame = { amp: number; ph: number[]; t: number }
 
 /** Пустой `WaveFrame` — завести раз и отдавать в `waveFrame`. */
-export const newWaveFrame = (): WaveFrame => ({ amp: 0, ph: [0, 0, 0, 0] })
+export const newWaveFrame = (): WaveFrame => ({ amp: 0, ph: [0, 0, 0, 0], t: 0 })
 
 /** Заполнить `out` для момента `t` (секунды ночи) при ветре `wind` 0…1 (`weather.wind`): тихо — мелкая
  *  зыбь, шторм — высокая и быстрая волна. */
 export const waveFrame = (t: number, wind: number, out: WaveFrame): WaveFrame => {
   const w = Math.max(0, Math.min(1, wind))
   out.amp = WAVE.calmAmp + (WAVE.stormAmp - WAVE.calmAmp) * w
+  out.t = t
   const sp = WAVE.calmSpeed + (WAVE.stormSpeed - WAVE.calmSpeed) * w
   for (let i = 0; i < WAVE_N; i++) out.ph[i] = WAVE_SHAPE.ph0[i] - t * sp * WAVE_SHAPE.w[i]
   return out
@@ -48,7 +58,7 @@ export const waveY = (x: number, z: number, f: WaveFrame): number => {
   const S = WAVE_SHAPE
   let y = 0
   for (let i = 0; i < WAVE_N; i++) y += S.A[i] * Math.sin(S.kx[i] * x + S.kz[i] * z + f.ph[i])
-  return f.amp * y
+  return f.amp * y * swell(x, z, f.t)
 }
 
 const frame: WaveFrame = newWaveFrame()
@@ -74,8 +84,9 @@ export const waveAt = (x: number, z: number, t: number, wind: number, out: WaveP
     dx += c * S.kx[i]
     dz += c * S.kz[i]
   }
-  out.y = f.amp * y
-  out.roll = (WAVE.tilt * f.amp * dx) / S.slope
-  out.pitch = ((WAVE.tilt * f.amp * dz) / S.slope) * 0.7
+  const amp = f.amp * swell(x, z, t)
+  out.y = amp * y
+  out.roll = (WAVE.tilt * amp * dx) / S.slope
+  out.pitch = ((WAVE.tilt * amp * dz) / S.slope) * 0.7
   return out
 }

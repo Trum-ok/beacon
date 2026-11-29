@@ -12,6 +12,7 @@ import { Input } from "./device/input"
 import { installLifecycle } from "./device/lifecycle"
 import { installTorch } from "./device/torch"
 import { Bay } from "./scene/bay"
+import { Breakers } from "./scene/breakers"
 import { Beam } from "./scene/beam"
 import { Finale } from "./scene/finale"
 import { Flare, flareMark } from "./scene/flare"
@@ -58,6 +59,7 @@ export const boot = (): void => {
     .system(Glass) // стекло фонарной: дождь заливает, мах протирает → `glass` (до луча)
     .system(Beam) // луч и пятно по `spot`, `lamp` и `glass`
     .system(Weather) // дождь, волна, молнии по `weather` и `flash`
+    .system(Breakers) // прибой: гребни накатывают на ближний берег и мысы, рушатся в пену
     .system(Gulls) // чайки над заливом по этапу, отзываются на луч, садятся на поручень
     .system(SeaLife) // редкие сцены вдали: кит, фонтан, дельфины
     .system(NotesWall) // стена записок прошлых ночей в фонарной комнате

@@ -145,6 +145,24 @@ const capePoint = (c: Cape, u: number, v: number): V3 => {
   return [x, v === 0 ? -2 : y, z]
 }
 
+/** Урез мыса `i` (0 — левый, 1 — правый) при `u` (0 — ближний конец, 1 — мыс): где склон выходит из
+ *  воды (y = 0), [x, z] — по той же форме, что сетка. Для прибоя (`breakers.ts`). */
+export const capeWater = (i: number, u: number): [number, number] => {
+  const c = CAPES[i]
+  let lo = 0
+  let hi = 0.3
+  for (let k = 0; k < 14; k++) {
+    const m = (lo + hi) / 2
+    if (capePoint(c, u, m)[1] < 0) lo = m
+    else hi = m
+  }
+  const p = capePoint(c, u, (lo + hi) / 2)
+  return [p[0], p[2]]
+}
+
+/** z ближнего конца и мыса для `u` = 0 и 1: `u` = (zNear − z) / (zNear − zTip). */
+export const capeSpan = (i: number): [number, number] => [CAPES[i].zNear, CAPES[i].zTip]
+
 /** Сетка мыса `c` с лесом: плоские грани (вершины на грань: low-poly, как пак), цвет — клетка палитры. */
 const capeGeometry = (c: Cape): Geometry => {
   const f = new Facets(PAINT.cells.length)

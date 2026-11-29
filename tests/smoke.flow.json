@@ -5,6 +5,7 @@
   "steps": [
     { "frames": 1, "expect": { "log": "[evt] boot" } },
     { "expect": { "log": "[evt] app keep-awake on" } },
+    { "expect": { "log": "[evt] breakers segs=4" } },
     { "frames": 30, "screenshot": "smoke.png" }
   ]
 }

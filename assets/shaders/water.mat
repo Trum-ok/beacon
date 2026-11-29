@@ -9,7 +9,7 @@ material {
     shadingModel : unlit,
     parameters : [
         { type : float4, name : wave },      // @vec фазы четырёх волн 0…2π — waveFrame().ph
-        { type : float4, name : shape },     // @vec amp (м), normalGain, —, —
+        { type : float4, name : shape },     // @vec amp (м), normalGain, огибающая SWELL.amp, —
         { type : float4, name : wkx },       // @vec волновой вектор по x, 1/м — WAVE_SHAPE.kx
         { type : float4, name : wkz },       // @vec волновой вектор по z, 1/м — WAVE_SHAPE.kz
         { type : float4, name : wa },        // @vec доли амплитуды — WAVE_SHAPE.A (сумма 1)
@@ -107,9 +107,11 @@ fragment {
         // вдали, где волна мельче пикселя, её нормаль гаснет (как у ряби)
         vec4 rw = max(abs(KX * pdx.x + KZ * pdx.y), abs(KX * pdy.x + KZ * pdy.y));
         vec4 fw = 1.0 - smoothstep(vec4(0.45), vec4(1.05), rw);
-        float hN = dot(WA, s4);
+        // огибающая зыби — core/wave.ts `swell` (SWELL): косые пятна, где волна выше, где ниже
+        float swl = 1.0 + S.z * sin(0.047 * xz.x + 0.031 * xz.y - 0.13 * t) * sin(-0.029 * xz.x + 0.053 * xz.y + 0.09 * t + 1.3);
+        float hN = dot(WA, s4) * swl;
         vec4 ac = WA * fw * c4;
-        vec2 grad = S.x * g * S.y * vec2(dot(ac, KX), dot(ac, KZ));
+        vec2 grad = S.x * g * S.y * swl * vec2(dot(ac, KX), dot(ac, KZ));
 
         // пятна: крупный медленный шум (повёрнут к осям, плывёт по ветру) — где «кошачьи лапы» ряби,
         // где почти гладь; им же гнём гребни ряби (domain warp) — период и решётка не читаются
@@ -213,6 +215,11 @@ fragment {
         // дождь (и шторм): вода темнее, отражение серого неба тише — огни кораблей читаются
         float wet = smoothstep(0.0, 0.5, M.w) * (1.0 - dawn);
         deep *= mix(1.0, 0.5, wet);
+        // тон пятнами: крупный медленный шум — где вода чуть светлее и бирюзовее, где темнее и синее;
+        // ровная заливка одного цвета читалась плёнкой
+        float tn = vnoise(q * 0.55 + vec2(3.1, 7.4) - vec2(0.006, 0.004) * t);
+        deep *= 0.86 + 0.28 * tn;
+        deep = mix(deep, deep * vec3(0.8, 1.12, 1.05), smoothstep(0.55, 0.9, tn) * 0.6);
         vec3 col = mix(deep, sky, fres * mix(1.0, 0.45, wet));
 
         // лунная дорожка: блик отражения + столб по азимуту луны, разбитый рябью
