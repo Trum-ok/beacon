@@ -66,7 +66,7 @@ const BOAT = {
    *  корабль мельче ближнего, как велит перспектива. Различим он огнями: фонарь и ореол к дальнему краю
    *  крупнее — ×(1 + farLight) (корпус не растёт). */
   size: 2.1,
-  lifeboatSize: 2.6,
+  lifeboatSize: 1.75,
   farLight: 0.9,
   /** Туман (#156, `fogVeil` = 1): ореол фонаря корабля вне луча шире — размытый огонь в мгле, по нему
    *  корабль и ищут; в луче ореол обычный (корпус и так виден). */
@@ -100,10 +100,18 @@ const BOAT = {
 }
 
 /** Появление (только картинка: место, курс и `[evt]` по сиду — прежние). Корабль не возникает в точке
- *  появления, а приходит из-за горизонта: первые `time` с он нарисован позади по курсу (до `back` м —
- *  за дальним краем залива, подходит с замедлением по степени `ease`) и ниже воды (до `sink` м — над водой сначала мачта с огнём, потом корпус, как
- *  из-за края моря); огонь разгорается за первую `light` долю. */
-const ARRIVE = { time: 6, back: 24, ease: 1.6, sink: 2.8, light: 0.3 }
+ *  появления, а приходит из-за горизонта: первые `time` с он нарисован позади по курсу появления (до
+ *  `back` м — за дальним краем залива, в дымке; подходит с замедлением по степени `ease`, к концу
+ *  отставание гаснет без рывка) — сразу на воде, не всплывает (#167): за первую долю `show` корпус
+ *  проступает из дымки (растёт из точки), огонь разгорается за первую `light` долю. */
+const ARRIVE = { time: 6, back: 20, ease: 2, show: 0.3, light: 0.3 }
+
+/** Плавный ход на картинке (#167; только картинка — симуляция, `[evt]` и сценарии ввода прежние).
+ *  Руление в симуляции резкое: поворот сразу на полной `turnRate`, ход к свету набирается с ускорением
+ *  до ~10 м/с². Нарисованный корабль догоняет симуляционный критически демпфированной пружиной: по месту
+ *  — `pos` (1/с; отставание на полном ходу ≈ 2·v/pos м), по курсу — `yaw`. Ускорение и скорость поворота
+ *  на картинке нарастают плавно, без рывка; дальше `snap` м (скачок) — сразу на месте. */
+const GLIDE = { pos: 4.5, yaw: 5, snap: 12, step: 1 / 60 }
 
 /** Огни и пена. Потерянный — тёплый оранжевый мигающий огонёк; в луче — ровный светлый и пена следом;
  *  в гавани — ровный огонь и флажок. Ореол маленький и бледный — силуэт лодки не закрывает. */
@@ -511,6 +519,15 @@ type Boat = {
   /** Курс, рад: направление (sin h, cos h) по (x, z); 0 — к берегу (+z). */
   h: number
   speed: number
+  /** Курс при появлении: по нему корабль нарисован позади, пока идёт из-за горизонта (`ARRIVE`). */
+  h0: number
+  /** Нарисованный корабль (`GLIDE`): место и курс, их скорости — догоняют `x`, `z`, `h`. */
+  gx: number
+  gz: number
+  gvx: number
+  gvz: number
+  gh: number
+  gw: number
   /** × — размер корпуса по облику (1 ± `SIZE_SPREAD`). */
   vary: number
   /** 0…1 — фаза дыма из трубы (пароходик). */
@@ -1113,6 +1130,13 @@ export class Ships extends System<"ships"> {
     const info: ShipInfo = { id, name, kind, state: "lost", lostTimes: 0 }
     const b: Boat = {
       info, rig: this.takeRig(id, kind, look.paint), x, z, h,
+      h0: h,
+      gx: x,
+      gz: z,
+      gvx: Math.sin(h) * HANDLING[kind].drift,
+      gvz: Math.cos(h) * HANDLING[kind].drift,
+      gh: h,
+      gw: 0,
       speed: HANDLING[kind].drift,
       vary: look.vary,
       puff: (id * 0.13) % 1,
@@ -1520,6 +1544,31 @@ export class Ships extends System<"ships"> {
     return pick
   }
 
+  /** Нарисованный корабль догоняет симуляционный (`GLIDE`): критически демпфированная пружина по месту и
+   *  курсу — скорость и поворот на картинке меняются без рывка. Шаг не больше `GLIDE.step` (ночь на
+   *  ускорении — несколько шагов); далеко (скачок) — сразу на месте. */
+  private glide(b: Boat, dt: number): void {
+    if (Math.hypot(b.x - b.gx, b.z - b.gz) > GLIDE.snap) {
+      b.gx = b.x
+      b.gz = b.z
+      b.gh = b.h
+      b.gvx = b.gvz = b.gw = 0
+    }
+    const p = GLIDE.pos
+    const q = GLIDE.yaw
+    let left = Math.min(dt, 1)
+    while (left > 1e-6) {
+      const s = Math.min(left, GLIDE.step)
+      left -= s
+      b.gvx += (p * p * (b.x - b.gx) - 2 * p * b.gvx) * s
+      b.gvz += (p * p * (b.z - b.gz) - 2 * p * b.gvz) * s
+      b.gx += b.gvx * s
+      b.gz += b.gvz * s
+      b.gw += (q * q * wrap(b.h - b.gh) - 2 * q * b.gw) * s
+      b.gh = wrap(b.gh + b.gw * s)
+    }
+  }
+
   private turnTo(b: Boat, target: number, dt: number): void {
     const max = rad(HANDLING[b.info.kind].turnRate) * dt
     b.h = wrap(b.h + Math.max(-max, Math.min(max, wrap(target - b.h))))
@@ -1720,14 +1769,17 @@ export class Ships extends System<"ships"> {
       const stern = B.stern * size
       // только что появился — нарисован позади по курсу (идёт из-за горизонта, `ARRIVE`)
       const arrive = Math.min(1, b.age / ARRIVE.time)
+      // отставание — вдоль курса появления (`h0`), не нынешнего: при повороте к лучу картинка описывала
+      // дугу радиусом в `back` м и металась с ускорением (#167)
       const back = ARRIVE.back * (1 - arrive) ** ARRIVE.ease
-      const px = b.x - Math.sin(b.h) * back
-      const pz = b.z - Math.cos(b.h) * back
-      this.wakes.trail(b.info.id, px, pz, b.h, mode, stern, B.wake, t, st0 === "docked")
+      this.glide(b, clock.dt)
+      const px = b.gx - Math.sin(b.h0) * back
+      const pz = b.gz - Math.cos(b.h0) * back
+      this.wakes.trail(b.info.id, px, pz, b.gh, mode, stern, B.wake, t, st0 === "docked")
       // бурун у форштевня — у идущих (в луче — светлый, потерянный — бледный), на гребне — шлепок брызг;
       // пока корпус под горизонтом — нет
       if (b.rig && mode !== "none" && arrive > 0.6)
-        this.bows.bow(b.info.id, px, pz, b.h, B.bow * size, size * B.bowK, Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
+        this.bows.bow(b.info.id, px, pz, b.gh, B.bow * size, size * B.bowK, Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
       const st = b.info.state
       // утонул целиком или погас у причала — узлы в пул
       if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
@@ -1791,8 +1843,8 @@ export class Ships extends System<"ships"> {
     const st = b.info.state
     const seen = r.seen
     waveAt(px, pz, t, wind, wp)
-    // приходит из-за горизонта: ниже воды, всплывает к `ARRIVE.time`
-    let y = wp.y - ARRIVE.sink * (1 - arrive) ** 1.5
+    // приходит из-за горизонта — уже на воде (не всплывает снизу, #167)
+    let y = wp.y
     let roll = deg(wp.roll)
     let pitch = deg(wp.pitch)
     if (st === "wrecked") {
@@ -1804,7 +1856,7 @@ export class Ships extends System<"ships"> {
     // место занял новый: тонет в тени причала и гаснет
     const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
     r.node.position = v3(px, y - 0.8 * fade, pz)
-    r.node.eulerAngles = v3(pitch, deg(b.h), roll)
+    r.node.eulerAngles = v3(pitch, deg(b.gh), roll)
     // корпус — одного размера на всём заливе (перспектива сама делает дальний мельче); у ворот — уже к
     // размеру у причала (внутрь входит маленькой — не налезает на стоящих у молов)
     const B = BODY[b.info.kind]
@@ -1818,7 +1870,10 @@ export class Ships extends System<"ships"> {
       const gone = b.berthFrom - Math.hypot(c.x - b.x, c.z - b.z)
       inK = Math.max(0, Math.min(1, gone / Math.min(b.berthFrom, GATE_RADIUS)))
     }
-    const sc = (open + (B.dockSize - open) * inK) * (1 - 0.6 * fade)
+    // только что из-за горизонта — проступает из дымки (`ARRIVE.show`)
+    const sk = Math.min(1, arrive / ARRIVE.show)
+    const grow = 0.05 + 0.95 * sk * sk * (3 - 2 * sk)
+    const sc = (open + (B.dockSize - open) * inK) * (1 - 0.6 * fade) * grow
     if (sc !== seen.scale) r.node.scale = seen.scale = sc
     const e = (boatsPool[boatsNow.length] ??= { id: 0, x: 0, y: 0, z: 0, scale: 0, mast: 0, state: st, signal: false, lantern: 0 })
     e.id = b.info.id
@@ -1895,7 +1950,7 @@ export class Ships extends System<"ships"> {
       const hs = BOAT.signalRing * size * lf
       r.halo.scale = v3(hs, hs, 1)
       // плоскостью к камере (она неподвижна, смотрит к −z): снимаем курс лодки
-      r.halo.eulerAngles = v3(0, -deg(b.h), 0)
+      r.halo.eulerAngles = v3(0, -deg(b.gh), 0)
       tint(r.halo.material, LOOK.ring, 255 * alpha)
     }
     // дым пароходика: цепочка шаров от трубы вверх и за корму; в луче чаще, у причала реже, разбитый — нет
@@ -1920,8 +1975,8 @@ export class Ships extends System<"ships"> {
     if (+runOn !== seen.run) r.port.visible = r.star.visible = Boolean((seen.run = +runOn))
     if (runOn) {
       // плоскостью к камере (как кольцо сигнала); дальний крупнее — как фонарь
-      r.port.eulerAngles = v3(0, -deg(b.h), 0)
-      r.star.eulerAngles = v3(0, -deg(b.h), 0)
+      r.port.eulerAngles = v3(0, -deg(b.gh), 0)
+      r.star.eulerAngles = v3(0, -deg(b.gh), 0)
       if (lf !== seen.rs) r.port.scale = r.star.scale = RUN.size * B.light * (seen.rs = lf)
     }
   }
