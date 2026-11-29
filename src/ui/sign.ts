@@ -56,6 +56,8 @@ export type SignOptions = {
   size: number
   /** Фонарь горит (с лучами). Функция — реактивно: переход тёмный → горит проявляет лучи. */
   lit: boolean | (() => boolean)
+  /** Вспышка: стал true — лучи вытягиваются через кадр от фонаря (касание «зажечь» на загрузке). */
+  burst?: () => boolean
 }
 
 /** Знак МАЯК. `lit` = false — «А» с тёмным фонарём; true — фонарь горит, из него расходятся лучи. */
@@ -74,6 +76,14 @@ export const MayakSign = (o: SignOptions) => {
   const rays = UIImage(SRC.rays).style({ objectFit: "fill",
     position: "absolute", left: (RAYS.x - A.x) * u, top: (RAYS.y - A.y) * u,
     width: RAYS.w * u, height: RAYS.h * u, opacity: lit() ? 1 : 0,
+    // опора масштаба — фонарь (28; -7.5) в координатах лучей
+    transformOrigin: `${(((A.lampX - RAYS.x) / RAYS.w) * 100).toFixed(1)}% ${(((A.lampY - RAYS.y) / RAYS.h) * 100).toFixed(1)}%`,
+  })
+  let burst = false
+  effect(() => {
+    if (!o.burst?.() || burst) return
+    burst = true
+    void rays.animateTo({ opacity: 1, transform: ["scale(1, 1)", "scale(4, 1.6)"], duration: 700, easing: "outCubic" })
   })
   const dark = UIImage(SRC.dark).style({ objectFit: "fill", width: aw, height: ah, display: () => (lit() ? "none" : "flex") })
   const on = UIImage(SRC.lit).style({ objectFit: "fill", width: aw, height: ah, display: () => (lit() ? "flex" : "none") })

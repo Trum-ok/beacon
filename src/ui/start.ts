@@ -1,8 +1,9 @@
 // Загрузка, вступление и экран старта — в теме «Лоция» (#131).
-// Загрузка (`loading`): слева знак МАЯК с тёмным фонарём и шкала по реальным шагам (`loadStep`, пишет
-// `scene/intro.ts`), справа — телефон в руках и «Держи телефон перед собой и наклоняй». Готово — в «А»
-// зажигается фонарь с лучами, вместо шкалы «▷ коснись, чтобы зажечь» (`light`): касание снимает `loading`
-// (пролог начинается, звук разблокирован). Вступление (`intro`): знак «Луч» внизу слева, «Ночь у залива»,
+// Загрузка (`loading`): ночной горизонт — звёзды, волны, маяк на мысу (его фонарь разгорается по
+// `loadStep`, пишет `scene/intro.ts`); в центре знак МАЯК и шкала по шагам, внизу — пиктограмма «наклон →
+// пятно» и «Наклоняй телефон — луч пойдёт следом». Готово — в «А» зажигается фонарь, луч мыса ходит, вместо
+// шкалы «▷ коснись, чтобы зажечь» (`light`): касание снимает `loading` (пролог начинается, звук
+// разблокирован) — лучи знака вытягиваются через кадр, вспышка, вуаль тает. Вступление (`intro`): знак «Луч» внизу слева, «Ночь у залива»,
 // касание — пропуск (`endIntro("skip")`). Старт (`start`): одна фраза поверх плана ночи; касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
 import { best, loadStep, loading, phase, portrait } from "../core/state"
@@ -30,19 +31,47 @@ const stepPhrase = (k: number): string =>
 /** Делений на шкале загрузки. */
 const TICKS = 12
 
-/** Телефон в руках со стрелками наклона — геометрия из макета «Лоция» (300×220). */
-const PHONE = SvgSource(
-  // width/height в разметке обязательны: без них растеризатор берёт 300×150 и режет картинку
-  `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="220" viewBox="0 0 300 220">` +
-    `<g fill="none" stroke="${C.paper}" stroke-linecap="round" stroke-linejoin="round">` +
-    `<rect x="70" y="60" width="160" height="88" rx="14" stroke-width="2.4" fill="rgba(9,22,46,0.6)" transform="rotate(-8 150 104)"/>` +
-    `<path d="M100 98 q50 -30 100 0" stroke="${C.amber}" stroke-width="2" transform="rotate(-8 150 104)"/>` +
-    `<circle cx="176" cy="92" r="9" fill="rgba(242,184,75,0.35)" stroke="${C.amber}" stroke-width="1.6" transform="rotate(-8 150 104)"/>` +
-    `<path d="M58 150 q-14 -40 14 -66 M242 136 q16 -40 -12 -66" stroke-width="2.2" stroke-opacity="0.7"/>` +
-    `<path d="M40 40 a120 120 0 0 1 60 -24 M96 10 l6 6 -8 3" stroke="${C.amber}" stroke-width="1.8"/>` +
-    `<path d="M260 40 a120 120 0 0 0 -60 -24 M204 10 l-6 6 8 3" stroke="${C.amber}" stroke-width="1.8"/>` +
-    `</g></svg>`,
-)
+// ── картинки загрузки: width/height в разметке обязательны (без них растеризатор берёт 300×150) ──
+const svg = (w: number, h: number, body: string) =>
+  SvgSource(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)
+
+/** Звёзды над заливом — два набора, мерцают попеременно; позиции детерминированы (кадр в кадр). */
+const starsXml = (seed: number): string => {
+  let s = seed
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+  return Array.from({ length: 22 }, () =>
+    `<circle cx="${(rnd() * 844).toFixed(0)}" cy="${(rnd() * 230).toFixed(0)}" r="${(0.8 + rnd() * 0.8).toFixed(1)}" fill="${C.paper}" fill-opacity="${(0.45 + rnd() * 0.5).toFixed(2)}"/>`,
+  ).join("")
+}
+const STARS = [svg(844, 240, starsXml(7)), svg(844, 240, starsXml(4242))]
+
+/** Полоса волн: шаг 30 — сдвиг на 60 px зациклен без шва. */
+const WAVE = svg(964, 14,
+  `<path d="M0 7${" q15 -6 30 0 t30 0".repeat(16)}" fill="none" stroke="${C.paper}" stroke-width="1.5"/>`)
+
+/** Маяк на мысу справа (силуэт), фонарь — отдельными картинками поверх: тёмный и горящий. */
+const CAPE = svg(140, 100,
+  `<path d="M40 100 Q55 78 70 76 Q95 74 110 100z" fill="#0d1b3e"/>` +
+  `<path d="M63 78 L66 30 L74 30 L77 78z" fill="#1a2a52"/><rect x="62" y="24" width="16" height="6" fill="#1a2a52"/>` +
+  `<path d="M64 24 L70 14 L76 24z" fill="#1a2a52"/><circle cx="70" cy="22" r="4" fill="#3a4a6e"/>`)
+const CAPE_LAMP = svg(24, 24,
+  `<circle cx="12" cy="12" r="11" fill="${C.amber}" fill-opacity="0.18"/><circle cx="12" cy="12" r="4.5" fill="${C.amber}"/>`)
+/** Луч мыса: от фонаря (левый край) вправо, гаснет к концу. */
+const CAPE_BEAM = svg(160, 36,
+  `<defs><linearGradient id="b" x1="0" y1="0" x2="160" y2="0" gradientUnits="userSpaceOnUse">` +
+  `<stop offset="0" stop-color="${C.amber}" stop-opacity="0.7"/><stop offset="1" stop-color="${C.amber}" stop-opacity="0"/></linearGradient></defs>` +
+  `<path d="M0 18 L160 2 V34z" fill="url(#b)"/>`)
+
+/** Пиктограмма «наклон → пятно»: телефон, конус света от него и пятно на воде — двигаются в такт. */
+const PICT = {
+  phone: svg(70, 38,
+    `<rect x="1.2" y="1.2" width="67.6" height="35.6" rx="7" fill="rgba(9,22,46,0.7)" stroke="${C.paper}" stroke-width="2"/>` +
+    `<circle cx="35" cy="19" r="3.5" fill="${C.amber}"/>`),
+  cone: svg(36, 68, `<path d="M18 0 L0 68 H36z" fill="${C.amber}" fill-opacity="0.16"/>`),
+  spot: svg(40, 12, `<ellipse cx="20" cy="6" rx="19" ry="5.5" fill="${C.amber}" fill-opacity="0.85"/>`),
+}
+/** Такт пиктограммы: наклон телефона, поворот конуса и сдвиг пятна (68·tg 18° ≈ 22 px). */
+const TILT = { ms: 1400, phone: 9, cone: 18, spot: 22 }
 
 /** Виджеты загрузки, вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
 export const mountStart = (scene: Scene): void => {
@@ -99,48 +128,79 @@ export const mountStart = (scene: Scene): void => {
       display: () => (ready.value ? "flex" : "none"),
     })
   const glow = UIImage(GLOW).style({
-    position: "absolute", left: -40, top: -70, width: 300, height: 190, opacity: 0, objectFit: "fill",
+    // по центру знака (шапка шириной со шкалу, 280)
+    position: "absolute", left: -10, top: -70, width: 300, height: 190, opacity: 0, objectFit: "fill",
   })
-  const left = UIColumn(glow, MayakSign({ size: 80, lit: () => ready.value }), progress, cta).style({
-    alignItems: "flex-start",
-  })
-  const phone = UIImage(PHONE).style({ objectFit: "fill", width: 280, height: 205 })
-  const sway = phone.animateTo({
-    transform: ["rotate(-4deg)", "rotate(4deg)"], duration: 1400, easing: "inOutSine", loop: true,
-  })
-  const right = UIColumn(
-    phone,
-    UIText("Держи телефон перед собой и наклоняй — луч пойдёт следом").style({
-      ...TEXT.body, fontSize: SIZE.label, textAlign: "center", maxWidth: 320, mt: -22, // низ рисунка телефона пустой
-    }),
-    UIRow(
-      UIImage(ICON.sound).style({ objectFit: "fill", width: 16, height: 16, tintColor: C.muted, mr: 6 }),
-      UIText("со звуком лучше").style({ ...TEXT.caption }),
-    ).style({ alignItems: "center", mt: 4 }),
+  const head = UIColumn(
+    glow,
+    MayakSign({ size: 84, lit: () => ready.value, burst: () => !loading.value }).style({ alignSelf: "center" }),
+    UIColumn(progress, cta).style({ width: 280, mt: 6 }),
   ).style({ alignItems: "center" })
-  const sea = UIBox().style({
-    position: "absolute", left: 0, right: 0, bottom: 0, height: 70,
-    bgGradient: "linear-gradient(to bottom, #21406f, #0d1c3c)", borderTopWidth: 1, borderColor: C.faint,
+  // бесконечные анимации загрузки — все гасятся, когда вуаль скрыта (иначе стопорят flow, skill lecodes)
+  const loops: Animation[] = []
+  const loop = (el: UIImage, spec: Parameters<UIImage["animateTo"]>[0]) => loops.push(el.animateTo(spec))
+  // ночной горизонт: звёзды мерцают попеременно, волны плывут, маяк на мысу
+  const stars = STARS.map((src, i) => {
+    const img = UIImage(src).style({ objectFit: "fill", position: "absolute", left: 0, right: 0, top: 0, height: "62%", opacity: i ? 0.3 : 1 })
+    loop(img, { opacity: i ? [0.3, 1] : [1, 0.3], duration: 2600, easing: "inOutSine", loop: true })
+    return img
   })
+  const waves = ([["73%", 0.18, 7000], ["84%", 0.12, 10000]] as const).map(([top, op, ms]) => {
+    const img = UIImage(WAVE).style({ objectFit: "fill", position: "absolute", left: -60, top, width: 964, height: 14, opacity: op })
+    loop(img, { transform: ["translateX(0px)", "translateX(60px)"], duration: ms, easing: "linear", loop: true, loopMode: "restart" })
+    return img
+  })
+  const capeBeam = UIImage(CAPE_BEAM).style({
+    objectFit: "fill", position: "absolute", left: 70, top: 4, width: 160, height: 36, opacity: 0, transformOrigin: "0% 50%",
+  })
+  const cape = UIBox(
+    capeBeam,
+    UIImage(CAPE).style({ objectFit: "fill", position: "absolute", left: 0, top: 0, width: 140, height: 100 }),
+    // фонарь мыса разгорается по шагам загрузки
+    UIImage(CAPE_LAMP).style({ objectFit: "fill", position: "absolute", left: 58, top: 10, width: 24, height: 24, opacity: () => loadStep.value }),
+  ).style({ position: "absolute", right: "6%", bottom: "31%", width: 140, height: 100 })
+  // пиктограмма «наклон → пятно» и подпись — внизу, на воде
+  // центр пиктограммы — x = 60: телефон, вершина конуса в его фонаре, пятно под конусом
+  const phone = UIImage(PICT.phone).style({ objectFit: "fill", position: "absolute", left: 25, top: 0, width: 70, height: 38 })
+  const cone = UIImage(PICT.cone).style({ objectFit: "fill", position: "absolute", left: 42, top: 19, width: 36, height: 68, transformOrigin: "50% 0%" })
+  const spot = UIImage(PICT.spot).style({ objectFit: "fill", position: "absolute", left: 40, top: 82, width: 40, height: 12 })
+  const tilt = { duration: TILT.ms, easing: "inOutSine", loop: true } as const
+  loop(phone, { ...tilt, transform: [`rotate(-${TILT.phone}deg)`, `rotate(${TILT.phone}deg)`] })
+  loop(cone, { ...tilt, transform: [`rotate(${TILT.cone}deg)`, `rotate(-${TILT.cone}deg)`] })
+  loop(spot, { ...tilt, transform: [`translateX(-${TILT.spot}px)`, `translateX(${TILT.spot}px)`] })
+  const howTo = UIRow(
+    UIBox(cone, phone, spot).style({ width: 120, height: 96, mr: 10 }),
+    UIColumn(
+      UIText("Наклоняй телефон — луч пойдёт следом").style({ ...TEXT.body, fontSize: SIZE.title }),
+      UIRow(
+        UIImage(ICON.sound).style({ objectFit: "fill", width: 16, height: 16, tintColor: C.muted, mr: 6 }),
+        UIText("со звуком лучше").style({ ...TEXT.caption, fontSize: SIZE.body }),
+      ).style({ alignItems: "center", mt: 2 }),
+    ),
+  ).style({ alignItems: "center" })
   const veil = UIButton(
-    sea,
-    left,
-    right,
+    ...stars,
+    ...waves,
+    cape,
+    head,
+    UIBox().style({ flex: 1 }),
+    howTo,
   )
     .named("loading")
     .style({
-      flex: 1,
-      flexDirection: () => (portrait.value ? "column" : "row"),
-      alignItems: "center", justifyContent: () => (portrait.value ? "center" : "space-between"),
-      pl: () => (portrait.value ? "max(comfort-left, 28px)" : "max(comfort-left, 70px)"), pr: () => (portrait.value ? "max(comfort-right, 28px)" : "max(comfort-right, 60px)"), pb: 40,
-      gap: () => (portrait.value ? 48 : 0),
-      bgGradient: "linear-gradient(to bottom, #0b1838, #16295a 80%)",
+      flex: 1, flexDirection: "column", alignItems: "center",
+      pl: "max(comfort-left, 28px)", pr: "max(comfort-right, 28px)", pt: 38, pb: 16,
+      // небо → светлый горизонт (≈ 69 %) → вода
+      bgGradient:
+        "linear-gradient(to bottom, #0a1636 0%, #15295c 55%, #3a5a9a 69%, #2a4680 70%, #1a3166 80%, #0d1c3c 100%)",
     })
     .onClick(() => {
       if (!ready.value || !loading.value) return
       // касание «зажечь» — жест, разрешающий звук на iOS и в вебе: `audio/cues.ts` ловит `loading` = false
       loading.value = false
     })
+  /** Вспышка касания «зажечь» — поверх вуали, касаний не ловит. */
+  const flash = UIBox().style({ flex: 1, bgColor: "#fff3d6", opacity: 0 })
   const veiled = signal(true)
   scene.widgets.append(
     UIWidget(veil).style({
@@ -149,23 +209,32 @@ export const mountStart = (scene: Scene): void => {
       // пока тает — касания уже проходят к сцене и кнопкам под ней
       pointerEvents: () => (loading.value ? "all" : "none"),
     }),
+    UIWidget(flash).style({
+      top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none",
+      display: () => (veiled.value ? "flex" : "none"),
+    }),
   )
-  // загрузка кончилась — фонарь «А» зажигается (лучи — в `MayakSign`), свечение и «коснись» проявляются
+  // загрузка кончилась — фонарь «А» зажигается (лучи — в `MayakSign`), свечение и «коснись» проявляются,
+  // луч маяка на мысу начинает ходить
   let lit = false
   effect(() => {
     if (!ready.value || lit) return
     lit = true
     void glow.animateTo({ opacity: 1, duration: 900, easing: "outCubic" })
     void cta.animateTo({ opacity: 1, duration: 500, delay: 400, easing: "outCubic" })
+    void capeBeam.animateTo({ opacity: 0.9, duration: 700, easing: "outCubic" })
+    loop(capeBeam, { transform: ["scaleX(1)", "scaleX(-1)"], duration: 2500, easing: "inOutSine", loop: true })
   })
-  // зажгли — вуаль тает, знак вступления проявляется, пока камера летит над заливом
+  // зажгли — лучи знака вытягиваются через кадр (`burst` в `MayakSign`), вспышка, вуаль тает; знак
+  // вступления проявляется, пока камера летит над заливом
   let revealed = false
   effect(() => {
     if (loading.value || revealed) return
     revealed = true
-    void veil.animateTo({ opacity: 0, duration: 450, easing: "outCubic" }).finished.then(() => {
+    void flash.animateTo({ opacity: [0, 0, 0.7, 0], times: [0, 0.3, 0.55, 1], duration: 1100, easing: "linear" })
+    void veil.animateTo({ opacity: 0, duration: 650, delay: 450, easing: "outCubic" }).finished.then(() => {
       veiled.value = false
-      sway.cancel() // бесконечное покачивание не крутится под скрытой вуалью
+      for (const a of loops) a.cancel() // бесконечные анимации не крутятся под скрытой вуалью
     })
     Timeline()
       .add(plate, { opacity: [0, 0, 1], transform: ["translateY(10px)", "translateY(10px)", "translateY(0px)"], duration: 1600, easing: "outCubic" })
