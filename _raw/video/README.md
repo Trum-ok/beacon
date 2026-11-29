@@ -20,6 +20,8 @@
 | `determinism.py` | два headless-прогона → те же события и прицел с теми же `f=`; `--desktop <лог>` — и ночь desktop |
 | `autopilot.patch`, `bake.py` | как получен сценарий (перепечь, если поменялись корабли, скалы, гавань, луч) |
 | `make-bridge.py` | плотный flow мостика `out/bridge.flow.json` (#103): пролог из рубки, точка входа `video/bridge.ts`, 340 снимков → `out/bridge/b*.png`, `out/bridge.mp4` (команды — в шапке скрипта, ~2 мин) |
+| `make-night.py` | плотный flow ночи `out/night.flow.json` из самого `tests/video-night.flow.json` (шаг `frames: N` → снимки подряд) → `out/night/n*.png`, `out/night.log`, ~12 мин; `make-flow.py` устарел |
+| `remotion/` | ролик: `prep.py` (расписание по событиям логов — нарезка ночи `SEGMENTS`, титры `TITLES`, звук по `[evt] sound …`) + `src/Mayak.tsx`; `bash _raw/video/remotion/render.sh` → `out/mayak.mp4` (сборка в `~/.cache/larp-remotion`) |
 | `out/` | всё сгенерированное (в git не идёт) |
 
 ## Пересобрать кадры ролика

@@ -16,6 +16,9 @@ import { hex } from "./world"
 export const ROOM = {
   eye: [0, 1.03, -0.12] as [number, number, number],
   gaze: [0, 0.9, 6] as [number, number, number],
+  /** Выход из рубки (`HELM.exit` в `intro.ts`): камера идёт вперёд сквозь стекло и поднимается над носом —
+   *  наружу прямо, а не боком в стенку. */
+  out: [0, 1.5, 1.3] as [number, number, number],
   fov: 52,
   win: { z: 0.42, y0: 0.8, y1: 1.14, x0: -0.56, x1: 0.56, mullions: [-0.42, 0.42] },
   console: { z0: 0.22, top: 0.8 },
@@ -70,9 +73,10 @@ const dropsTexture = (): Texture => {
 
 export interface Bridge {
   node: Node
-  /** Точка глаза и взгляда — дочерние узлы, их мировые позиции и есть камера. */
+  /** Точка глаза, взгляда и выхода — дочерние узлы, их мировые позиции и есть камера. */
   eye: Node
   gaze: Node
+  out: Node
   /** Поворот штурвала, рад. */
   turn(a: number): void
   /** Свет луча на стекле 0…1: капли вспыхивают тёплым. */
@@ -146,7 +150,9 @@ export const bridge = (boat: Node): Bridge => {
   eye.position = R.eye
   const gaze = new Node()
   gaze.position = R.gaze
-  node.add(eye, gaze)
+  const out = new Node()
+  out.position = R.out
+  node.add(eye, gaze, out)
   boat.add(node)
 
   let glowQ = -1
@@ -154,6 +160,7 @@ export const bridge = (boat: Node): Bridge => {
     node,
     eye,
     gaze,
+    out,
     turn: (a) => {
       wheel.eulerAngles = [0, 0, (a * 180) / Math.PI]
     },

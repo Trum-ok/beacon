@@ -211,8 +211,11 @@ const TAKEOFF = { crouch: 200, open: 300, takeoffFlap: 22, takeoffAmp: 52, flap:
 
 /** Штурвал и стекло рубки в ролике (`bridge.ts`): штурвал опережает курс на `ahead` мс и чуть гуляет
  *  (`wobble` рад); капли теплеют, когда пятно у лодки ближе `near` м. Луч на скале — из рубки камера
- *  присматривается сильнее, чем с кормы (`zoom`° вместо `ROCK_BEAT.zoom`): скала дальше и за леерами. */
-const HELM = { ahead: 900, wobble: 0.05, near: [3, 12], zoom: 18 }
+ *  присматривается сильнее, чем с кормы (`zoom`° вместо `ROCK_BEAT.zoom`): скала дальше и за леерами; взгляд к
+ *  ней — на долю `look` (меньше `ROCK_BEAT.look`: стойка окна). Выход из рубки (`exit`, мс): вперёд сквозь
+ *  стекло (`z`) и вверх над носом (`y`, позже — не задевая брус) к `ROOM.out`; оттуда камера подхватывает
+ *  чайку, как с кормы. */
+const HELM = { ahead: 900, wobble: 0.05, near: [3, 12], zoom: 18, look: 0.22, exit: { z: [10800, 11900], y: [11300, 12300] } }
 
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x))
 const smooth = (a: number, b: number, x: number): number => {
@@ -549,7 +552,11 @@ export class Intro extends System<"intro"> {
     if (this.bridge) {
       const e = this.bridge.eye.worldPosition
       const g = this.bridge.gaze.worldPosition
-      return { at: [e.x, e.y, e.z], look: [g.x, g.y, g.z], fov: ROOM.fov }
+      const o = this.bridge.out.worldPosition
+      // выход: сначала вперёд сквозь стекло, потом вверх над носом (под верхним брусом окна не задевает)
+      const kz = smooth(HELM.exit.z[0], HELM.exit.z[1], ms)
+      const ky = smooth(HELM.exit.y[0], HELM.exit.y[1], ms)
+      return { at: [lerp(e.x, o.x, kz), lerp(e.y, o.y, ky), lerp(e.z, o.z, kz)], look: [g.x, g.y, g.z], fov: ROOM.fov }
     }
     const b = boatAt(ms)
     const h = camHeadingAt(ms)
@@ -567,12 +574,14 @@ export class Intro extends System<"intro"> {
   private deckView(ms: number): { at: V3; look: V3; fov: number } {
     const d = this.deck(ms)
     const onRock = onRockAt(ms)
-    const rk = ROCK_BEAT.look * onRock
+    // из рубки к скале — меньше (иначе в кадр лезет стойка окна) и уже не к ней на выходе
+    const exit = this.bridge ? smooth(HELM.exit.z[0], HELM.exit.z[1], ms) : 0
+    const rk = (this.bridge ? HELM.look * (1 - exit) : ROCK_BEAT.look) * onRock
     const r: V3 = [ROCK.at[0], 1.4, ROCK.at[2]]
     const dl: V3 = [lerp(d.look[0], r[0], rk), lerp(d.look[1], r[1], rk), lerp(d.look[2], r[2], rk)]
     const up = smooth(BEAT.gull - 1100, BEAT.gull, ms) * 0.35
     const m = ROCK_TOP
-    const zoom = this.bridge ? HELM.zoom : ROCK_BEAT.zoom
+    const zoom = this.bridge ? HELM.zoom * (1 - exit) : ROCK_BEAT.zoom
     return { at: d.at, look: [lerp(dl[0], m[0], up), lerp(dl[1], m[1], up), lerp(dl[2], m[2], up)], fov: d.fov - zoom * onRock }
   }
 
