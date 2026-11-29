@@ -2,7 +2,7 @@
 // пролёты, клипы ночи), свой экран-объяснение, погода бок о бок 2×2, три вида записок рядом, финальная
 // карточка. Звук — по событиям игры и подложка музыки. Кадры игры 844×390 — по ширине, полосы сверху и снизу.
 import React, { useEffect, useState } from "react"
-import { AbsoluteFill, Audio, Img, Sequence, continueRender, delayRender, interpolate, staticFile, useCurrentFrame } from "remotion"
+import { AbsoluteFill, Audio, Img, Sequence, continueRender, delayRender, interpolate, interpolateColors, staticFile, useCurrentFrame } from "remotion"
 
 type Base = { at: number; len: number }
 type Aim = [number, number] | null
@@ -14,6 +14,8 @@ type Shots = Base & {
   mix?: ([string, number] | null)[]
   /** Наклон телефона на кадр: [yaw, pitch] в градусах от позы старта. */
   phone?: Aim[]
+  /** Во сколько раз телефон на иллюстрации наклоняется сильнее игрового наклона. */
+  gain?: number
   /** Касания рукояти на кадр: последние точки жеста в пикселях игры 844×390. */
   touch?: ([number, number][] | null)[]
   dim?: number
@@ -80,7 +82,24 @@ const aimAt = (list: Aim[] | undefined, f: number): Aim => {
  * выпрямляют, к себе — кладут плашмя. На экране — маленький залив, пятно луча идёт за прицелом. Дуги-стрелки
  * подсвечиваются по направлению движения.
  */
-const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: number; f: number; h: number }> = ({ yaw, pitch, dyaw, dpitch, f, h }) => {
+const ARC_DIM = "#8a6d3a" // янтарь C.amber на 55 % поверх тёмного фона, но непрозрачный
+const ARC_LIT = "#ffd27a"
+
+/** Наконечник-галочка с остриём в (x, y), смотрит по направлению (dx, dy). */
+const head = (x: number, y: number, dx: number, dy: number, s = 20): string => {
+  const l = Math.hypot(dx, dy) || 1
+  const ux = dx / l
+  const uy = dy / l
+  const tx = x + ux * 6
+  const ty = y + uy * 6
+  const bx = tx - ux * s
+  const by = ty - uy * s
+  const nx = -uy * s * 0.75
+  const ny = ux * s * 0.75
+  return `M ${bx + nx} ${by + ny} L ${tx} ${ty} L ${bx - nx} ${by - ny}`
+}
+
+const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: number; f: number; h: number; gain?: number }> = ({ yaw, pitch, dyaw, dpitch, f, h, gain = 1 }) => {
   const [u, v] = aimUV(yaw, pitch)
   const W = 420
   const H = 230
@@ -99,20 +118,31 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
   const right = Math.min(1, Math.max(0, dyaw * 1.2))
   const up = Math.min(1, Math.max(0, dpitch * 1.2))
   const down = Math.min(1, Math.max(0, -dpitch * 1.2))
-  const arrow = (k: number) => 0.35 + 0.65 * k
+  // Дуги и стрелки — непрозрачные цвета (тусклый янтарь → яркий), без opacity: на стыке дуги и наконечника
+  // прозрачности не складываются.
+  const arrow = (k: number) => interpolateColors(k, [0, 1], [ARC_DIM, ARC_LIT])
+  // Верхняя дуга — кусок окружности вокруг точки, где телефон поворачивается «баранкой» (transformOrigin
+  // 50% 60%): x = 50 + W/2, y = высота полосы дуги (90) + 0.6·H. Наконечники — по касательной на концах.
+  const cx = 50 + W / 2
+  const cy = 90 + H * 0.6
+  const r = 222
+  const th = (44 * Math.PI) / 180
+  const ax0 = cx - r * Math.sin(th)
+  const ax1 = cx + r * Math.sin(th)
+  const ay = cy - r * Math.cos(th)
   return (
     <div style={{ position: "absolute", left: 40, bottom: (h - (1920 * GH) / GW) / 2 + 24, width: W + 120, opacity: a }}>
       {/* дуга «баранкой» над телефоном */}
-      <svg width={W + 120} height={90} viewBox={`0 0 ${W + 120} 90`} style={{ display: "block" }}>
-        <path d={`M ${70} 74 Q ${(W + 120) / 2} -6 ${W + 50} 74`} fill="none" stroke={C.amber} strokeWidth={6} strokeLinecap="round" opacity={0.55} />
-        <path d="M 52 58 L 70 80 L 86 56" fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(left)} />
-        <path d={`M ${W + 34} 56 L ${W + 50} 80 L ${W + 68} 58`} fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(right)} />
+      <svg width={W + 120} height={90} viewBox={`0 0 ${W + 120} 90`} style={{ display: "block", overflow: "visible" }}>
+        <path d={`M ${ax0} ${ay} A ${r} ${r} 0 0 1 ${ax1} ${ay}`} fill="none" stroke={ARC_DIM} strokeWidth={6} strokeLinecap="round" />
+        <path d={head(ax0, ay, -Math.cos(th), Math.sin(th))} fill="none" stroke={arrow(left)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={head(ax1, ay, Math.cos(th), Math.sin(th))} fill="none" stroke={arrow(right)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <div style={{ position: "relative", width: W + 120, height: H, perspective: 900 }}>
         <div
           style={{
             position: "absolute", left: 50, top: 0, width: W, height: H, transformOrigin: "50% 60%",
-            transform: `rotateX(${16 - pitch * 1.8}deg) rotateZ(${yaw * 0.9}deg) rotateY(${yaw * 0.6}deg)`,
+            transform: `rotateX(${16 - pitch * 1.8 * gain}deg) rotateZ(${yaw * 0.9 * gain}deg) rotateY(${yaw * 0.6}deg)`,
           }}
         >
           <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ overflow: "visible", filter: "drop-shadow(0 14px 26px rgba(0,0,0,0.55))" }}>
@@ -160,10 +190,10 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
           </svg>
         </div>
         {/* дуга «к себе / от себя» справа */}
-        <svg width={60} height={H} viewBox={`0 0 60 ${H}`} style={{ position: "absolute", right: -16, top: 0 }}>
-          <path d={`M 18 40 Q 56 ${H / 2} 18 ${H - 40}`} fill="none" stroke={C.amber} strokeWidth={6} strokeLinecap="round" opacity={0.55} />
-          <path d="M 6 52 L 16 34 L 34 42" fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(up)} />
-          <path d={`M 6 ${H - 52} L 16 ${H - 34} L 34 ${H - 42}`} fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(down)} />
+        <svg width={60} height={H} viewBox={`0 0 60 ${H}`} style={{ position: "absolute", right: -16, top: 0, overflow: "visible" }}>
+          <path d={`M 18 40 Q 56 ${H / 2} 18 ${H - 40}`} fill="none" stroke={ARC_DIM} strokeWidth={6} strokeLinecap="round" />
+          <path d={head(18, 40, 18 - 56, 40 - H / 2)} fill="none" stroke={arrow(up)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={head(18, H - 40, 18 - 56, H / 2 - 40)} fill="none" stroke={arrow(down)} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </div>
       <div style={{ position: "relative", zIndex: 2, marginTop: 26, textAlign: "center", color: C.paper, fontSize: 44, fontWeight: 700, letterSpacing: 1, textShadow: "0 3px 14px rgba(0,0,0,0.8)" }}>
@@ -174,11 +204,11 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
 }
 
 /** Телефон по списку наклонов сегмента: скорость — по разнице с кадром 6 назад. */
-const PhoneFor: React.FC<{ list?: Aim[]; f: number; h: number }> = ({ list, f, h }) => {
+const PhoneFor: React.FC<{ list?: Aim[]; f: number; h: number; gain?: number }> = ({ list, f, h, gain = 1 }) => {
   const a = aimAt(list, f)
   if (!a) return null
   const b = aimAt(list, f - 6) ?? a
-  return <PhoneDemo yaw={a[0]} pitch={a[1]} dyaw={(a[0] - b[0]) / 3} dpitch={(a[1] - b[1]) / 2} f={f} h={h} />
+  return <PhoneDemo yaw={a[0]} pitch={a[1]} dyaw={(a[0] - b[0]) / 3} dpitch={(a[1] - b[1]) / 2} f={f} h={h} gain={gain} />
 }
 
 /** Касание рукояти: след жеста и палец на последней точке (пиксели игры → кадр ролика). */
@@ -234,7 +264,7 @@ const ShotsView: React.FC<{ s: Shots; f: number; w: number; h: number }> = ({ s,
           <Game src={m[0]} w={w} h={h} dim={s.dim} />
         </AbsoluteFill>
       ) : null}
-      {s.phone ? <PhoneFor list={s.phone} f={f} h={h} /> : null}
+      {s.phone ? <PhoneFor list={s.phone} f={f} h={h} gain={"gain" in s ? s.gain : 1} /> : null}
       {t && t.length ? <Touch pts={t} w={w} h={h} /> : null}
     </>
   )
@@ -269,7 +299,7 @@ const ExplainView: React.FC<{ s: Explain; f: number; w: number; h: number }> = (
           )
         })}
       </AbsoluteFill>
-      {s.phone ? <PhoneFor list={s.phone} f={f} h={h} /> : null}
+      {s.phone ? <PhoneFor list={s.phone} f={f} h={h} gain={"gain" in s ? s.gain : 1} /> : null}
     </>
   )
 }

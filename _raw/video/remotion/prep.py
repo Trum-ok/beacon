@@ -9,6 +9,7 @@
 Порядок сцен — по шагам `main()` (подробно — `_raw/video/README.md`, «Трейлер»); снимков 20 на игровую секунду, ролик 30 к/с: скорость 1 — реальное время. Звук:
 разовые по `[evt] sound once …` внутри окна, фон — петли на сцену и подложка музыки темы.
 """
+import bisect
 import json
 import re
 import sys
@@ -48,6 +49,7 @@ STORY_LAST = "Ты — смотритель маяка"
 # телефона из прицела: yaw ≈ 22·u, pitch ≈ 14·v (по `[evt] aim` ночи трейлера).
 SWEEP = [(0, -0.75, 0.85), (90, -0.7, 0.8), (330, -0.25, 0.15), (560, 0.18, -0.5), (900, 0.2, -0.52)]
 YAW_U, PITCH_V = 22.0, 14.0
+PHONE_GAIN = 3.2  # в игровых клипах телефон наклоняется заметнее, чем в игре (наклон должен читаться)
 DAWN_BG = "d-dawn-0144.png"  # утро: маяк, деревня и гавань с кораблями — фон записок
 XF = 12  # кадров ролика на плавный стык пролётов
 WEATHER = [
@@ -182,10 +184,23 @@ def main() -> None:
                 return [round((ua + (ub - ua) * q) * YAW_U, 2), round((va + (vb - va) * q) * PITCH_V, 2)]
         return [SWEEP[-1][1] * YAW_U, SWEEP[-1][2] * PITCH_V]
 
+    def app_at(app: list[int], i: int, speed: float = 1.0) -> float:
+        """Дробный кадр приложения на кадр ролика `i`: между снимками (20/с) — линейно, телефон идёт 30 к/с."""
+        q = i * speed * RATE / FPS
+        k = min(len(app) - 1, int(q))
+        if k + 1 >= len(app):
+            return float(app[k])
+        return app[k] + (app[k + 1] - app[k]) * (q - k)
+
+    def sweep_aim_f(x: float) -> list[float]:
+        a, b = sweep_aim(int(x)), sweep_aim(int(x) + 1)
+        t = x - int(x)
+        return [round(a[j] + (b[j] - a[j]) * t, 3) for j in range(2)]
+
     n = rt(len(xs))
     ex = {"t": "explain", "at": at, "len": n, "frames": take(xs, n), "lines": LINES,
           "logo": {"src": "bridge/" + load[-1], "crop": list(LOGO_CROP)},
-          "phone": [sweep_aim(xw["app"][min(len(xw["app"]) - 1, int(i * RATE / FPS))]) for i in range(n)]}
+          "phone": [sweep_aim_f(app_at(xw["app"], i)) for i in range(n)]}
     segs.append(ex)
     loops.append({"from": at, "to": at + ex["len"], "file": snd("ambient-sea"), "volume": vol("ambient-sea") * 0.7})
     at += ex["len"]
@@ -212,11 +227,28 @@ def main() -> None:
     titles.append({"from": t0 + 10, "to": at - 10, "text": "весь залив — 3D-сцена на LeCodes: свет, туман, вода", "kind": "tech"})
 
     # 5. геймплей в реальном времени: телефон в руках, звук событий
-    def phone_for(app: list[int]) -> list:
+    aim_of = dict(aims)
+    aim_fs = [g for g, _ in aims]
+
+    def aim_near(f: int):
+        """Наклон на кадр приложения `f` (пропуск — ближайший прошлый)."""
+        if f in aim_of:
+            return aim_of[f]
+        k = bisect.bisect_right(aim_fs, f) - 1
+        return aim_of[aim_fs[k]] if k >= 0 else None
+
+    def phone_for(app: list[int], n: int) -> list:
+        """Наклон на каждый кадр ролика — между кадрами приложения линейно (без ступенек 20 снимков/с)."""
         out = []
-        for f in app:
-            a = [v for g, v in aims if g <= f]
-            out.append(list(a[-1]) if a else None)
+        for i in range(n):
+            x = app_at(app, i)
+            a, b = aim_near(int(x)), aim_near(int(x) + 1)
+            if a is None:
+                out.append(None)
+                continue
+            b = b or a
+            t = x - int(x)
+            out.append([round(a[j] + (b[j] - a[j]) * t, 3) for j in range(2)])
         return out
 
     def touches_for(app: list[int]) -> list:
@@ -245,8 +277,13 @@ def main() -> None:
         s = shots(w["files"], n, sp)
         idx = [min(len(w["app"]) - 1, int(i * RATE / FPS)) for i in range(n)]
         if name in ("g-lit", "g-dock"):
-            ph = phone_for(w["app"])
-            s["phone"] = [ph[i] for i in idx]
+            ph = phone_for(w["app"], n)
+            # в игре наклоны клипа мелкие (±1–4°): отклонение от среднего клипа усиливаем, чтобы читалось
+            got = [a for a in ph if a]
+            mid = [sum(a[j] for a in got) / len(got) for j in range(2)] if got else [0.0, 0.0]
+            lim = (YAW_U, PITCH_V)
+            s["phone"] = [[round(max(-lim[j], min(lim[j], mid[j] + (a[j] - mid[j]) * PHONE_GAIN)), 3) for j in range(2)]
+                          if a else None for a in ph]
         if name == "g-crank":
             tc = touches_for(w["app"])
             s["touch"] = [tc[i] for i in idx]
