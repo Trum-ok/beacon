@@ -115,14 +115,38 @@ class Crank extends System<"crank"> {
   }
 }
 
-/** Барабан с зубьями, кольцами и янтарной дугой завода `q` (0..1) — перерисовка только при смене `q`. */
-const drawDrum = (c: Canvas, q: number): void => {
+/** Свет лампы вокруг барабана в полную силу (`GLOW_MAX`); слабее — прозрачностью слоя, без перерисовки. */
+const GLOW_MIN = 0.08
+const GLOW_MAX = 0.38
+/** Шаг дуги завода: 1/720 — пол-градуса, меньше пикселя по кольцу. Завод убывает за 14 с, значит дуга
+ *  перерисовывается ~51 раз в секунду — по сути каждый кадр, без ступенек. */
+const ARC_STEPS = 720
+
+/** Мягкий янтарный свет лампы вокруг барабана — рисуется один раз, силу задаёт `opacity` слоя. */
+const drawGlow = (c: Canvas): void => {
   c.reset()
-  // мягкий янтарный свет лампы вокруг барабана — сильнее при полном заводе
   const glow = c.createRadialGradient(MID, MID, DRUM_R - 4, MID, MID, MID)
-  glow.addColorStop(0, `rgba(242,184,75,${(0.08 + 0.3 * q).toFixed(2)})`).addColorStop(1, "rgba(242,184,75,0)")
+  glow.addColorStop(0, `rgba(242,184,75,${GLOW_MAX})`).addColorStop(1, "rgba(242,184,75,0)")
   c.fillStyle = glow
   c.beginPath().arc(MID, MID, MID, 0, TAU).fill()
+  c.update()
+}
+
+/** Янтарная дуга завода `q` (0..1) по кольцу от верха по часовой — отдельный слой поверх барабана. */
+const drawArc = (c: Canvas, q: number): void => {
+  c.reset()
+  if (q > 0.001) {
+    c.strokeStyle = C.amber
+    c.lineWidth = 4
+    c.lineCap = "butt"
+    c.beginPath().arc(MID, MID, RING_R, -Math.PI / 2, -Math.PI / 2 + q * TAU).stroke()
+  }
+  c.update()
+}
+
+/** Барабан с зубьями и кольцами — статичный, рисуется один раз. */
+const drawDrum = (c: Canvas): void => {
+  c.reset()
   // зубья: кремовый контур и тёмная прорезь
   c.lineCap = "butt"
   for (let i = 0; i < TEETH; i++) {
@@ -153,13 +177,7 @@ const drawDrum = (c: Canvas, q: number): void => {
   c.setLineDash([2, 3])
   c.beginPath().arc(MID, MID, AXLE_R, 0, TAU).stroke()
   c.setLineDash([])
-  // завод — янтарная дуга по кольцу от верха по часовой
   c.globalAlpha = 1
-  if (q > 0.001) {
-    c.strokeStyle = C.amber
-    c.lineWidth = 4
-    c.beginPath().arc(MID, MID, RING_R, -Math.PI / 2, -Math.PI / 2 + q * TAU).stroke()
-  }
   c.update()
 }
 
@@ -167,12 +185,23 @@ const drawDrum = (c: Canvas, q: number): void => {
 export const mountCrank = (scene: Scene): void => {
   scene.system(Crank)
 
-  // `lamp` убывает каждый кадр — барабан перерисовывается по срезу завода ступенями по 0,02
-  const lampQ = computed(() => Math.round(lamp.value * 50) / 50)
+  // `lamp` убывает каждый кадр — и шкала с ним: барабан и свет статичны (свет — `opacity` слоя), каждый
+  // кадр перерисовывается только тонкая дуга завода (шаг `ARC_STEPS` — меньше пикселя, без ступенек)
+  const glow = new Canvas(BOX, BOX, { pixelRatio: 2 })
+  drawGlow(glow)
   const drum = new Canvas(BOX, BOX, { pixelRatio: 2 })
-  drawDrum(drum, lampQ.value)
-  effect(() => drawDrum(drum, lampQ.value))
-  const drumImg = UIImage(drum).style({ position: "absolute", left: 0, top: 0, width: BOX, height: BOX })
+  drawDrum(drum)
+  const arcQ = computed(() => Math.round(lamp.value * ARC_STEPS) / ARC_STEPS)
+  const arc = new Canvas(BOX, BOX, { pixelRatio: 2 })
+  drawArc(arc, arcQ.value)
+  effect(() => drawArc(arc, arcQ.value))
+  const layer = { position: "absolute", left: 0, top: 0, width: BOX, height: BOX } as const
+  const glowImg = UIImage(glow).style({
+    ...layer,
+    opacity: () => ((GLOW_MIN + (GLOW_MAX - GLOW_MIN) * Math.max(0, Math.min(1, lamp.value))) / GLOW_MAX),
+  })
+  const drumImg = UIImage(drum).style(layer)
+  const arcImg = UIImage(arc).style(layer)
 
   // ручка: линия из оси за край барабана и набалдашник; вся рамка крутится вокруг центра
   const arm = UIBox(
@@ -217,7 +246,7 @@ export const mountCrank = (scene: Scene): void => {
   })
 
   // барабан с ручкой; пульс на обороте — `animateTo` у него, дыхание севшей лампы — у обёртки (от часов)
-  const dial = UIBox(drumImg, arm, hub).style({ position: "absolute", left: 0, top: 0, width: BOX, height: BOX })
+  const dial = UIBox(glowImg, drumImg, arcImg, arm, hub).style({ position: "absolute", left: 0, top: 0, width: BOX, height: BOX })
   const breath = UIBox(dial).style({
     position: "absolute", left: 0, top: 0, width: BOX, height: BOX,
     transform: () => (low.value ? `scale(${(1 + 0.05 * (1 - Math.cos((breathT.value / 0.9) * TAU))).toFixed(3)})` : "scale(1)"),
