@@ -201,8 +201,15 @@ class TiltSource implements AimSource {
   readonly kind = "tilt" as const
   private zero: { yaw: number; pitch: number } | null = null
   private settle = TILT.settle
+  /** Снятых «нолей» — номер в `[evt] tilt zero n=…`. */
+  private zeros = 0
   async start(): Promise<boolean> {
-    const ok = await startMotion()
+    let ok = false
+    try {
+      ok = await startMotion()
+    } catch {
+      ok = false
+    }
     this.recenter()
     return ok
   }
@@ -210,12 +217,18 @@ class TiltSource implements AimSource {
   private idle = 0
   private idleLogged = false
   /** Подставной наклон для тестов (клавиша `KeyT`): поза по времени от включения вместо датчика. */
-  private fake: { t: number } | null = null
+  private fake: { t: number; flat: boolean } | null = null
   /** Включить подставной наклон (`FAKE_TILT`); «ноль» снимается заново, как после старта. */
   fakeOn(): void {
-    this.fake = { t: 0 }
+    this.fake = { t: 0, flat: false }
     this.zero = null
     this.settle = TILT.settle
+  }
+  /** Тесты (клавиша `KeyY`): подставной телефон положили плашмя / подняли. */
+  fakeFlat(): void {
+    if (!this.fake) return
+    this.fake.flat = !this.fake.flat
+    evt("tilt", "fake", this.fake.flat ? "flat" : "up")
   }
   get faked(): boolean {
     return this.fake !== null
@@ -223,7 +236,7 @@ class TiltSource implements AimSource {
   private pose(dt: number): { a: { yaw: number; pitch: number; flat: boolean }; noData: boolean } | null {
     if (this.fake) {
       this.fake.t += dt
-      return { a: { yaw: fakeYaw(this.fake.t), pitch: 0, flat: false }, noData: false }
+      return { a: { yaw: fakeYaw(this.fake.t), pitch: 0, flat: this.fake.flat }, noData: false }
     }
     const m = device.motion
     if (!m.enabled) return null
@@ -245,13 +258,18 @@ class TiltSource implements AimSource {
       this.idleLogged = false
     }
     if (noData) return null
-    if (this.settle > 0) {
-      this.settle -= dt
-      if (this.settle > 0 || a.flat) return null
+    if (!this.zero) {
+      // «ноль» снимается всегда: выждали `settle` — на первом же годном отсчёте. Раньше, если в миг конца
+      // `settle` телефон лежал плашмя, «ноль» не снимался уже никогда — наклон пропадал до новой ночи.
+      if (this.settle > 0) {
+        this.settle -= dt
+        if (this.settle > 0) return null
+      }
+      if (a.flat) return null
       this.zero = { yaw: a.yaw, pitch: a.pitch }
-      evt("tilt", "zero")
+      evt("tilt", "zero", "n=" + ++this.zeros)
     }
-    if (!this.zero || a.flat) return null
+    if (a.flat) return null
     const dy = deadzone(wrapDeg(a.yaw - this.zero.yaw), TILT.deadzone)
     const dp = deadzone(a.pitch - this.zero.pitch, TILT.deadzone)
     return { u: clamp1(dy / TILT.rangeYaw), v: clamp1(dp / TILT.rangePitch) }
@@ -262,7 +280,9 @@ class TiltSource implements AimSource {
     this.settle = TILT.settle
   }
   stop(): void {
+    // без сброса `settle` «ноль» не снялся бы и после нового старта
     this.zero = null
+    this.settle = TILT.settle
   }
 }
 
@@ -338,37 +358,52 @@ class FingerSource implements AimSource {
   }
 }
 
-/** Одно касание: махи по горизонтали (протирка). Мах — проход не короче
- *  `GLASS.wipeFrac` ширины экрана быстрее `GLASS.wipeTime` с; разворот пальца начинает следующий мах —
- *  туда-обратно = два маха. Медленное ведение (прицел `finger`) махом не считается. */
+/** Одно касание: махи по горизонтали (протирка) — в любом месте сцены. Мах — сдвиг пальца не меньше
+ *  `GLASS.wipeFrac` ширины экрана за последние `GLASS.wipeTime` с (скользящее окно: задержка перед
+ *  махом и медленный разгон не мешают); разворот пальца (обратный ход больше `GLASS.turnFrac`) начинает
+ *  следующий мах — туда-обратно = два маха; дрожь меньше этого проход не обрывает. Медленное ведение
+ *  (прицел `finger`) махом не считается. */
 class Stroke {
-  /** Начало текущего прохода: x и время. */
-  private fromX: number
-  private fromT: number
-  private lastX: number
+  /** Отсчёты текущего прохода (x, время) — не старше `GLASS.wipeTime`, плюс крайняя точка. */
+  private pass: { x: number; t: number }[]
+  /** Крайняя точка прохода по направлению `dir` — откуда начнётся следующий после разворота. */
+  private peak: { x: number; t: number }
   private dir = 0
   private wiped = false
   constructor(x0: number, t: number) {
-    this.fromX = x0
-    this.fromT = t
-    this.lastX = x0
+    this.peak = { x: x0, t }
+    this.pass = [this.peak]
   }
   /** Палец сдвинулся; `true` — засчитан новый мах. */
   move(x: number, t: number, w: number): boolean {
-    const d = x - this.lastX
-    const dir = Math.sign(d)
-    if (dir !== 0 && dir !== this.dir) {
-      // разворот (или первый сдвиг) — новый проход отсюда
-      this.dir = dir
-      this.fromX = this.lastX
-      this.fromT = t
+    const turn = GLASS.turnFrac * w
+    const s = { x, t }
+    if (this.dir === 0) {
+      const d = x - this.pass[0].x
+      // направление ещё не ясно — крайняя точка идёт за пальцем
+      if (Math.abs(d) > turn) this.dir = Math.sign(d)
+      this.peak = s
+    } else if ((x - this.peak.x) * this.dir >= 0) {
+      this.peak = s
+    } else if ((this.peak.x - x) * this.dir > turn) {
+      // разворот — новый проход от крайней точки
+      this.dir = -this.dir
+      this.pass = [this.peak]
+      this.peak = s
       this.wiped = false
     }
-    this.lastX = x
-    if (this.wiped || t - this.fromT > GLASS.wipeTime) return false
-    if (Math.abs(x - this.fromX) < GLASS.wipeFrac * w) return false
-    this.wiped = true
-    return true
+    this.pass.push(s)
+    while (this.pass.length > 1 && t - this.pass[0].t > GLASS.wipeTime) this.pass.shift()
+    if (this.wiped) return false
+    const need = GLASS.wipeFrac * w
+    for (const p of this.pass) {
+      if (t - p.t > GLASS.wipeTime) continue
+      if (Math.abs(x - p.x) >= need) {
+        this.wiped = true
+        return true
+      }
+    }
+    return false
   }
 }
 
@@ -378,7 +413,14 @@ class Stroke {
  *  пятно за `FINGER.blend` с плавно переходит от точки пальца к наклону. Наклон читается каждый кадр. */
 class LiveSource implements AimSource {
   kind: InputKind = "finger"
-  private tiltOn = false
+  /** Наклон читается всегда, когда датчик включён (или подставной), — без своего флага «включён»: флаг
+   *  мог остаться `false`, когда датчик включился позже (resume, разрешение после отказа), и наклон
+   *  пропадал до перезапуска. Был включён в прошлом кадре — заговорил заново → свежий «ноль». */
+  private wasOn = false
+  /** с до следующей попытки включить выключенный датчик (`TILT.retry`). */
+  private retryIn = 0
+  /** Последнее записанное в лог состояние датчика — `[evt] tilt on|off` только на смену. */
+  private logged: boolean | null = null
   /** с без данных наклона. */
   private sinceTilt = Infinity
   /** с с тех пор, как наклон снова повёл пятно, — ход перехода от пальца. */
@@ -391,18 +433,28 @@ class LiveSource implements AimSource {
     private readonly finger: FingerSource,
   ) {
     finger.onTouch = () => {
-      // на вебе разрешение датчика дают только по жесту — пробуем ещё раз на касании
-      if (!this.tiltOn && device.motion.available && !device.motion.enabled) void this.startTilt()
+      // на вебе разрешение датчика дают только по жесту — пробуем ещё раз на каждом касании
+      if (this.needsStart()) void this.startTilt()
     }
+  }
+  private needsStart(): boolean {
+    return !this.tilt.faked && device.motion.available && !device.motion.enabled
   }
   private async startTilt(): Promise<void> {
     if (this.starting) return
     this.starting = true
     const m = device.motion
-    const ok = await this.tilt.start()
-    this.starting = false
-    this.tiltOn = ok
-    evt("tilt", ok ? "on" : "off", "available=" + m.available, "enabled=" + m.enabled)
+    let ok = false
+    try {
+      ok = await this.tilt.start()
+    } finally {
+      // и при ошибке: иначе `starting` навсегда `true` и попыток больше нет
+      this.starting = false
+    }
+    if (ok !== this.logged) {
+      this.logged = ok
+      evt("tilt", ok ? "on" : "off", "available=" + m.available, "enabled=" + m.enabled)
+    }
   }
   async start(): Promise<boolean> {
     await this.finger.start()
@@ -412,12 +464,31 @@ class LiveSource implements AimSource {
   /** Тесты: подставной наклон вместо датчика (`KeyT`). */
   fakeTilt(): void {
     this.tilt.fakeOn()
-    this.tiltOn = true
     evt("tilt", "on", "fake")
+  }
+  /** Тесты: подставной телефон плашмя / поднят (`KeyY`). */
+  fakeFlat(): void {
+    this.tilt.fakeFlat()
+  }
+  /** Сторож наклона, каждый кадр: датчик есть, но выключен — снова включаем (раз в `TILT.retry` с);
+   *  заговорил после молчания — свежий «ноль». Так наклон нельзя потерять: ни отказ на старте, ни
+   *  остановка ОС, ни ошибка `start()` не оставляют его выключенным. */
+  private watch(dt: number): boolean {
+    const on = this.tilt.faked || device.motion.enabled
+    if (on && !this.wasOn && !this.tilt.faked) this.tilt.recenter()
+    this.wasOn = on
+    if (!on && this.needsStart()) {
+      this.retryIn -= dt
+      if (this.retryIn <= 0) {
+        this.retryIn = TILT.retry
+        void this.startTilt()
+      }
+    }
+    return on
   }
   read(dt: number): Aim | null {
     this.finger.tick(dt)
-    const t = this.tiltOn ? this.tilt.read(dt) : null
+    const t = this.watch(dt) ? this.tilt.read(dt) : null
     const f = this.finger.read()
     this.sinceTilt = t ? 0 : this.sinceTilt + dt
     if (this.sinceTilt > FINGER.silent) {
@@ -555,6 +626,10 @@ export class Input extends System<"input"> {
       // тесты: подставной наклон вместо датчика (`FAKE_TILT`), в headless его нет
       if (code === "KeyT" && this.liveSource instanceof LiveSource) {
         this.liveSource.fakeTilt()
+        return
+      }
+      if (code === "KeyY" && this.liveSource instanceof LiveSource) {
+        this.liveSource.fakeFlat()
         return
       }
       const m = /^Digit(\d)$/.exec(code)

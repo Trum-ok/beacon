@@ -14,6 +14,12 @@
     { "drag": { "x": 600, "y": 120 }, "to": { "x": 780, "y": 120 }, "ms": 1600, "expect": { "log": "[evt] spot x=-2" } },
     { "key": "Escape", "ms": 16, "expect": { "log": "[evt] pause menu", "text": "Ночь ждёт" } },
     { "frames": 200, "screenshot": "tilt-paused.png" },
-    { "tap": "continue", "expect": { "log": "[evt] spot held moved=0.0" } }
+    { "tap": "continue", "expect": { "log": "[evt] spot held moved=0.0" } },
+    { "key": "KeyY", "ms": 16, "expect": { "log": "[evt] tilt fake flat" } },
+    { "frames": 90 },
+    { "drag": { "x": 422, "y": 250 }, "to": { "x": 150, "y": 250 }, "ms": 1500, "expect": { "log": "[evt] spot x=-24.1 z=-38.7" } },
+    { "key": "KeyY", "ms": 16, "expect": { "log": "[evt] tilt fake up" } },
+    { "frames": 10, "expect": { "log": "[evt] tilt zero n=2" } },
+    { "frames": 60, "expect": { "log": "[evt] spot x=0.0 z=-48.5" } }
   ]
 }
