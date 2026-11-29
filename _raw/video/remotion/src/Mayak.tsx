@@ -114,10 +114,15 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
   const lampX = (sx0 + sx1) / 2
   const lampY = sy1 - 4
   const a = rise(f, 0, 14)
-  const left = Math.min(1, Math.max(0, -dyaw * 1.2))
-  const right = Math.min(1, Math.max(0, dyaw * 1.2))
-  const up = Math.min(1, Math.max(0, dpitch * 1.2))
-  const down = Math.min(1, Math.max(0, -dpitch * 1.2))
+  // стрелка зажигается плавно: ниже 0,03°/кадр — тусклая, к 0,15°/кадр — полная (smoothstep)
+  const lit = (s: number) => {
+    const t = Math.min(1, Math.max(0, (s - 0.03) / 0.12))
+    return t * t * (3 - 2 * t)
+  }
+  const left = lit(-dyaw)
+  const right = lit(dyaw)
+  const up = lit(dpitch)
+  const down = lit(-dpitch)
   // Дуги и стрелки — непрозрачные цвета (тусклый янтарь → яркий), без opacity: на стыке дуги и наконечника
   // прозрачности не складываются.
   const arrow = (k: number) => interpolateColors(k, [0, 1], [ARC_DIM, ARC_LIT])
@@ -209,8 +214,10 @@ const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: nu
 const PhoneFor: React.FC<{ list?: Aim[]; f: number; h: number; gain?: number }> = ({ list, f, h, gain = 1 }) => {
   const a = aimAt(list, f)
   if (!a) return null
-  const b = aimAt(list, f - 6) ?? a
-  return <PhoneDemo yaw={a[0]} pitch={a[1]} dyaw={(a[0] - b[0]) / 3} dpitch={(a[1] - b[1]) / 2} f={f} h={h} gain={gain} />
+  // скорость — по окну ±8 кадров (°/кадр), не по соседним: на мелкой дрожи стрелки не мигают
+  const b = aimAt(list, f - 8) ?? a
+  const c = aimAt(list, f + 8) ?? a
+  return <PhoneDemo yaw={a[0]} pitch={a[1]} dyaw={(c[0] - b[0]) / 16} dpitch={(c[1] - b[1]) / 16} f={f} h={h} gain={gain} />
 }
 
 /** Касание рукояти: след жеста и палец на последней точке (пиксели игры → кадр ролика). */
@@ -382,8 +389,7 @@ const CardView: React.FC<{ s: Card; f: number; w: number; h: number }> = ({ s, f
   <AbsoluteFill style={{ background: C.bg, opacity: rise(f, 0, 20) }}>
     {s.bg ? <Game src={s.bg} w={w} h={h} /> : null}
     <div style={{ position: "absolute", left: 0, right: 0, top: h * 0.64, textAlign: "center", opacity: rise(f, 18, 18) }}>
-      <div style={{ color: C.amber, fontSize: 46, letterSpacing: 10 }}>НОЧЬ У ЗАЛИВА</div>
-      <div style={{ color: C.paper, fontSize: 48, marginTop: 22, textShadow: "0 3px 18px rgba(0,0,0,0.75)" }}>Поворачивай телефон — луч пойдёт следом</div>
+      <div style={{ color: C.paper, fontSize: 64, fontWeight: 700, letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.75)" }}>Посвети им домой</div>
       <div style={{ color: C.muted, fontSize: 34, marginTop: 18 }}>Сделано на LeCodes · в LeStore</div>
     </div>
   </AbsoluteFill>

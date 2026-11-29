@@ -11,6 +11,7 @@
 """
 import bisect
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -50,6 +51,7 @@ STORY_LAST = "Ты — смотритель маяка"
 SWEEP = [(0, -0.75, 0.85), (90, -0.7, 0.8), (330, -0.25, 0.15), (560, 0.18, -0.5), (900, 0.2, -0.52)]
 YAW_U, PITCH_V = 25.0, 15.0  # TILT.rangeSide / rangeUp в src/core/controls.ts
 PHONE_GAIN = 3.2  # в игровых клипах телефон наклоняется заметнее, чем в игре (наклон должен читаться)
+PHONE_SIGMA = 7.0  # сглаживание телефона, кадров ролика (30 к/с)
 DAWN_BG = "d-dawn-0144.png"  # утро: маяк, деревня и гавань с кораблями — фон записок
 XF = 12  # кадров ролика на плавный стык пролётов
 WEATHER = [
@@ -124,6 +126,26 @@ def main() -> None:
     loops: list[dict] = []
     titles: list[dict] = []
     at = 0
+
+    def smooth(ph: list, sigma: float = PHONE_SIGMA) -> list:
+        """Гауссово сглаживание наклонов по кадрам ролика: в игре и в сценарии наклон идёт ступеньками
+        (стоит несколько кадров, потом скачок) — телефон на иллюстрации дёргался, стрелки мигали."""
+        r = int(sigma * 3)
+        ker = [math.exp(-(k * k) / (2 * sigma * sigma)) for k in range(-r, r + 1)]
+        out = []
+        for i, a in enumerate(ph):
+            if a is None:
+                out.append(None)
+                continue
+            acc, wsum = [0.0, 0.0], 0.0
+            for k, wk in zip(range(-r, r + 1), ker):
+                b = ph[min(len(ph) - 1, max(0, i + k))]
+                if b is None:
+                    continue
+                acc = [acc[j] + b[j] * wk for j in range(2)]
+                wsum += wk
+            out.append([round(acc[j] / wsum, 3) for j in range(2)])
+        return out
 
     def take(files: list[str], length: int, speed: float = 1.0) -> list[str]:
         return [files[min(len(files) - 1, int(i * speed * RATE / FPS))] for i in range(length)]
@@ -200,7 +222,7 @@ def main() -> None:
     n = rt(len(xs))
     ex = {"t": "explain", "at": at, "len": n, "frames": take(xs, n), "lines": LINES,
           "logo": {"src": "bridge/" + load[-1], "crop": list(LOGO_CROP)},
-          "phone": [sweep_aim_f(app_at(xw["app"], i)) for i in range(n)]}
+          "phone": smooth([sweep_aim_f(app_at(xw["app"], i)) for i in range(n)])}
     segs.append(ex)
     loops.append({"from": at, "to": at + ex["len"], "file": snd("ambient-sea"), "volume": vol("ambient-sea") * 0.7})
     at += ex["len"]
@@ -282,8 +304,8 @@ def main() -> None:
             got = [a for a in ph if a]
             mid = [sum(a[j] for a in got) / len(got) for j in range(2)] if got else [0.0, 0.0]
             lim = (YAW_U, PITCH_V)
-            s["phone"] = [[round(max(-lim[j], min(lim[j], mid[j] + (a[j] - mid[j]) * PHONE_GAIN)), 3) for j in range(2)]
-                          if a else None for a in ph]
+            s["phone"] = smooth([[round(max(-lim[j], min(lim[j], mid[j] + (a[j] - mid[j]) * PHONE_GAIN)), 3) for j in range(2)]
+                                 if a else None for a in ph])
         if name == "g-crank":
             tc = touches_for(w["app"])
             s["touch"] = [tc[i] for i in idx]
