@@ -44,7 +44,11 @@ const WATER = {
 
 /** Шейдер моря (`assets/shaders/water.mat`): во сколько раз круче настоящего склона нормаль большой волны —
  *  мягче, чем у lit (`WATER.normalGain`): там волну читает только свет, здесь ещё рябь и отражение неба. */
-const SEA = { normalGain: 1.3 }
+const SEA = {
+  normalGain: 1.3,
+  /** Сила света пятна луча в воде (`lampFx.y`): тёплый рассеянный слой и золотые искры на склонах ряби. */
+  beamGain: 1,
+}
 
 /** Дождь: три системы частиц — у камеры, в луче, над заливом. Частота — частиц/с при `rain` = 1. */
 const RAIN = {
@@ -770,6 +774,8 @@ export class Weather extends System<"weather"> {
     m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit * s.power])
     m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
     m.set("misc", [w.wind, Math.max(0, Math.min(1, this.flashNow)), w.fog, w.rain])
+    // свет пятна в воде: в тумане, дождь и шторм мягче и шире (рассеяние), сила — `SEA.beamGain`
+    m.set("lampFx", [Math.max(0, Math.min(1, Math.max(w.fog, 0.8 * w.rain, 0.7 * w.wind))), SEA.beamGain, 0, 0])
     // рассвет — как палитра, за `ATMOS_EASE` с; новая ночь — сразу 0 (атмосфера тоже прыгает в «тихо»)
     const dawn = phase.value === "dawn" || stage.value === "dawn" ? 1 : 0
     const dt = clock.dt > 0 ? clock.dt : 1 / 60
