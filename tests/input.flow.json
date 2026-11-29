@@ -17,7 +17,7 @@
     { "key": "Digit0", "ms": 20 },
     { "drag": { "x": 100, "y": 200 }, "to": { "x": 700, "y": 200 }, "ms": 150, "expect": { "log": "[evt] wipe n=3" } },
     { "drag": { "x": 12, "y": 200 }, "to": { "x": 142, "y": 200 }, "ms": 120, "expect": { "log": "[evt] wipe n=4" } },
-    { "drag": { "x": 832, "y": 120 }, "to": { "x": 702, "y": 120 }, "ms": 120, "expect": { "log": "[evt] wipe n=5" } },
+    { "drag": { "x": 832, "y": 120 }, "to": { "x": 752, "y": 120 }, "ms": 120, "expect": { "log": "[evt] wipe n=5" } },
     { "drag": { "x": 422, "y": 300 }, "to": { "x": 422, "y": 0 }, "ms": 300, "expect": { "log": "[evt] spot x=0.0 z=-80.0" }, "screenshot": "input.png" }
   ]
 }
