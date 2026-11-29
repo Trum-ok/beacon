@@ -112,8 +112,6 @@ const MOLE = {
   /** Сколько пролётов от берега — каменный корень (`quay_wall_straight`, песчаник причала), м — его ширина. */
   stoneRoot: 2,
   rootWidth: 2,
-  /** Масштаб буя у ворот (модель 1,5 м). */
-  buoy: 1.6,
   /** Фонарь входа на конце мола: масштаб столба (`lamp_post` 2,16 м), м от конца мола. */
   post: 1.25,
   postIn: 0.45,
@@ -192,8 +190,8 @@ const BREAK = {
   sideSpray: 0.45,
 }
 
-/** Точка гавани, о которую бьётся волна: конец мола у ворот, бок мола со стороны моря, буй. */
-type Breaker = { x: number; z: number; r: number; kind: "head" | "side" | "buoy" | "shore"; out: number; crest: Crest; n: number }
+/** Точка гавани, о которую бьётся волна: конец мола у ворот, бок мола со стороны моря, берег. */
+type Breaker = { x: number; z: number; r: number; kind: "head" | "side" | "shore"; out: number; crest: Crest; n: number }
 
 /** Прибой о ближний берег (#132): точки по урезу (x; причал x ≈ −1,5…13,5 пропущен — там его лицо за
  *  молами), м мористее уреза; брызги о берег — с ветра `spray`, через раз. Пена-кромка — `nearshore.ts`. */
@@ -294,7 +292,6 @@ export class Bay extends System<"bay"> {
     const deck = kit(Model.load(asset("../../assets/models/dock_straight.glb")))
     const deckEnd = kit(Model.load(asset("../../assets/models/dock_end.glb")))
     const piling = kit(Model.load(asset("../../assets/models/dock_piling.glb")))
-    const buoy = kit(Model.load(asset("../../assets/models/buoy_channel.glb")))
     const post = kit(Model.load(asset("../../assets/models/lamp_post.glb")))
     const bollard = kit(Model.load(asset("../../assets/models/bollard.glb")))
     const glowTex = glowTexture()
@@ -322,13 +319,11 @@ export class Bay extends System<"bay"> {
         if (i >= n - MOLE.stoneRoot) put(wall, "harbor-mole-root", [x, MOLE.y, z], [len / n / 2.04, 1, MOLE.rootWidth / 2.44], 90, quayStone)
         else put(i === 0 ? deckEnd : deck, "harbor-mole", [x, MOLE.deckY, z], [MOLE.width / 1.6, 1, len / n / 2], i === 0 ? 180 : 0)
       }
-      // буй у конца мола, фонарь входа на самом конце: огонь, ореол и пятно на воде — ворота видно издалека
-      put(buoy, "harbor-buoy", [x + side * 0.4, 0, HARBOR.z - 0.9], [MOLE.buoy, MOLE.buoy, MOLE.buoy])
-      // прибой: конец мола со стороны моря, сваи по наружному боку, буй
+      // фонарь входа на самом конце мола: огонь, ореол и пятно на воде — ворота видно издалека
+      // прибой: конец мола со стороны моря, сваи по наружному боку
       this.breakers.push({ x, z: HARBOR.z - 0.3, r: 0.8, kind: "head", out: 0, crest: crestState(), n: 0 })
       for (let i = 0; i < n; i++)
         this.breakers.push({ x: x + side * ((i >= n - MOLE.stoneRoot ? MOLE.rootWidth : MOLE.width) / 2 + 0.15), z: HARBOR.z + ((i + 0.5) * len) / n, r: 0.45, kind: "side", out: side, crest: crestState(), n: 0 })
-      this.breakers.push({ x: x + side * 0.4, z: HARBOR.z - 0.9, r: 0.45, kind: "buoy", out: 0, crest: crestState(), n: 0 })
       const pz = HARBOR.z + MOLE.postIn
       put(post, "harbor-gate-post", [x, top, pz], [MOLE.post, MOLE.post, MOLE.post])
       const color = side < 0 ? LOOK.lampRed : LOOK.lampGreen
@@ -538,7 +533,7 @@ export class Bay extends System<"bay"> {
       v.foam.visible = fa >= 1
       v.foam.material.color = "#ffffff" + hex2(fa)
     })
-    // гавань: волна бьётся о концы молов, сваи наружных боков и буи — пена у основания, о мол — брызги
+    // гавань: волна бьётся о концы молов и сваи наружных боков — пена у основания, о мол — брызги
     for (const b of this.breakers) {
       const wy = waveAt(b.x, b.z, tw, wind, foamWave).y
       const hit = crestHit(b.crest, wy, tw, gap)
@@ -546,8 +541,7 @@ export class Bay extends System<"bay"> {
       const lit = Math.hypot(b.x - s.x, b.z - s.z) < R + b.r + 1
       const p = wind * (0.65 + 0.35 * hit)
       b.n++
-      if (b.kind === "buoy") surf.ring(b.x, b.z, 0.3, 0.8 + 0.5 * p, lit)
-      else if (b.kind === "shore") {
+      if (b.kind === "shore") {
         // накат на берег: пена расползается по урезу, в ветер — брызги вверх-к морю
         surf.ring(b.x, b.z, 0.8, 2 + 1.6 * p, lit)
         if (wind > SHORE_SURF.spray && b.n % 2 === 0) surf.burst(b.x, wy, b.z + 0.4, 0.6, Math.round(2 + 6 * p), 1.4 + 3 * p, 0.6 + 1 * p, SURF.drop * (0.6 + 0.5 * p), lit, 0, -1, 0.5)
