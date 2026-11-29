@@ -79,7 +79,8 @@ def main() -> None:
     b_shots, b_events = parse(OUT / "bridge.log")
     load = sorted(p.name for p in (OUT / "bridge").glob("l*.png"))
     bridge = sorted(p.name for p in (OUT / "bridge").glob("b*.png"))
-    est = sorted(p.name for p in (OUT / "bridge").glob("e*.png"))  # общий план к фонарю, 15 снимков/с
+    # общий план к фонарю, 15 снимков/с; последние кадры — камера влетает в засвет фонаря, режем
+    est = sorted(p.name for p in (OUT / "bridge").glob("e*.png"))[:69]
     b_app = b_shots[len(load):len(load) + len(bridge)]
     t_shots, t_events = parse(OUT / "trailer.log")
     wins = json.loads((OUT / "trailer.windows.json").read_text())
