@@ -21,7 +21,8 @@
     { "tap": "start", "expect": { "log": "[evt] night", "notNode": "start" } },
     { "frames": 360, "expect": { "log": "[evt] intro boat harbor" } },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
-    { "frames": 200, "expect": { "log": "[evt] dawn saved=", "node": "again" } },
+    { "frames": 200, "expect": { "log": "[evt] dawn saved=" } },
+    { "frames": 540, "expect": { "log": "[evt] finale land", "node": "again" } },
     { "tap": "again", "expect": { "log": "[evt] stage calm", "notNode": "intro" } },
     { "frames": 2, "expect": { "notNode": "start" } }
   ]

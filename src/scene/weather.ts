@@ -432,7 +432,9 @@ export class Weather extends System<"weather"> {
     // удар: `peakFrames` кадров вспышка держится на силе удара (в ядре `flash` гаснет с первого кадра)
     this.flashNow = this.peak > 0 ? Math.max(flash.value, this.strikePower) : flash.value
     this.seaFrame()
-    this.rain(w.rain, w.wind)
+    // рассвет (`phase` = `dawn`) — ясно: ядро замирает с погодой последнего кадра ночи, и если ночь кончилась
+    // раньше таймера (все в гавани), в `weather.rain` остаётся хвост дождя — над пейзажем итога шёл дождь (#170)
+    this.rain(ph === "dawn" ? 0 : w.rain, w.wind)
     this.atmosphere()
     this.lightning(this.flashNow)
     if (this.peak > 0) this.peak--

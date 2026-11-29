@@ -17,7 +17,7 @@
     { "frames": 1, "expect": { "log": "[evt] lightning" } },
     { "frames": 1, "expect": { "log": "[evt] stage dawn" } },
     { "frames": 1, "expect": { "log": "[evt] dawn saved=", "text": "спасено " } },
-    { "frames": 30, "expect": { "node": "again", "notNode": "hud-docked" }, "screenshot": "night-dawn.png" },
+    { "frames": 540, "expect": { "log": "[evt] finale land", "node": "again", "notNode": "hud-docked" }, "screenshot": "night-dawn.png" },
     { "tap": "again", "expect": { "log": "[evt] night" } },
     { "frames": 2, "expect": { "node": "hud-docked", "notText": "спасено " } }
   ]

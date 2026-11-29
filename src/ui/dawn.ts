@@ -4,8 +4,8 @@
 // событий корабля (`ui/shiplog.ts`), телеграмма, изредка рисунок юнги. Листают ярлыком «›» на краю стопки или
 // свайпом влево: лист уходит под низ стопки, `page`. Внизу — «Ещё ночь» → `startNight()` с новым сидом и тише
 // «Записки на стену». Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только
-// счёт; села (`landscape`) и записки пришли — слева проявляются тёплая вуаль, стопка и кнопки, правая половина —
-// чистый пейзаж.
+// счёт (стопки, вуали и кнопок до того нет и в раскладке — `display`); села (`landscape`) и записки пришли —
+// слева разом проявляются тёплая вуаль, стопка и кнопки, правая половина — чистый пейзаж.
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { best, dawnNotes, phase, portrait, report } from "../core/state"
@@ -111,6 +111,11 @@ export const mountDawn = (scene: Scene): void => {
   installShipLog()
   const saved = () => report.value?.ships.filter((s) => s.outcome === "docked").length ?? 0
   const of = () => report.value?.ships.length ?? 0
+  // стопка, ярлык и кнопки до проявления не просто прозрачны, а скрыты (`display`; место в раскладке держат
+  // их рамки): прозрачность ведёт `Timeline`, и на телефоне журнал смотрителя бывал виден уже в начале
+  // пролёта (#170). Проявляются все разом — когда камера села и записки пришли
+  const shown = signal(false)
+  const onShown = () => (shown.value ? "flex" : "none")
 
   // ── стопка: обложка — журнал смотрителя, под ней записки в порядке `pickOrder` ──
   type Note = NonNullable<typeof dawnNotes.value>["notes"][number]
@@ -238,11 +243,13 @@ export const mountDawn = (scene: Scene): void => {
     .onClick(() => turn())
   const rail = UIColumn(count, tab).style({
     width: TAB_W, flexShrink: 0, alignItems: "center", justifyContent: "center",
-    opacity: () => (total() > 1 ? 1 : 0), pointerEvents: () => (total() > 1 ? "all" : "none"),
+    opacity: () => (total() > 1 ? 1 : 0), pointerEvents: () => (total() > 1 ? "all" : "none"), display: onShown,
   })
 
   const stack = UIRow(
-    UIBox(stackInner, flying).named("dawn-stack").style({ position: "relative", flex: 1, minWidth: 0, alignSelf: "stretch", mr: 16, mb: 14 }),
+    UIBox(UIBox(stackInner, flying).named("dawn-stack").style({ ...fill, display: onShown })).style({
+      position: "relative", flex: 1, minWidth: 0, alignSelf: "stretch", mr: 16, mb: 14,
+    }),
     rail,
   ).style({
     alignSelf: "stretch", mt: 10, flexShrink: 1, minHeight: 120,
@@ -269,6 +276,7 @@ export const mountDawn = (scene: Scene): void => {
     .named("again")
     .style({
       ...inkButton(true),
+      display: onShown,
       bgColor: () => (atLast() ? "rgba(242,184,75,0.62)" : "rgba(242,184,75,0.22)"),
       boxShadow: () => (atLast() ? "0 0 16px 4px rgba(242,184,75,0.75)" : "0 0 0px 0px rgba(242,184,75,0)"),
     })
@@ -322,11 +330,11 @@ export const mountDawn = (scene: Scene): void => {
   })
   const pinWrap = UIBox(pin, paper).style({
     ml: 18,
-    display: () => (hasNotes() || (!dawnNotes.value && saved() > 0) ? "flex" : "none"),
+    display: () => (shown.value && (hasNotes() || (!dawnNotes.value && saved() > 0)) ? "flex" : "none"),
   })
 
   // стопка и кнопки — после посадки камеры; счёт — сразу
-  const after = UIColumn(stack, UIRow(again, pinWrap).style({ mt: 12, alignItems: "center", flexShrink: 0 }))
+  const after = UIColumn(stack, UIRow(again, pinWrap).style({ mt: 12, minHeight: 44, alignItems: "center", flexShrink: 0 }))
     .style({ alignSelf: "stretch", flexShrink: 1, minHeight: 0 })
 
   // слева — итог (под ним тёплая вуаль), правая половина — пейзаж с маяком (`scene/finale.ts`). Колонка — во
@@ -337,7 +345,7 @@ export const mountDawn = (scene: Scene): void => {
   })
   // под колонкой — плотная бумага, к середине кадра быстро сходит на нет: правая половина — чистый пейзаж
   const veil = UIColumn().style({
-    position: "absolute", top: 0, bottom: 0, left: 0, right: 0,
+    position: "absolute", top: 0, bottom: 0, left: 0, right: 0, display: onShown,
     bgGradient: () =>
       portrait.value
         ? "linear-gradient(to bottom, rgba(246,236,214,0.92), rgba(244,230,206,0.88))"
@@ -369,6 +377,7 @@ export const mountDawn = (scene: Scene): void => {
     landed.value = false
     graceOver.value = false
     revealed = false
+    shown.value = false
     grace.cancel()
     showRest.cancel()
     for (const x of [after, veil]) x.style.opacity = 0
@@ -380,9 +389,14 @@ export const mountDawn = (scene: Scene): void => {
   })
   // стопка проявляется, когда камера села И записки пришли: иначе сначала была одна обложка с заготовкой,
   // а через миг резко появлялись листы под ней, счётчик и другой текст журнала
+  // сигналы читаются до проверки `revealed`: effect следит только за тем, что прочёл в последний раз, и с
+  // `revealed ||` первым после первой ночи не следил ни за чем — со второй ночи стопка не появлялась (#170)
   effect(() => {
-    if (revealed || !landed.value || (!dawnNotes.value && !graceOver.value)) return
+    const ready = landed.value && (!!dawnNotes.value || graceOver.value)
+    if (revealed || !ready) return
     revealed = true
+    for (const x of [after, veil]) x.style.opacity = 0
+    shown.value = true
     showRest.play()
   })
 
