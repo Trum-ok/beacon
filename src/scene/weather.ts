@@ -49,6 +49,11 @@ const SEA = {
   normalGain: 1.3,
   /** Сила света пятна луча в воде (`lampFx.y`): тёплый рассеянный слой и золотые искры на склонах ряби. */
   beamGain: 1,
+  /** Шейдер не загрузился — столько попыток всего, пауза перед N-й — `retryMs × (N − 1)` мс. */
+  tries: 3,
+  retryMs: 1500,
+  /** Запасной `Material.lit` (шейдер не загрузился): не зеркало — при 0,38 гладь отражала небо ровным листом. */
+  litRoughness: 0.6,
 }
 
 /** Дождь: три системы частиц — у камеры, в луче, над заливом. Частота — частиц/с при `rain` = 1. */
@@ -723,25 +728,83 @@ export class Weather extends System<"weather"> {
     this.fillWater(0, 0)
     this.water = Mesh.from(this.geo, {
       name: "water",
-      material: Material.lit({ color: WATER_COLOR, roughness: 0.38 }),
+      material: this.litSea(),
       castShadows: false,
     })
     this.water.culling = false
-    // море — свой шейдер; не загрузился (хост без .mat, ошибка сборки) — остаётся lit, игра та же
-    Material.load(asset("../../assets/shaders/water.mat")).then(
-      (m) => {
-        this.sea = m
+    this.loadSea(1)
+  }
+
+  /** Запасной материал моря (шейдер не загрузился): lit по цвету этапа + рябь текстурой — светлые и тёмные
+   *  штрихи поперёк взгляда в UV сетки (сетка-трапеция под кадр, поэтому штрих вдали мельче, как в перспективе).
+   *  Неподвижна, но гладью-зеркалом вода не выглядит; большую волну дают нормали сетки. */
+  private litSea(): Material {
+    let map: Texture | undefined
+    try {
+      const W = 128
+      const H = 256
+      const px = new Uint8Array(W * H * 4)
+      const hash = (x: number, y: number): number => {
+        const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
+        return h - Math.floor(h)
+      }
+      const noise = (x: number, y: number, wx: number): number => {
+        const xi = Math.floor(x)
+        const yi = Math.floor(y)
+        const fx = x - xi
+        const fy = y - yi
+        const ux = fx * fx * (3 - 2 * fx)
+        const uy = fy * fy * (3 - 2 * fy)
+        const h = (a: number, b: number): number => hash(((a % wx) + wx) % wx, b)
+        const top = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * ux
+        const bot = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * ux
+        return top + (bot - top) * uy
+      }
+      for (let j = 0; j < H; j++)
+        for (let i = 0; i < W; i++) {
+          // штрихи вытянуты по x (поперёк взгляда), две октавы; по x шум зациклен — без шва у краёв
+          const n = 0.65 * noise(i / 16, j / 4, W / 16) + 0.35 * noise(i / 8, j / 2, W / 8)
+          const v = Math.round(255 * Math.max(0, Math.min(1, 0.8 + 1.1 * (n - 0.5))))
+          const o = (j * W + i) * 4
+          px[o] = v
+          px[o + 1] = v
+          px[o + 2] = Math.min(255, v + 10)
+          px[o + 3] = 255
+        }
+      map = Texture.fromPixels(W, H, px)
+    } catch (e) {
+      console.warn(`[water] ripple texture failed: ${String(e)}`)
+    }
+    return Material.lit({ color: WATER_COLOR, roughness: SEA.litRoughness, map })
+  }
+
+  /** Море — свой шейдер; пока не загрузился и если не загрузился (хост без .mat, ошибка сборки) — lit (без ряби:
+   *  волну читают только нормали сетки), игра та же. Отказ — `[evt] water lit <ошибка> try=N` + console.warn и
+   *  повтор через `SEA.retryMs` (на телефоне первый запуск после обновления иногда не отдавал шейдер — вода
+   *  оставалась гладкой до перезапуска). Настроить загруженный — в try: ошибка в `set` не оставит полу-шейдер. */
+  private loadSea(attempt: number): void {
+    const fail = (e: unknown): void => {
+      const why = String(e).slice(0, 80).replace(/\s+/g, "_")
+      console.warn(`[water] shader load failed (try ${attempt}/${SEA.tries}): ${String(e)}`)
+      evt("water", "lit", why, `try=${attempt}`)
+      if (attempt < SEA.tries) setTimeout(() => this.loadSea(attempt + 1), SEA.retryMs * attempt)
+    }
+    Material.load(asset("../../assets/shaders/water.mat")).then((m) => {
+      try {
         m.set("wkx", WAVE_SHAPE.kx)
         m.set("wkz", WAVE_SHAPE.kz)
         m.set("wa", WAVE_SHAPE.A)
-        this.water.material = m
+        this.sea = m
         this.seaColors()
         this.seaWave(waveTime())
         this.seaFrame()
-        evt("water", "shader")
-      },
-      (e) => evt("water", "lit", String(e).slice(0, 80).replace(/\s+/g, "_")),
-    )
+        this.water.material = m
+        evt("water", "shader", `try=${attempt}`)
+      } catch (e) {
+        this.sea = null
+        fail(e)
+      }
+    }, fail)
   }
 
   /** Цвета моря — атмосфера этапа (sRGB 0…1); зовётся из `applyAtmos` раз в `ATMOS_EVERY` кадров. */
