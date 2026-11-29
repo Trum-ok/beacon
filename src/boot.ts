@@ -44,6 +44,11 @@ import { onKeyDown } from "./device/keys"
 const videoUiKey = (scene: Scene): void => {
   let off: UIWidget[] | null = null
   onKeyDown((code) => {
+    if (code === "F8") {
+      VIDEO.outside = !VIDEO.outside
+      evt("video", "outside", VIDEO.outside ? "on" : "off")
+      return
+    }
     if (code !== "F7") return
     if (off) {
       scene.widgets.append(...off)

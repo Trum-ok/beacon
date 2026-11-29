@@ -7,6 +7,8 @@ import { SCRIPTS } from "../src/device/input"
 import { TRAILER_AIM, TRAILER_SEED } from "./trailer-night"
 
 VIDEO.quiet = true
+VIDEO.dark = true
+VIDEO.wreck = true
 const video = SCRIPTS.find((s) => s.name === "video")
 SCRIPTS.push({
   name: "trailer",
