@@ -357,6 +357,7 @@ export class Intro extends System<"intro"> {
   private gullPath: V3[] = []
   private beats = new Set<string>()
   private done = false
+  private wasOutside = false
   private warmed = false
   private prepared = false
   private startedAt = 0
@@ -1065,6 +1066,15 @@ export class Intro extends System<"intro"> {
   private after(): void {
     // ролик (#103): камера ролика снаружи (F8) — берег, остров и башня видны, как в прологе
     this.shore.outside(VIDEO.outside)
+    // камера осмотра после `camera off` остаётся, где кончился пролёт, а игра камеру больше не ставит —
+    // на F8 off возвращаем план ночи из фонарной комнаты
+    if (this.wasOutside && !VIDEO.outside) {
+      const cam = this.scene.camera
+      cam.position = CAMERA.at
+      cam.lookAt(CAMERA.lookAt)
+      setFov(cam, CAMERA.fov)
+    }
+    this.wasOutside = VIDEO.outside
     const dt = Time.dt
     if (this.sail.on) this.sailStep(dt)
     const p = this.perch
