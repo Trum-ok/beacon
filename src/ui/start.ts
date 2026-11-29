@@ -72,8 +72,12 @@ const PICT = {
   cone: svg(36, 68, `<path d="M18 0 L0 68 H36z" fill="${C.amber}" fill-opacity="0.16"/>`),
   spot: svg(40, 12, `<ellipse cx="20" cy="6" rx="19" ry="5.5" fill="${C.amber}" fill-opacity="0.85"/>`),
 }
-/** Такт пиктограммы: телефон ходит, как фонарик (сдвиг, px), поворот конуса и сдвиг пятна (68·tg 18° ≈ 22 px). */
-const TILT = { ms: 1400, phone: 9, cone: 18, spot: 22 }
+/** Такт пиктограммы: телефон ходит, как фонарик (сдвиг, px), пятно — дальше (px). Конус едет с телефоном
+ *  (вершина в его фонаре) и поворачивается ровно на пятно: угол — atan((spot − phone) / 68), длина
+ *  растянута на 1/cos — низ конуса в крайних точках не отрывается от пятна. */
+const TILT = { ms: 1400, phone: 9, spot: 30 }
+const CONE_DEG = (Math.atan((TILT.spot - TILT.phone) / 68) * 180) / Math.PI
+const CONE_K = 1 / Math.cos((CONE_DEG * Math.PI) / 180)
 
 /** Виджеты загрузки, вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
 export const mountStart = (scene: Scene): void => {
@@ -170,7 +174,9 @@ export const mountStart = (scene: Scene): void => {
   const tilt = { duration: TILT.ms, easing: "inOutSine", loop: true } as const
   // не «руль» (rotate): телефон ведут за пятном, как фонарик
   loop(phone, { ...tilt, transform: [`translateX(-${TILT.phone}px)`, `translateX(${TILT.phone}px)`] })
-  loop(cone, { ...tilt, transform: [`rotate(${TILT.cone}deg)`, `rotate(-${TILT.cone}deg)`] })
+  const coneAt = (s: 1 | -1) =>
+    `translateX(${s * TILT.phone}px) rotate(${(-s * CONE_DEG).toFixed(2)}deg) scaleY(${CONE_K.toFixed(3)})`
+  loop(cone, { ...tilt, transform: [coneAt(-1), coneAt(1)] })
   loop(spot, { ...tilt, transform: [`translateX(-${TILT.spot}px)`, `translateX(${TILT.spot}px)`] })
   const howTo = UIRow(
     UIBox(cone, phone, spot).style({ width: 120, height: 96, mr: 10 }),

@@ -9,9 +9,10 @@ import { bus, evt } from "../core/events"
 import { STAGES } from "../core/night"
 import type { ShipInfo, ShipKind, ShipState } from "../core/report"
 import { clock } from "../core/clock"
-import { daylight, fleet, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
+import { daylight, fleet, glass, lamp, phase, spot, stage, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { fogVeil } from "./world"
+import { waveTime } from "./weather"
 import { Wakes, lightTexture } from "./wakes"
 import { Bows, type Surf, surfOf } from "./surf"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
@@ -1822,7 +1823,9 @@ export class Ships extends System<"ships"> {
    *  гавани, крен разбитого, шлюпка с вёслами. Без узлов ничего не пишем: утонувший и ушедший с причала
    *  отдают их в пул; видимость, материал и масштаб — только при перемене (`Rig.seen`). */
   private draw(): void {
-    const t = nightTime.value
+    // время воды, а не ночи: на рассвете `nightTime` встаёт, вода — нет; по замершему времени пятна
+    // кильватера не таяли (висел «ничей» белый след), а лодки переставали качаться с волной
+    const t = waveTime()
     const wind = weather.value.wind
     boatsNow.length = 0
     this.bows.begin()

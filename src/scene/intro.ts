@@ -315,6 +315,11 @@ const ROCK_TOP: V3 = [ROCK.at[0] + ROCK_GULL[0], ROCK.at[1] + ROCK_GULL[1], ROCK
 
 const wp: WavePoint = { y: 0, pitch: 0, roll: 0 }
 
+/** Своя качка лодки пролога поверх волны (в тихом начале волна почти плоская — лодка шла «по рельсам»):
+ *  крен, дифферент и рыскание — синусы несоразмерных частот (рад и м, `rate` — рад/с), плюс крен в
+ *  поворот (`heel` — рад на рад/с поворота). */
+const SWAY = { roll: 0.075, pitch: 0.035, yaw: 0.03, bob: 0.13, rate: 1.15, heel: 0.15, heelMax: 0.09 }
+
 /** Пролог и проезд камеры на `phase` = `intro`; касание пропускает. Подключает `src/boot.ts` после `Clock`. */
 export class Intro extends System<"intro"> {
   private tl: Animation | null = null
@@ -324,6 +329,8 @@ export class Intro extends System<"intro"> {
   private glow!: Mesh
   private glowQ = -1
   private boat!: Node
+  /** Качка лодки в текущем кадре (`swayAt`). */
+  private sway = { roll: 0, pitch: 0, yaw: 0, dy: 0 }
   private lantern!: Mesh
   /** Рубка изнутри — только в ролике (`VIDEO.bridge`, `bridge.ts`). */
   private bridge: Bridge | null = null
@@ -596,8 +603,10 @@ export class Intro extends System<"intro"> {
     const b = boatAt(ms)
     const h = headingAt(ms)
     waveAt(b[0], b[2], waveTime(), weather.value.wind, wp)
-    this.boat.position = [b[0], wp.y, b[2]]
-    this.boat.eulerAngles = [deg(wp.pitch), deg(h), deg(wp.roll)]
+    this.swayAt(ms)
+    const t = this.sway
+    this.boat.position = [b[0], wp.y + t.dy, b[2]]
+    this.boat.eulerAngles = [deg(wp.pitch + t.pitch), deg(h + t.yaw), deg(wp.roll + t.roll)]
 
     // камера: палуба → за чайкой к фонарю → (под светом) план ночи
     const inside = ms >= FLASH.swap
@@ -857,11 +866,26 @@ export class Intro extends System<"intro"> {
     })
   }
 
+  /** Качка лодки пролога в `ms` (`SWAY`) — в `this.sway`: её ведёт `pose`, огонь на мачте — за ней. */
+  private swayAt(ms: number): void {
+    const w = (ms / 1000) * SWAY.rate
+    const turn = wrapPi(headingAt(ms + 200) - headingAt(ms - 200)) / 0.4
+    const s = this.sway
+    s.roll = SWAY.roll * Math.sin(w) + Math.max(-SWAY.heelMax, Math.min(SWAY.heelMax, SWAY.heel * turn))
+    s.pitch = SWAY.pitch * Math.sin(w * 0.73 + 1.7)
+    s.yaw = SWAY.yaw * Math.sin(w * 0.51 + 0.4)
+    s.dy = SWAY.bob * Math.sin(w * 1.21 + 0.6)
+  }
+
   /** Ореол огня на мачте лодки: лицом к камере; до луча тусклее, когда луч нашёл лодку — ярче. */
   private boatHalo(ms: number, cam: Camera): void {
     const b = boatAt(ms)
     const s = BOAT_LOOK.size
-    const m = onBoat(b[0], b[2], headingAt(ms), MAST_LAMP[2] * s, 0, MAST_LAMP[1] * s + wp.y)
+    // огонь на мачте качается с лодкой: крен уводит его вбок, дифферент — вперёд-назад
+    const t = this.sway
+    const H = MAST_LAMP[1] * s
+    const m = onBoat(b[0], b[2], headingAt(ms) + t.yaw, MAST_LAMP[2] * s + H * Math.sin(wp.pitch + t.pitch),
+      H * Math.sin(wp.roll + t.roll), H * Math.cos(wp.roll + t.roll) + wp.y + t.dy)
     const p = cam.position
     const a = Math.round((ms >= BEAT.found ? BOAT_HALO.lit : BOAT_HALO.dim) * 255)
     const on = this.boat.visible

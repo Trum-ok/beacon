@@ -419,8 +419,8 @@
   тёплым огнём и ореолом сигнала `lanternSignal`/`glowSignal`, ореол ×2,2 на пике), и ещё `FLASH.follow` с
   корабль в состоянии `lit` идёт к пятну, даже когда луч ушёл к другому (`ship <id> lit`; потом, вне луча,
   через `SHIP.memory` — снова `lost`). Тап-вспышки нет (убрана 29.11, `device/README.md`).
-  Перед скалой (`rock.r + SHIP.warnRadius`) — `warn` и `nearMiss`. Качание —
-  `waveAt(x, z, nightTime, weather.wind, out)`. Кадр без аллокаций: записи `boatsNow` из пула (читателям —
+  Перед скалой (`rock.r + SHIP.warnRadius`) — `warn` и `nearMiss`. Качание, кильватер и бурун —
+  по `waveTime()` (`waveAt(x, z, waveTime(), weather.wind, out)`): на рассвете `nightTime` встаёт, вода — нет. Кадр без аллокаций: записи `boatsNow` из пула (читателям —
   только числа и id, ссылки между кадрами не держать), цвет материала пишется только при смене байта
   прозрачности (`tint`), один массив для `position`/`eulerAngles`/`scale`. Единственный писатель `fleet`; лог
   `[evt] ship <id> <состояние> x= z=` (при появлении ещё `name=`), `[evt] warn <id> rock=<i>`, `[evt] call <id>`.
