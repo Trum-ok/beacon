@@ -82,8 +82,8 @@ const MAST_LAMP: V3 = HERO_BOAT.lamp
 /** Ореол огня на мачте лодки: размер, м; альфа тусклого (до луча) и зажжённого. */
 const BOAT_HALO = { size: 1.5, dim: 0.4, lit: 0.7, color: [255, 190, 110] }
 
-/** Скала прямо по курсу лодки (~17 м в 8 с): проступает из тумана, когда пятно ближе `reveal` м, целиком —
- *  ближе 0,6 × `reveal`. */
+/** Скала прямо по курсу лодки (~17 м в 8 с): стоит всё время, тёмная в тумане; свет на неё ложится, когда
+ *  пятно ближе `reveal` м, целиком — ближе 0,6 × `reveal`. */
 const ROCK = { at: [-5.5, 0, -62] as V3, r: 1.8, reveal: 8 }
 
 /** Где на скале сидит чайка (от `ROCK.at`, м: x, высота, z) — на макушке глыбы. */
@@ -621,8 +621,9 @@ export class Intro extends System<"intro"> {
     // скала по курсу: стоит в тумане, в пятне светлеет и проступает (туман редеет — `fogPose`)
     const near = Math.hypot(sx - ROCK.at[0], sz - ROCK.at[2])
     const rv = power * (1 - smooth(ROCK.reveal * 0.6, ROCK.reveal, near))
-    // вне луча скалы (и чайки на ней) нет — только туман: иначе силуэт проступал сквозь клубы
-    this.rock.visible = rv > 0.02
+    // скала всегда на месте — вне луча её прячут темнота (тёмный мокрый камень) и клубы тумана, в пятне
+    // на неё ложится свет; не включается и не выключается
+    this.rock.visible = !inside
     const q = Math.round(rv * 24)
     if (q !== this.stoneQ) {
       this.stoneQ = q
@@ -697,7 +698,7 @@ export class Intro extends System<"intro"> {
   private poseGull(ms: number, inside: boolean, lit: boolean): void {
     const g = this.gull
     if (ms < BEAT.gull) {
-      // сидит на скале; в луче — светлая
+      // сидит на скале — всегда, как и скала; в луче — светлая, вне его — тёмная в тумане
       this.gull.node.visible = this.rock.visible
       this.rockGull(ms, lit)
       return

@@ -83,6 +83,9 @@ const ROCK_NAMES = [
 const LOOK = {
   rockDark: [52, 86, 134],
   rockLit: [196, 202, 214],
+  /** Свечение скалы в тени: поднимает тёмный камень до тона ночной воды — вне луча она стоит на месте,
+   *  но не читается тёмным горбом (#107), прячут её темнота и туман. */
+  rockShade: "#1c3a66",
   /** Собственное свечение проявленной скалы — чтобы читалась и при слабом лунном свете. */
   rockGlow: "#4c5468",
   foam: [235, 244, 255],
@@ -308,7 +311,7 @@ type Breaker = { x: number; z: number; r: number; kind: "head" | "side" | "shore
  *  молами), м мористее уреза; брызги о берег — с ветра `spray`, через раз. Пена-кромка — `nearshore.ts`. */
 const SHORE_SURF = { at: [-26, -19.5, -13, -6.5, 17.5, 24, 30.5], off: 0.7, spray: 0.5 }
 
-/** 1/с — как быстро скала проступает в луче и тает вне его; в тумане тает медленнее (×(1 − `REVEAL_FOG_SLOW`)). */
+/** 1/с — как быстро свет ложится на скалу в луче и сходит вне его; в тумане сходит медленнее (×(1 − `REVEAL_FOG_SLOW`)). */
 const REVEAL_RATE = 8
 const REVEAL_FOG_SLOW = 0.7
 
@@ -385,7 +388,7 @@ export class Bay extends System<"bay"> {
   protected onAttach(): void {
     this.surf = surfOf(this.scene)
     this.foamTex = foamTexture(0.18)
-    this.darkRock = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95 })
+    this.darkRock = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockShade })
     this.rockKit = kit(Model.load(asset("../../assets/models/rock_cluster.glb")))
     this.buildHarbor()
     this.build(seed.value)
@@ -644,17 +647,14 @@ export class Bay extends System<"bay"> {
       if (key === v.key) return
       v.key = key
       const q = vk / 32
-      // вне луча скала под водой целиком (тёмный горбик читался пятном на воде, #107)
-      const sink = 1 - q
+      // скала всегда на месте: вне луча её прячут темнота (камень почти цвета ночной воды) и туман сцены,
+      // в луче на неё ложится свет — из воды она не всплывает
       v.mat.color = mix(LOOK.rockDark, LOOK.rockLit, bk / 32)
       const lit = bk >= 4
       if (lit !== v.lit) {
         v.lit = lit
         for (const m of v.stones) m.setMaterial(lit ? v.mat : this.darkRock)
       }
-      v.node.scale = [1, 0.45 + 0.55 * q, 1]
-      v.node.position = [v.rock.x, -sink * (v.rock.r * 1.2 + 0.4), v.rock.z]
-      v.node.visible = sink < 0.99
       // подсказка тихого вечера — бледное кольцо пены над скрытой скалой; в тумане его нет
       const fa = Math.max(220 * q, STONE.foamHint * (1 - fogQ / 8))
       v.foam.visible = fa >= 1
