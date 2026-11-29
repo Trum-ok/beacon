@@ -4,7 +4,7 @@
 // `bay.ts` / `ships.ts` (`fishing_boat`, `rowboat`, `buoy_channel`). Без теней, ~30 узлов.
 import { HARBOR, SHORE } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { nightTime, phase, weather } from "../core/state"
+import { daylight, nightTime, phase, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
 import { kit, modelParts, type Kit } from "./bay"
 import { boatHull } from "./ships"
@@ -337,8 +337,11 @@ export class HarborLife extends System<"harbor-life"> {
     const wind = weather.value.wind
     const tw = waveTime()
     // лодки: пришвартованные качаются на волне, на рассвете отходят в море и растворяются
+    // утром фонари на мачтах погашены
+    const lampOn = !daylight.value && this.dawnT < 0
     for (const b of this.boats) {
       const s = b.spot
+      if (b.lamp && b.lamp.visible !== lampOn) b.lamp.visible = lampOn
       if (!s.moored) {
         b.node.position = [s.x, SHORE.height + 0.15, s.z]
         b.node.eulerAngles = [2, s.yaw, s.heel]
@@ -364,7 +367,6 @@ export class HarborLife extends System<"harbor-life"> {
         const d = Math.max(0, Math.min(1, (lt - BOAT_LOOK.leaveFor) / BOAT_LOOK.dissolve))
         sink = 1.2 * d
         sc = s.scale * (1 - 0.7 * d)
-        if (b.lamp && lt > 1) b.lamp.visible = false
         b.node.visible = d < 1
         if (d >= 1) continue
       }

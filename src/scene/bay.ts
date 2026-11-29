@@ -368,6 +368,9 @@ export class Bay extends System<"bay"> {
   private quayLamps: Mesh[] = []
   private quayGlow = 0
   private quayKey = -1
+  /** Огни входа (шар и ореол) — утром гаснут вместе с пятном на воде и фонарями причала. */
+  private gateLights: Mesh[] = []
+  private dayKey = -1
   /** Свечение огней на воде — держится над гребнем волны. */
   private waterGlows: Mesh[] = []
   /** Колокол: узел-подвес и сколько ещё качается (1 → 0). */
@@ -449,17 +452,16 @@ export class Bay extends System<"bay"> {
         castShadows: false,
       })
       this.waterGlows.push(water)
-      scene.add(
-        Mesh.sphere({ name: "harbor-light", radius: HARBOR_LIGHT.ball, position: [x, y, pz], material: Material.unlit({ color }), castShadows: false }),
-        Mesh.sphere({
-          name: "harbor-light-glow",
-          radius: HARBOR_LIGHT.halo,
-          position: [x, y, pz],
-          material: Material.unlit({ color: color + "2a", transparent: true }),
-          castShadows: false,
-        }),
-        water,
-      )
+      const ball = Mesh.sphere({ name: "harbor-light", radius: HARBOR_LIGHT.ball, position: [x, y, pz], material: Material.unlit({ color }), castShadows: false })
+      const halo = Mesh.sphere({
+        name: "harbor-light-glow",
+        radius: HARBOR_LIGHT.halo,
+        position: [x, y, pz],
+        material: Material.unlit({ color: color + "2a", transparent: true }),
+        castShadows: false,
+      })
+      this.gateLights.push(ball, halo)
+      scene.add(ball, halo, water)
     }
     // колокол у ворот на левом молу: две сваи, перекладина, колокол на подвесе
     {
@@ -679,6 +681,12 @@ export class Bay extends System<"bay"> {
       }
     }
     surf.step(dt, tw, wind)
+    // утром фонари не горят: огни входа, их пятна на воде и фонари причала гаснут
+    const day = daylight.value ? 1 : 0
+    if (day !== this.dayKey) {
+      this.dayKey = day
+      for (const m of [...this.gateLights, ...this.waterGlows, ...this.quayLamps]) m.visible = !day
+    }
     // огни причала: вспыхивают, когда корабль вошёл в гавань, и мягко гаснут до дежурных
     if (this.quayGlow > 0) this.quayGlow = Math.max(0, this.quayGlow - Math.min(dt, 0.1) / 4)
     const qk = Math.round(this.quayGlow * 16)

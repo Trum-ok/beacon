@@ -129,7 +129,7 @@ const WINDOW = {
   /** |x| окна меньше этого — в кадре плана ночи (у тропы; дальше — за краем окна фонарной). */
   seenX: 15,
   fogDim: 0.45,
-  dawnDim: 0.92,
+  dawnDim: 1,
   /** Размер окна стены и чердачного, м. */
   size: [0.9, 1.0] as [number, number],
   attic: [0.6, 0.6] as [number, number],
@@ -611,7 +611,7 @@ export class Village extends System<"village"> {
       if (w.mesh.visible !== on) w.mesh.visible = on
       if (on) w.mat.set("emissive", this.linear.map((c) => c * k))
     })
-    // фонари у дверей: всю ночь, гаснут как окна (туман, рассвет, вспышка)
+    // фонари у дверей: всю ночь, гаснут как окна (туман, рассвет — совсем, вспышка)
     const lk = Math.round(dim * 50) / 50
     if (lk !== this.lanternKey) {
       this.lanternKey = lk

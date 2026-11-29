@@ -1901,8 +1901,10 @@ export class Ships extends System<"ships"> {
     // фонарь: потерянный мигает (гаснет целиком), в луче и в гавани — ровный и светлее, разбитый гаснет
     const steady = st === "lit" || st === "docked"
     const sig = st === "lost" && b.signal > 0
-    const on =
-      st === "wrecked"
+    // утром (`daylight`) фонари погашены — в гавани и в заливе
+    const on = daylight.value
+      ? false
+      : st === "wrecked"
         ? b.sunk < 0.5
         : sig
           ? (this.t * BOAT.signalHz) % 1 < BOAT.signalOn
