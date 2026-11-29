@@ -4,7 +4,8 @@
 // событий корабля (`ui/shiplog.ts`), телеграмма, изредка рисунок юнги. Листают ярлыком «›» на краю стопки или
 // свайпом влево: лист уходит под низ стопки, `page`. Внизу — «Ещё ночь» → `startNight()` с новым сидом и тише
 // «Записки на стену». Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только
-// счёт; села (`landscape`) — слева проявляются тёплая вуаль, стопка и кнопки, правая половина — чистый пейзаж.
+// счёт; села (`landscape`) и записки пришли — слева проявляются тёплая вуаль, стопка и кнопки, правая половина —
+// чистый пейзаж.
 import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { best, dawnNotes, phase, portrait, report } from "../core/state"
@@ -37,6 +38,9 @@ const COVER_CHARS = 120
 
 /** мс — за сколько проявляется счёт (на `dawn`) и стопка с кнопками (на `landscape`). */
 const FADE_MS = 1400
+/** мс игры после посадки: столько стопка ждёт записки, дальше проявляется с заготовкой журнала. Записки
+ *  приходят за ≤ 8 с от `dawn` (`ai/dawn.ts`), пролёт — 8,2 с, так что это страховка, а не обычный путь. */
+const NOTES_GRACE_MS = 4000
 
 /** Строка журнала, пока ИИ не ответил (или не ответит). */
 const keeperLine = (saved: number, of: number): string =>
@@ -349,6 +353,10 @@ export const mountDawn = (scene: Scene): void => {
   // настенным, и в `render --desktop` (кадры быстрее реального времени) колонка оставалась полупрозрачной
   const showScore = Timeline({ clock: "game" }).add(score, { opacity: [0, 1], duration: FADE_MS })
   const showRest = Timeline({ clock: "game" }).add([after, veil], { opacity: [0, 1], duration: FADE_MS })
+  const landed = signal(false)
+  const graceOver = signal(false)
+  let revealed = false
+  const grace = Timeline({ clock: "game" }).call(NOTES_GRACE_MS, () => { graceOver.value = true })
   // рекорд до ночи: `core/night.ts` пишет новый `best` раньше события `dawn`
   let bestBefore = best.value
   bus.on("night", () => { bestBefore = best.value })
@@ -358,11 +366,25 @@ export const mountDawn = (scene: Scene): void => {
     sheetAt.value = 0
     leaving.value = null
     pinned.value = false
+    landed.value = false
+    graceOver.value = false
+    revealed = false
+    grace.cancel()
     showRest.cancel()
     for (const x of [after, veil]) x.style.opacity = 0
     showScore.play()
   })
-  bus.on("landscape", () => showRest.play())
+  bus.on("landscape", () => {
+    landed.value = true
+    grace.play()
+  })
+  // стопка проявляется, когда камера села И записки пришли: иначе сначала была одна обложка с заготовкой,
+  // а через миг резко появлялись листы под ней, счётчик и другой текст журнала
+  effect(() => {
+    if (revealed || !landed.value || (!dawnNotes.value && !graceOver.value)) return
+    revealed = true
+    showRest.play()
+  })
 
   const widget = UIWidget(panel).named("dawn").style({
     top: 0, left: 0, right: 0, bottom: 0,
