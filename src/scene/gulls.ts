@@ -3,14 +3,15 @@
 // высоту) и вскрикивает — событие `gull` на шину, звук — `audio/cues.ts`.
 // Иногда одна чайка подлетает к маяку и садится на поручень наружной галереи (нижняя полоса кадра):
 // складывает крылья, сидит, потом улетает обратно к стайке. Чаек мало — это фон, не цель.
-// Форма — простая: тельце-капля, голова с клювом и два крыла-пластины на шарнирах (машут по `eulerAngles`),
-// без теней. Полёт и посадки — по сиду и игровым часам: тот же сид → те же чайки.
+// Форма — лофт тела и головы по `GULL_SHAPE` (тот же силуэт, что у чайки пролога, грубее), крыло — широкое
+// плечо и узкая кисть с тёмным кончиком на шарнирах (машут по `eulerAngles`), хвост веером, без теней. Полёт и посадки — по сиду и игровым часам: тот же сид → те же чайки.
 import { clock } from "../core/clock"
 import { beamRadius } from "../core/controls"
 import { bus, evt, type Stage } from "../core/events"
 import { daylight, glass, lamp, phase, stage } from "../core/state"
 import { rng } from "./bay"
 import { beamAt } from "./beam"
+import { glance, GULL_SHAPE, loft, slab } from "./hero"
 import { PERCH } from "./world"
 
 /** Параметры стайки. */
@@ -55,55 +56,96 @@ const LOOK = {
   /** В луче — тёплая светлая, как сам свет, но ниже порога bloom: не пересвечивается в кляксу. */
   lit: "#d8c9a4",
   beak: "#e7b04a",
+  /** Тёмные кончики крыльев и лапы. */
+  tip: "#2b2f3a",
+  leg: "#b98a80",
 }
 
-export type GullMats = { body: Material; lit: Material; beak: Material }
+export type GullMats = { body: Material; lit: Material; beak: Material; tip: Material; leg: Material }
 
-/** Материалы чайки: ночная серо-голубая, в луче — тёплая светлая, клюв. */
+/** Материалы чайки: ночная серо-голубая, в луче — тёплая светлая, клюв, тёмные кончики крыльев, лапы. */
 export const gullMaterials = (): GullMats => ({
   body: Material.lit({ color: LOOK.body, roughness: 0.9, emissive: LOOK.glow, doubleSided: true }),
   lit: Material.unlit({ color: LOOK.lit, doubleSided: true }),
-  beak: Material.lit({ color: LOOK.beak, roughness: 0.8, emissive: "#3a2508" }),
+  beak: Material.lit({ color: LOOK.beak, roughness: 0.8, emissive: "#3a2508", doubleSided: true }),
+  tip: Material.lit({ color: LOOK.tip, roughness: 0.9, emissive: "#05070c", doubleSided: true }),
+  leg: Material.lit({ color: LOOK.leg, roughness: 0.9, emissive: "#1a0e0a", doubleSided: true }),
 })
 
-/** Риг чайки: `wings` — плечи (машут по `eulerAngles` z, складываются по y), `tips` — локти (кончик
- *  крыла, дочерний плечу), `parts` — меши тела под смену материала. */
-export type GullRig = { node: Node; wings: Node[]; tips: Node[]; parts: Mesh[] }
+/** Риг чайки: `wings` — плечи (машут по `eulerAngles` z, складываются по y), `tips` — локти (кисть крыла,
+ *  дочерняя плечу), `head` — голова на шее (вертит ею сидя), `legs` — лапы (выпущены на посадке),
+ *  `parts` — меши под смену материала (кончики крыльев и лапы остаются тёмными). */
+export type GullRig = { node: Node; head: Node; legs: Node; wings: Node[]; tips: Node[]; parts: Mesh[] }
 
-/** Чайка из простых форм (нос — +z), масштаб уже под `GULLS.span`; в сцену не добавлена. Крыло — плечо и
- *  локоть: кончик идёт за плечом с запаздыванием (`flapWings`) — взмах волной, а не плоской пластиной.
- *  Берёт и пролог вступления (`intro.ts`, #125). */
+/** Размах крыла рига в масштабе 1: 3 м (узел масштабируется до `GULLS.span`). */
+const WING = 1.5
+
+/** Геометрии стайки — одни на всех чаек: лофт тела и головы по `GULL_SHAPE` пролога, но грубее (птицы мелкие). */
+type GullGeo = { body: Geometry; head: Geometry; beak: Geometry; arm: Geometry[]; hand: Geometry[]; tip: Geometry[]; tail: Geometry; leg: Geometry }
+let gullGeo: GullGeo | null = null
+const geoOf = (): GullGeo => {
+  if (gullGeo) return gullGeo
+  const S = GULL_SHAPE
+  const s = WING
+  const both = (f: (k: number) => Geometry): Geometry[] => [f(-1), f(1)]
+  gullGeo = {
+    body: loft(S.body, 9, S.bodyEnds),
+    head: loft(S.head, 7, S.headEnds),
+    beak: loft(S.beak, 4, S.beakEnds),
+    // внутреннее крыло широкое, кисть узкая и длинная, отогнута назад; кончик — тёмный клин
+    arm: both((k) => slab(k, s * 0.5, 0.36, 0.3, 0, -0.03, 0.04)),
+    hand: both((k) => slab(k, s * 0.3, 0.3, 0.17, -0.03, -0.1, 0.03)),
+    tip: both((k) => slab(k, s * 0.17, 0.17, 0.03, -0.1, -0.17, 0.02)),
+    // хвост веером: узкий у корня, широкий на конце
+    tail: slab(1, 0.26, 0.09, 0.24, 0, 0, 0.02),
+    leg: slab(1, 0.16, 0.025, 0.012, 0, 0, 0.02),
+  }
+  return gullGeo
+}
+
+/** Чайка (нос — +z), масштаб уже под `GULLS.span`; в сцену не добавлена. Тело и голова — гладкий лофт
+ *  (обтекаемое тело, шея, голова клином), крыло — плечо и локоть: широкое внутреннее, узкая кисть с тёмным
+ *  кончиком идёт за плечом с запаздыванием (`flapWings`) — взмах волной, а не плоской пластиной. Хвост
+ *  веером, лапы — только на посадке. 13 мешей, без теней; пролог берёт детальную `heroGull`. */
 export const gullRig = (name: string, mats: GullMats): GullRig => {
+  const G = geoOf()
+  const S = GULL_SHAPE
+  const s = WING
   const node = new Node()
   node.name = name
-  const s = 1.5 // крыло под размах 3 м; весь узел масштабируется до `GULLS.span`
-  const body = Mesh.sphere({ name: "gull-body", radius: 0.2, scale: [0.75, 0.6, 1.9], material: mats.body, castShadows: false })
-  const head = Mesh.sphere({ name: "gull-head", radius: 0.12, position: [0, 0.1, 0.36], material: mats.body, castShadows: false })
-  const beak = Mesh.box({ name: "gull-beak", position: [0, 0.08, 0.52], scale: [0.05, 0.05, 0.14], material: mats.beak, castShadows: false })
-  const parts: Mesh[] = [body, head]
+  const m = (g: Geometry, mat: Material, n: string, pos?: [number, number, number], rot?: [number, number, number]): Mesh =>
+    Mesh.from(g, { name: n, material: mat, position: pos, eulerAngles: rot, castShadows: false, receiveShadows: false })
+  const body = m(G.body, mats.body, "gull-body")
+  const head = new Node()
+  head.position = S.neck
+  const headMesh = m(G.head, mats.body, "gull-head")
+  head.add(headMesh, m(G.beak, mats.beak, "gull-beak"))
+  const tail = m(G.tail, mats.body, "gull-tail", [0, 0.02, -0.4], [0, -90, 0])
+  const parts: Mesh[] = [body, headMesh, tail]
   const wings: Node[] = []
   const tips: Node[] = []
-  for (const side of [-1, 1]) {
+  for (const k of [-1, 1]) {
+    const i = k < 0 ? 0 : 1
     const hinge = new Node()
-    hinge.position = [0.1 * side, 0.03, 0.04]
-    // крыло: внутренняя часть шире, кончик уже и чуть назад — силуэт «галочкой»
-    const inner = Mesh.box({ name: "gull-wing", position: [side * s * 0.3, 0, 0], scale: [s * 0.6, 0.04, 0.42], material: mats.body, castShadows: false })
+    hinge.position = [0.1 * k, 0.06, 0.05]
+    const arm = m(G.arm[i], mats.body, "gull-wing")
     const elbow = new Node()
-    elbow.position = [side * s * 0.58, 0, 0]
-    const tip = Mesh.box({ name: "gull-wing", position: [side * s * 0.2, 0, -0.1], scale: [s * 0.44, 0.03, 0.26], material: mats.body, castShadows: false })
-    tip.eulerAngles = [0, 14 * side, 0]
-    elbow.add(tip)
-    hinge.add(inner, elbow)
-    parts.push(inner, tip)
+    elbow.position = [k * s * 0.48, 0, -0.02]
+    const hand = m(G.hand[i], mats.body, "gull-wing")
+    const tip = m(G.tip[i], mats.tip, "gull-wingtip", [k * s * 0.29, 0, 0])
+    elbow.add(hand, tip)
+    hinge.add(arm, elbow)
+    parts.push(arm, hand)
     wings.push(hinge)
     tips.push(elbow)
   }
-  const tail = Mesh.box({ name: "gull-tail", position: [0, 0, -0.42], scale: [0.26, 0.03, 0.3], material: mats.body, castShadows: false })
-  parts.push(tail)
-  node.add(body, head, beak, tail, ...wings)
-  const k = GULLS.span / 3
-  node.scale = [k, k, k]
-  return { node, wings, parts, tips }
+  const legs = new Node()
+  for (const k of [-1, 1]) legs.add(m(G.leg, mats.leg, "gull-leg", [k * 0.05, -0.06, -0.02], [0, 0, -100]))
+  legs.visible = false
+  node.add(body, head, tail, legs, ...wings)
+  const sc = GULLS.span / 3
+  node.scale = [sc, sc, sc]
+  return { node, head, legs, wings, parts, tips }
 }
 
 /** Взмах крыльев по фазе `ph` (рад, растёт со временем): `amp` — размах плеча, °, `glide` 0…1 — доля
@@ -136,6 +178,10 @@ export const heldPerch = { on: false }
 
 type Gull = {
   node: Node
+  head: Node
+  legs: Node
+  /** Голова повёрнута (сидя) — в полёте вернуть прямо один раз. */
+  headTurned: boolean
   wings: Node[]
   tips: Node[]
   parts: Mesh[]
@@ -194,7 +240,7 @@ const smooth = (t: number): number => t * t * (3 - 2 * t)
  *  Подключает `src/boot.ts` после `Weather`. */
 export class Gulls extends System<"gulls"> {
   private gulls: Gull[] = []
-  private mats!: { body: Material; lit: Material; beak: Material }
+  private mats!: GullMats
   private want = GULLS.perStage.calm
   private t = 0
   private acc = 0
@@ -212,11 +258,11 @@ export class Gulls extends System<"gulls"> {
   }
 
   private build(i: number): Gull {
-    const { node, wings, tips, parts } = gullRig("gull-" + i, this.mats)
+    const { node, head, legs, wings, tips, parts } = gullRig("gull-" + i, this.mats)
     const k = GULLS.span / 3
     this.scene.add(node)
     return {
-      node, wings, tips, parts,
+      node, head, legs, headTurned: false, wings, tips, parts,
       cx: 0, cz: 0, r: 0, y: 0, w: 0, a0: 0, flapPhase: 0, bob: 0, ex: 0, ez: 0,
       away: 1, lit: false, startle: 0, cryAt: -99,
       perch: 0, perchDir: 0, px: 0, py: 0, pz: 0, pyaw: 0,
@@ -364,6 +410,9 @@ export class Gulls extends System<"gulls"> {
         g.node.scale = s
       }
       g.node.position = v3(x, y, z)
+      // лапы выпущены на подлёте к поручню и сидя
+      const legsOut = g.perch > 0.75
+      if (g.legs.visible !== legsOut) g.legs.visible = legsOut
 
       if (g.perch >= 1) {
         // сидит: смотрит вбок на залив, чуть покачивается, изредка встряхивает крыльями
@@ -373,6 +422,10 @@ export class Gulls extends System<"gulls"> {
         const fold = 80 - 40 * shake
         const len = 0.5 + 0.5 * Math.min(1, shake * 2)
         foldWings(g, fold, 8 + 30 * shake * Math.sin(this.t * 18))
+        // оглядывается рывками
+        const [hp, hy] = glance(this.t, g.bob)
+        g.head.eulerAngles = v3(hp, hy, 0)
+        g.headTurned = true
         if (g.wingLen !== len) {
           g.wingLen = len
           g.wings[0].scale = v3(len, 1, 1)
@@ -400,7 +453,13 @@ export class Gulls extends System<"gulls"> {
         hz = lerp(hz, toZ / m, w)
       }
       const bank = -Math.sign(g.w) * 18 * (1 - k) * (1 - p)
-      g.node.eulerAngles = v3((-6 - 14 * k - 10 * g.startle) * (1 - p), deg(Math.atan2(hx, hz)), bank)
+      // перед самым поручнем — гасит скорость: задирает нос, крылья тормозят
+      const flare = g.perchDir > 0 ? Math.max(0, (g.perch - 0.8) / 0.2) : 0
+      g.node.eulerAngles = v3((-6 - 14 * k - 10 * g.startle) * (1 - p) - 28 * flare, deg(Math.atan2(hx, hz)), bank)
+      if (g.headTurned) {
+        g.headTurned = false
+        g.head.eulerAngles = v3(0, 0, 0)
+      }
 
       // крылья: изредка машет, больше парит; вспорхнула, улетает или садится — машет часто
       const busy = Math.max(g.startle, k, g.perchDir !== 0 ? 1 : 0)

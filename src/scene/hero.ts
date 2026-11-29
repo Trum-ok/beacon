@@ -2,7 +2,7 @@
 // фигурки на заливе (модель пака, простой риг `gulls.ts`); в прологе камера в паре метров от них, и
 // угловатая модель и «доска» вместо крыла читались грубо. Здесь — свои меши из кода (корпус лофтом по
 // шпангоутам, трубы снастей, крыло из трёх суставов с маховыми перьями), в той же палитре и мягком свете,
-// что и залив (один стиль в кадре). Берёт только `intro.ts`.
+// что и залив (один стиль в кадре). Берёт `intro.ts`; `gulls.ts` — форму чайки (`GULL_SHAPE`, `loft`, `slab`, `glance`).
 
 type V = [number, number, number]
 
@@ -121,7 +121,7 @@ export const torus = (R: number, r: number, seg = 18, edges = 8): Geometry => {
 
 /** Пластина крыла / пера вдоль локального `side`·x длиной `L`: хорда у корня `cr` (центр по z — `zr`), у
  *  конца `ct` (`zt`); передняя кромка толще задней (профиль клином), толщина `th`. Грани плоские. */
-const slab = (side: number, L: number, cr: number, ct: number, zr: number, zt: number, th: number): Geometry => {
+export const slab = (side: number, L: number, cr: number, ct: number, zr: number, zt: number, th: number): Geometry => {
   const x = side * L
   const tt = th * 0.6
   // 0–3 верх: корень перед, корень зад, конец зад, конец перед; 4–7 низ — так же
@@ -138,6 +138,159 @@ const slab = (side: number, L: number, cr: number, ct: number, zr: number, zt: n
 
 const mesh = (g: Geometry, material: Material, name: string, position?: V, eulerAngles?: V): Mesh =>
   Mesh.from(g, { name, material, position, eulerAngles, castShadows: false, receiveShadows: false })
+
+/** Кольцо лофта: z, центр по y, полуоси по x и y. */
+export type Ring = [number, number, number, number]
+
+/** Гладкое тело лофтом по эллиптическим кольцам (по возрастанию z) с заострёнными концами `back` / `front`
+ *  ([z, y]): тело птицы, голова, клюв. `belly` < 1 — низ площе верха. `uv(z, s)` — UV вершины по z и
+ *  доле обхода `s` (0 — макушка, 1 — брюхо; симметрично слева и справа, шва нет). */
+export const loft = (
+  rings: Ring[],
+  edges: number,
+  ends: { back: [number, number]; front: [number, number]; belly?: number },
+  uv?: (z: number, s: number) => [number, number],
+): Geometry => {
+  const pos: number[] = []
+  const ctr: number[] = []
+  const tex: number[] = []
+  const belly = ends.belly ?? 1
+  for (const [z, cy, rx, ry] of rings)
+    for (let e = 0; e < edges; e++) {
+      const a = Math.PI / 2 + (e / edges) * Math.PI * 2
+      const s = Math.sin(a)
+      pos.push(rx * Math.cos(a), cy + ry * s * (s < 0 ? belly : 1), z)
+      ctr.push(0, cy, z)
+      const t = uv ? uv(z, (1 - s) / 2) : [0.5, 0.5]
+      tex.push(t[0], t[1])
+    }
+  const idx: number[] = []
+  const N = rings.length
+  for (let i = 0; i < N - 1; i++)
+    for (let e = 0; e < edges; e++) {
+      const a = i * edges + e
+      const b = i * edges + ((e + 1) % edges)
+      idx.push(a, b, a + edges, b, b + edges, a + edges)
+    }
+  // концы — веером в точку (нормаль от центра соседнего кольца)
+  const cap = (p: [number, number], ring: number, back: boolean): void => {
+    const k = pos.length / 3
+    const r = rings[ring]
+    pos.push(0, p[1], p[0])
+    ctr.push(0, r[1], r[0])
+    const t = uv ? uv(p[0], 0.5) : [0.5, 0.5]
+    tex.push(t[0], t[1])
+    for (let e = 0; e < edges; e++) {
+      const a = ring * edges + e
+      const b = ring * edges + ((e + 1) % edges)
+      if (back) idx.push(k, b, a)
+      else idx.push(k, a, b)
+    }
+  }
+  cap(ends.back, 0, true)
+  cap(ends.front, N - 1, false)
+  const n = new Float32Array(pos.length)
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2]
+    const wx = pos[c] - pos[a], wy = pos[c + 1] - pos[a + 1], wz = pos[c + 2] - pos[a + 2]
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx
+    for (const k of [a, b, c]) (n[k] += nx), (n[k + 1] += ny), (n[k + 2] += nz)
+  }
+  for (let k = 0; k < n.length; k += 3) {
+    let x = n[k], y = n[k + 1], z = n[k + 2]
+    if (x * (pos[k] - ctr[k]) + y * (pos[k + 1] - ctr[k + 1]) + z * (pos[k + 2] - ctr[k + 2]) < 0) (x = -x), (y = -y), (z = -z)
+    const l = Math.hypot(x, y, z) || 1
+    n[k] = x / l
+    n[k + 1] = y / l
+    n[k + 2] = z / l
+  }
+  return new Geometry(new Float32Array(pos), n, new Uint16Array(idx), new Float32Array(tex))
+}
+
+/** Форма чайки (нос — +z; в масштабе 1 размах 3 м, как у `gullRig`). Тело — обтекаемое, глубже в груди, к
+ *  хвосту сужается; голова — отдельный узел на шее (`neck` — шарнир; кольца головы и клюва — от него):
+ *  круглый затылок, лоб скатом, клином к клюву. Клюв сжат с боков, с углом подклювья и крючком вниз. */
+export const GULL_SHAPE = {
+  body: [
+    [-0.42, 0.025, 0.055, 0.032],
+    [-0.33, 0.015, 0.095, 0.065],
+    [-0.2, 0.005, 0.135, 0.1],
+    [-0.05, 0, 0.158, 0.13],
+    [0.08, 0.005, 0.155, 0.135],
+    [0.18, 0.03, 0.128, 0.115],
+    [0.26, 0.065, 0.088, 0.088],
+  ] as Ring[],
+  bodyEnds: { back: [-0.47, 0.03] as [number, number], front: [0.3, 0.075] as [number, number], belly: 0.9 },
+  neck: [0, 0.07, 0.25] as V,
+  head: [
+    [-0.06, -0.012, 0.082, 0.082],
+    [0.04, 0.025, 0.07, 0.075],
+    [0.1, 0.055, 0.075, 0.08],
+    [0.16, 0.07, 0.078, 0.078],
+    [0.22, 0.068, 0.062, 0.064],
+    [0.27, 0.058, 0.04, 0.042],
+    [0.295, 0.052, 0.028, 0.03],
+  ] as Ring[],
+  headEnds: { back: [-0.1, -0.012] as [number, number], front: [0.305, 0.05] as [number, number] },
+  beak: [
+    [0.285, 0.05, 0.024, 0.032],
+    [0.325, 0.049, 0.019, 0.027],
+    [0.36, 0.043, 0.015, 0.027],
+    [0.39, 0.04, 0.011, 0.019],
+    [0.41, 0.033, 0.007, 0.012],
+  ] as Ring[],
+  beakEnds: { back: [0.28, 0.05] as [number, number], front: [0.422, 0.023] as [number, number] },
+}
+
+/** Маска мантии чайки (серая спина) для `Material.lit({ map })`: 8 × 32, u — от макушки к брюху, v — по z
+ *  тела; белое — 255, серое — `k` (множитель цвета белого пера). Одна на всех. */
+let mantleTex: Texture | null = null
+const MANTLE = { z: [-0.47, 0.3], from: -0.38, to: 0.17, top: 0.3, k: 0.64 }
+export const gullMantle = (): Texture => {
+  if (mantleTex) return mantleTex
+  const W = 8, H = 32
+  const px = new Uint8Array(W * H * 4)
+  const sm = (a: number, b: number, x: number): number => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  for (let j = 0; j < H; j++) {
+    // ряд данных j ↔ v = 1 − (j + 0.5) / H (v = 0 — последний ряд)
+    const z = MANTLE.z[0] + (1 - (j + 0.5) / H) * (MANTLE.z[1] - MANTLE.z[0])
+    const along = sm(MANTLE.from - 0.05, MANTLE.from + 0.05, z) * (1 - sm(MANTLE.to - 0.06, MANTLE.to + 0.04, z))
+    for (let i = 0; i < W; i++) {
+      const s = (i + 0.5) / W
+      const m = along * (1 - sm(MANTLE.top - 0.08, MANTLE.top + 0.08, s))
+      const g = Math.round(255 * (1 - (1 - MANTLE.k) * m))
+      const o = (j * W + i) * 4
+      px[o] = g
+      px[o + 1] = g
+      px[o + 2] = g
+      px[o + 3] = 255
+    }
+  }
+  mantleTex = Texture.fromPixels(W, H, px)
+  return mantleTex
+}
+
+/** UV тела под `gullMantle`. */
+export const mantleUv = (z: number, s: number): [number, number] => [s, (z - MANTLE.z[0]) / (MANTLE.z[1] - MANTLE.z[0])]
+
+/** Взгляд сидящей птицы в момент `t`, с: держит голову, потом переводит её рывком (как живая, не плавно) —
+ *  рыскание до ±`amp`°, тангаж чуть «клюёт». `seed` — своя для каждой птицы. Возвращает [тангаж, рыскание]. */
+export const glance = (t: number, seed: number, amp = 50): [number, number] => {
+  const hold = 1.3
+  const u = t / hold + seed * 3.7
+  const k = Math.floor(u)
+  const f = u - k
+  const at = (n: number): number => hash(n, seed) * 2 - 1
+  const turn = Math.min(1, f / 0.12)
+  const e = turn * turn * (3 - 2 * turn)
+  const yaw = amp * (at(k - 1) + (at(k) - at(k - 1)) * e)
+  const pitch = 8 * hash(k, seed + 5) - 3 + 3 * Math.sin(Math.PI * Math.min(1, f / 0.2)) * (hash(k, seed + 9) > 0.6 ? 1 : 0)
+  return [pitch, yaw]
+}
 
 // ——— фактура обшивки ———
 
@@ -551,6 +704,8 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
 
 /** Цвета чайки ночью (чуть светятся — читаются на синем) и в луче (тёплые, ниже порога bloom). */
 const GULL_COLORS = {
+  /** Тело: белое перо, спина серая по маске `gullMantle`. */
+  body: ["#aeb9cf", "#1a2236", "#f2e7cb"],
   white: ["#aeb9cf", "#1a2236", "#f2e7cb"],
   gray: ["#6e7b96", "#111827", "#c7b58f"],
   black: ["#23262e", "#06080c", "#3a3128"],
@@ -563,9 +718,10 @@ const GULL_COLORS = {
 type Paint = keyof typeof GULL_COLORS
 
 /** Детальная чайка: `wings` — плечи, `tips` — локти, `hands` — запястья (машут по `eulerAngles` z, складываются
- *  по y), `legs` — лапы (видны, только когда сидит), `paint(lit)` — ночная / в луче. Нос — +z; в масштабе 1
- *  размах 3 м (как `gullRig` — масштабы пролога общие). */
-export type HeroGull = { node: Node; wings: Node[]; tips: Node[]; hands: Node[]; legs: Node; paint: (lit: boolean) => void }
+ *  по y), `head` — голова на шее (вертит ею сидя, в полёте держит ровно), `legs` — лапы (видны, только когда
+ *  сидит), `paint(lit)` — ночная / в луче. Нос — +z; в масштабе 1 размах 3 м (как `gullRig` — масштабы
+ *  пролога общие). */
+export type HeroGull = { node: Node; head: Node; wings: Node[]; tips: Node[]; hands: Node[]; legs: Node; paint: (lit: boolean) => void }
 
 export const heroGull = (name: string): HeroGull => {
   const mats = {} as Record<Paint, [Material, Material]>
@@ -573,9 +729,10 @@ export const heroGull = (name: string): HeroGull => {
     const [c, e, l] = GULL_COLORS[k]
     // в луче — тоже со светотенью (unlit делал из чайки плоскую кремовую кляксу), свечение — треть цвета
     const glow = "#" + [1, 3, 5].map((i) => Math.round(parseInt(l.slice(i, i + 2), 16) * 0.3).toString(16).padStart(2, "0")).join("")
+    const map = k === "body" ? gullMantle() : undefined
     mats[k] = [
-      Material.lit({ color: c, roughness: 0.85, emissive: e, doubleSided: true }),
-      Material.lit({ color: l, roughness: 0.75, emissive: glow, doubleSided: true }),
+      Material.lit({ color: c, map, roughness: 0.85, emissive: e, doubleSided: true }),
+      Material.lit({ color: l, map, roughness: 0.75, emissive: glow, doubleSided: true }),
     ]
   }
   const parts: [Mesh, Paint][] = []
@@ -591,19 +748,20 @@ export const heroGull = (name: string): HeroGull => {
 
   const node = new Node()
   node.name = name
-  // тело: грудь, спина (серая мантия), сужение к хвосту, шея, голова
-  node.add(
-    ball("gull-body", "white", 0.2, [0, 0, 0.02], [0.8, 0.74, 1.6]),
-    ball("gull-mantle", "gray", 0.2, [0, 0.055, -0.04], [0.74, 0.44, 1.35]),
-    ball("gull-rump", "white", 0.14, [0, 0.0, -0.3], [0.78, 0.58, 1.9]),
-    ball("gull-neck", "white", 0.115, [0, 0.08, 0.27], [0.95, 1, 1.05]),
-    ball("gull-head", "white", 0.112, [0, 0.14, 0.39], [0.9, 0.92, 1.12]),
-    ball("gull-eye", "eye", 0.017, [-0.068, 0.165, 0.44]),
-    ball("gull-eye", "eye", 0.017, [0.068, 0.165, 0.44]),
+  const S = GULL_SHAPE
+  // тело одним лофтом: белое, спина серая (маска `gullMantle`)
+  node.add(part(Mesh.from(loft(S.body, 20, S.bodyEnds, mantleUv), { name: "gull-body" }), "body"))
+  // голова на шее: клином к клюву, глаза, клюв с крючком и красным пятном на подклювье
+  const head = new Node()
+  head.position = S.neck
+  head.add(
+    part(Mesh.from(loft(S.head, 16, S.headEnds), { name: "gull-head" }), "white"),
+    ball("gull-eye", "eye", 0.016, [-0.066, 0.09, 0.19]),
+    ball("gull-eye", "eye", 0.016, [0.066, 0.09, 0.19]),
+    part(Mesh.from(loft(S.beak, 8, S.beakEnds), { name: "gull-beak" }), "beak"),
+    ball("gull-beak-spot", "spot", 0.0095, [0, 0.021, 0.362]),
   )
-  // клюв: конус, крючок на конце, красное пятно на подклювье
-  const beak = part(Mesh.cylinder({ name: "gull-beak", radiusTop: 0.011, radiusBottom: 0.028, edges: 10, position: [0, 0.12, 0.555], scale: [1, 0.15, 1], eulerAngles: [92, 0, 0] }), "beak")
-  node.add(beak, ball("gull-beak-hook", "beak", 0.015, [0, 0.112, 0.625]), ball("gull-beak-spot", "spot", 0.011, [0, 0.098, 0.6]))
+  node.add(head)
   // хвост веером: три пера
   for (const a of [-14, 0, 14])
     node.add(part(mesh(slab(1, 0.3, 0.075, 0.1, 0, 0, 0.018), mats.white[0], "gull-tail", [0, 0.01, -0.44], [0, -90 + a, 0]), "white"))
@@ -615,22 +773,22 @@ export const heroGull = (name: string): HeroGull => {
   for (const side of [-1, 1]) {
     const shoulder = new Node()
     shoulder.position = [side * 0.11, 0.07, 0.06]
-    shoulder.add(part(Mesh.from(slab(side, 0.38, 0.42, 0.38, 0.0, -0.03, 0.05)), "gray"))
+    shoulder.add(part(Mesh.from(slab(side, 0.38, 0.36, 0.33, 0.0, -0.025, 0.05)), "gray"))
     // белая задняя кромка внутреннего крыла
-    shoulder.add(part(Mesh.from(slab(side, 0.38, 0.05, 0.05, -0.22, -0.24, 0.012)), "white"))
+    shoulder.add(part(Mesh.from(slab(side, 0.38, 0.05, 0.05, -0.19, -0.2, 0.012)), "white"))
     const elbow = new Node()
     elbow.position = [side * 0.36, 0, -0.02]
-    elbow.add(part(Mesh.from(slab(side, 0.36, 0.38, 0.3, -0.01, -0.05, 0.04)), "gray"))
-    elbow.add(part(Mesh.from(slab(side, 0.36, 0.045, 0.04, -0.22, -0.22, 0.01)), "white"))
+    elbow.add(part(Mesh.from(slab(side, 0.36, 0.33, 0.25, -0.01, -0.04, 0.04)), "gray"))
+    elbow.add(part(Mesh.from(slab(side, 0.36, 0.045, 0.04, -0.19, -0.18, 0.01)), "white"))
     const wrist = new Node()
     wrist.position = [side * 0.34, 0, -0.04]
-    wrist.add(part(Mesh.from(slab(side, 0.15, 0.3, 0.22, -0.01, -0.04, 0.03)), "gray"))
+    wrist.add(part(Mesh.from(slab(side, 0.15, 0.25, 0.19, -0.01, -0.03, 0.03)), "gray"))
     for (let f = 0; f < 5; f++) {
       const feather = new Node()
       feather.position = [side * (0.06 + f * 0.025), 0, 0.06 - f * 0.055]
       feather.eulerAngles = [0, side * (-4 - f * 8), 0]
       const len = 0.36 - f * 0.035
-      feather.add(part(Mesh.from(slab(side, len, 0.1, 0.055, 0, -0.01, 0.012)), "black"))
+      feather.add(part(Mesh.from(slab(side, len, 0.085, 0.035, 0, -0.012, 0.012)), "black"))
       if (f < 2) {
         const mirror = part(Mesh.from(slab(side, 0.05, 0.06, 0.045, 0, 0, 0.014)), "white")
         mirror.position = [side * (len - 0.08), 0.002, -0.005]
@@ -649,7 +807,7 @@ export const heroGull = (name: string): HeroGull => {
   const legs = new Node()
   for (const side of [-1, 1]) {
     legs.add(part(Mesh.cylinder({ name: "gull-leg", radius: 0.014, edges: 6, position: [side * 0.055, -0.2, 0.0], scale: [1, 0.14, 1] }), "leg"))
-    legs.add(part(Mesh.box({ name: "gull-foot", position: [side * 0.055, -0.268, 0.035], scale: [0.06, 0.012, 0.09] }), "leg"))
+    legs.add(part(mesh(slab(1, 0.1, 0.014, 0.08, 0, 0, 0.008), mats.leg[0], "gull-foot", [side * 0.055, -0.27, -0.01], [0, 90 - side * 8, 0]), "leg"))
   }
   legs.visible = false
   node.add(legs)
@@ -659,7 +817,7 @@ export const heroGull = (name: string): HeroGull => {
     litNow = lit
     for (const [m, p] of parts) m.material = mats[p][lit ? 1 : 0]
   }
-  return { node, wings, tips, hands, legs, paint }
+  return { node, head, wings, tips, hands, legs, paint }
 }
 
 /** Взмах по фазе `ph` (рад): `amp` — размах плеча, °; `glide` 0…1 — парение («чайкой»: плечо вверх, кисть
@@ -686,7 +844,7 @@ export const heroFlap = (g: HeroGull, ph: number, amp: number, glide = 0, fold =
   const len = lerp(1, FOLDED.len)
   for (let i = 0; i < 2; i++) {
     const s = i === 0 ? -1 : 1
-    g.wings[i].eulerAngles = [0, s * yS, s * zS]
+    g.wings[i].quaternion = shoulderQ(s, yS, FOLDED.roll * fold, zS)
     g.tips[i].eulerAngles = [0, s * yE, s * zE]
     g.hands[i].eulerAngles = [0, s * yH, s * zH]
     g.wings[i].scale = [len, 1, 1]
@@ -697,7 +855,16 @@ export const heroFlap = (g: HeroGull, ph: number, amp: number, glide = 0, fold =
 
 /** Поза сложенных крыльев: плечо назад вдоль спины (`yS`°) и чуть вниз на бока, крыло короче (`len` —
  *  иначе кончики торчат за хвост плитой), локоть и кисть прижаты. */
-const FOLDED = { yS: 84, zS: 12, yE: 4, zE: -6, yH: 6, zH: -4, len: 0.62 }
+const FOLDED = { yS: 84, zS: 8, roll: -35, yE: 0, zE: -6, yH: -10, zH: -4, len: 0.62 }
+
+const RAD = Math.PI / 180
+const AX: V = [1, 0, 0]
+const AY: V = [0, 1, 0]
+const AZ: V = [0, 0, 1]
+/** Поворот плеча: взмах `z`° (вверх-вниз), крыло «крышей» — поворот вокруг своей длины `roll`° (передняя
+ *  кромка вниз, на бок; сложенное крыло прижато к боку, а не лежит доской), потом назад/вперёд `y`°. `s` — сторона. */
+const shoulderQ = (s: number, y: number, roll: number, z: number): Quat =>
+  Quat.fromAxisAngle(AY, s * y * RAD).mul(Quat.fromAxisAngle(AX, roll * RAD)).mul(Quat.fromAxisAngle(AZ, s * z * RAD))
 
 /** Крылья сложены вдоль спины (сидит): `shake` 0…1 — встряхнулась (крылья приоткрываются и дрожат). */
 export const heroFold = (g: HeroGull, t: number, shake = 0): void => {
@@ -705,7 +872,7 @@ export const heroFold = (g: HeroGull, t: number, shake = 0): void => {
   if (shake <= 0) return
   for (let i = 0; i < 2; i++) {
     const s = i === 0 ? -1 : 1
-    g.wings[i].eulerAngles = [0, s * (FOLDED.yS - 40 * shake), s * (FOLDED.zS + 30 * shake * Math.sin(t * 40))]
+    g.wings[i].quaternion = shoulderQ(s, FOLDED.yS - 40 * shake, FOLDED.roll * (1 - shake), FOLDED.zS + 30 * shake * Math.sin(t * 40))
     g.wings[i].scale = [FOLDED.len + 0.3 * shake, 1, 1]
   }
 }

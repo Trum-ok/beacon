@@ -35,7 +35,7 @@ import { ROOM, bridge, type Bridge } from "./bridge"
 import { VIDEO } from "../core/video"
 import { farBoat, farBoatMaterials, type FarBoatKind } from "./far-boats"
 import { GULLS, heldPerch } from "./gulls"
-import { HERO_BOAT, heroBoat, heroFlap, heroFold, heroGull, type HeroGull } from "./hero"
+import { glance, HERO_BOAT, heroBoat, heroFlap, heroFold, heroGull, type HeroGull } from "./hero"
 import { BOAT_LOOK, HERO_BERTH, heroAt } from "./ships"
 import { along, shore, type Shore, type V3 } from "./shore"
 import { waveTime } from "./weather"
@@ -568,7 +568,10 @@ export class Intro extends System<"intro"> {
     g.node.scale = GULL_SCALE.rock
     const look = 25 * Math.sin(t * 0.9) * smooth(0.4, 1, Math.abs(Math.sin(t * 0.45)))
     const toLamp = deg(Math.atan2(LAMP.x - ROCK_TOP[0], LAMP.z - ROCK_TOP[2]))
-    g.node.eulerAngles = [0, toLamp - 110 + look, 0]
+    // вертит головой рывками, тело поворачивается за ней лишь чуть
+    const [hp, hy] = glance(t, 1.3, 45)
+    g.node.eulerAngles = [0, toLamp - 110 + look * 0.4, 0]
+    g.head.eulerAngles = [hp, hy + look * 0.6, 0]
     const shake = Math.max(0, 1 - Math.abs(ms - BEAT.rock - 450) / 250)
     g.paint(lit)
     heroFold(g, t, shake)
@@ -778,6 +781,8 @@ export class Intro extends System<"intro"> {
     const lift = heroFlap(g, this.flapAt, lerp(TAKEOFF.amp, TAKEOFF.takeoffAmp, go), glide, 1 - open)
     g.node.position = [p[0], p[1] - 0.12 * crouch + 0.05 * lift, p[2]]
     g.node.eulerAngles = [-climb * 0.7 - 10 * crouch - 4 * lift, deg(yaw), bank]
+    // голова в полёте держит горизонт: против крена и тангажа тела
+    g.head.eulerAngles = [climb * 0.4 + 4 * lift, 0, -bank * 0.6]
   }
   /** Чайка сидит на поручне галереи (как в `gulls.ts`): к заливу боком, чуть покачивается. */
   private sitPerch(t: number): void {
@@ -786,6 +791,9 @@ export class Intro extends System<"intro"> {
     g.node.position = [s.x, PERCH.y, s.z]
     g.node.scale = GULLS.perchScale
     g.node.eulerAngles = [2 * Math.sin(t * 1.7), s.yaw + 6 * Math.sin(t * 0.4), 0]
+    // оглядывается рывками: на залив, на огонь, через плечо
+    const [hp, hy] = glance(t, 2.1)
+    g.head.eulerAngles = [hp, hy, 0]
     g.paint(false)
     heroFold(g, t)
   }
@@ -1011,6 +1019,7 @@ export class Intro extends System<"intro"> {
     g.node.position = [st.x - 14 * u * u, PERCH.y + 2.5 * u + 9 * u * u, st.z - 20 * u * u]
     g.node.scale = lerp(GULLS.perchScale, GULLS.span / 3, smooth(0, 0.6, u))
     g.node.eulerAngles = [-14, 200, 0]
+    g.head.eulerAngles = [10, 0, 0]
     heroFlap(g, p.t * TAKEOFF.takeoffFlap, TAKEOFF.amp)
     if (u >= 1) {
       p.on = false
