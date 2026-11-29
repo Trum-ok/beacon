@@ -261,7 +261,9 @@ export const mountHud = (scene: Scene): void => {
 
   // ——— «Курс ночи»: кораблик по пунктирной дуге, янтарный след, точки — смены этапа ———
   // доля ночи — пиксель по дуге: привязки обновляются, только когда кораблик сдвинулся на пиксель
-  const px = computed(() => Math.round(ARC.w * Math.min(1, Math.max(0, nightTime.value / NIGHT_LENGTH))))
+  const shipT = computed(() => Math.min(1, Math.max(0, nightTime.value / NIGHT_LENGTH)))
+  const px = computed(() => Math.round(ARC.w * shipT.value))
+  // сам кораблик — дробно, каждый кадр: по целым пикселям он шагал рывком раз в ~0,4 с (420 px на 3 мин)
   const marks = STAGES.filter((r) => r.from > 0).map((r) => {
     const tt = r.from / NIGHT_LENGTH
     return UIBox().style({
@@ -280,9 +282,9 @@ export const mountHud = (scene: Scene): void => {
     UIImage(ICON.dawn).style({ position: "absolute", left: ARC.w + 6, top: ARC.y0 - 10, width: 17, height: 17, tintColor: C.amber, objectFit: "fill" }),
     UIImage(SHIP).style({
       position: "absolute", width: 60, height: 40, objectFit: "fill",
-      left: () => px.value - 30,
-      top: () => Math.round(arcY(px.value / ARC.w)) - 20,
-      transform: () => `rotate(${arcDeg(px.value / ARC.w).toFixed(1)}deg)`,
+      left: () => ARC.w * shipT.value - 30,
+      top: () => arcY(shipT.value) - 20,
+      transform: () => `rotate(${arcDeg(shipT.value).toFixed(2)}deg)`,
     }),
   ).style({ width: ARC.w, height: ARC.h })
   const course = UIWidget(arc).style({ top: 0, left: 0, right: 0, alignItems: "center", pointerEvents: "none", display: inNight })
