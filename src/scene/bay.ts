@@ -280,11 +280,26 @@ const STONE = {
   /** Пена контуром дышит: доля размера и скорость, рад/с. */
   foamBreath: 0.06,
   foamRate: 1.7,
-  /** Альфа (0…255) кольца пены над скрытой скалой в тихий вечер — подсказка, где камни. */
-  foamHint: 50,
-  /** Удар гребня (`surf.ts`): кольцо пены скалы вздрагивает на долю `foamKick` и успокаивается за `kickFade` с. */
+  /** Удар гребня (`surf.ts`): пена и рябь скалы вздрагивают на долю `foamKick` и успокаиваются за `kickFade` с. */
   foamKick: 0.16,
   kickFade: 0.9,
+}
+
+/** Рябь над скалой (#183): вода обтекает камень у поверхности — `rings` тонких колец по очереди расходятся
+ *  от скалы наружу и тают. Вне луча это подсказка тихого вечера «здесь камень» (пик альфы `hint`, 0…255, в
+ *  тумане гаснет), в луче — ярче (`lit` × проявленность). Размер плоскости — × радиус скалы, от `from` до
+ *  `to`; одно кольцо живёт `period` с; фаза — от времени сцены и номера скалы. */
+const ROCK_RIPPLE = {
+  rings: 3,
+  from: 2.6,
+  to: 6.8,
+  period: 3.4,
+  hint: 64,
+  lit: 150,
+  /** Ширина кромки в текстуре (доля радиуса) — тонкая рябь, а не «бублик». */
+  width: 0.07,
+  /** м над волной под скалой (как пена контуром: пятно луча её не закрывает). */
+  lift: 0.22,
 }
 
 /** Прибой о скалу и гавань (`surf.ts`), сила `p` — ветер 0…1: тихо — облизывает, шторм — высокий всплеск. */
@@ -357,7 +372,23 @@ const placeRocks = (s: number): Rock[] => {
 
 /** Скала на сцене: две копии `rock_cluster` (их меши — `stones`), кольцо пены, сколько она сейчас
  *  «проступила» (0…1), каким материалом сейчас покрашена (`lit`). */
-type RockView = { rock: Rock; node: Node; stones: Node[]; mat: Material; lit: boolean; foam: Mesh; foamR: number; shown: number; key: number; crest: Crest; kick: number }
+type RockView = {
+  rock: Rock
+  node: Node
+  stones: Node[]
+  mat: Material
+  lit: boolean
+  foam: Mesh
+  foamR: number
+  /** Кольца ряби (`ROCK_RIPPLE`) и их последняя квантованная альфа; `rippleA` — пик альфы сейчас. */
+  ripples: Mesh[]
+  rippleSeen: number[]
+  rippleA: number
+  shown: number
+  key: number
+  crest: Crest
+  kick: number
+}
 
 /** Расставляет скалы по `seed` на событие `night`, проявляет их в луче и при молнии, держит гавань.
  *  Только читает `spot`, `lamp`, `flash`, `seed`. Подключает `src/boot.ts`. */
@@ -366,7 +397,9 @@ export class Bay extends System<"bay"> {
   /** Материалы и пена скал по номеру — переживают ночь: новая ночь их не плодит, а перекрашивает. */
   private rockMats: Material[] = []
   private rockFoams: Mesh[] = []
+  private rockRipples: Mesh[][] = []
   private foamTex!: Texture
+  private rippleTex!: Texture
   private darkRock!: Material
   private quayLamps: Mesh[] = []
   private quayGlow = 0
@@ -388,6 +421,7 @@ export class Bay extends System<"bay"> {
   protected onAttach(): void {
     this.surf = surfOf(this.scene)
     this.foamTex = foamTexture(0.18)
+    this.rippleTex = foamTexture(ROCK_RIPPLE.width)
     this.darkRock = Material.lit({ color: mix(LOOK.rockDark, LOOK.rockLit, 0), roughness: 0.95, emissive: LOOK.rockShade })
     this.rockKit = kit(Model.load(asset("../../assets/models/rock_cluster.glb")))
     this.buildHarbor()
@@ -538,6 +572,7 @@ export class Bay extends System<"bay"> {
       this.scene.remove(v.node)
       v.node.destroy()
       v.foam.visible = false
+      for (const m of v.ripples) m.visible = false
     }
     this.views = []
     rocks.length = 0
@@ -570,8 +605,40 @@ export class Bay extends System<"bay"> {
       foam.scale = rock.r * 3.4
       foam.material.color = "#ffffff00"
       foam.visible = false
+      // кольца ряби — по `ROCK_RIPPLE.rings` на номер скалы, создаются один раз и переживают ночь
+      let ripples = this.rockRipples[i]
+      if (!ripples) {
+        ripples = this.rockRipples[i] = []
+        for (let k = 0; k < ROCK_RIPPLE.rings; k++) {
+          const m = Mesh.plane({
+            name: "rock-ripple",
+            normal: [0, 1, 0],
+            material: Material.unlit({ color: "#ffffff00", map: this.rippleTex, transparent: true, depthWrite: false }),
+            castShadows: false,
+          })
+          m.visible = false
+          ripples.push(m)
+          this.scene.add(m)
+        }
+      }
+      for (const m of ripples) m.visible = false
       this.scene.add(node)
-      const view: RockView = { rock, node, stones: [], mat, lit: false, foam, foamR: rock.r * 3.4, shown: 0, key: -1, crest: crestState(), kick: 0 }
+      const view: RockView = {
+        rock,
+        node,
+        stones: [],
+        mat,
+        lit: false,
+        foam,
+        foamR: rock.r * 3.4,
+        ripples,
+        rippleSeen: ripples.map(() => -1),
+        rippleA: 0,
+        shown: 0,
+        key: -1,
+        crest: crestState(),
+        kick: 0,
+      }
       this.views.push(view)
       // большая глыба и камень поменьше сбоку — силуэт не повторяется от скалы к скале
       const parts: [number, number, number, number, number][] = [
@@ -592,6 +659,32 @@ export class Bay extends System<"bay"> {
         })
       evt("rock", i, "x=" + rock.x.toFixed(1), "z=" + rock.z.toFixed(1), "r=" + rock.r.toFixed(1))
     })
+  }
+
+  /** Рябь скалы `i` (`ROCK_RIPPLE`): кольцо `k` проходит путь от камня наружу за `period` с, со сдвигом
+   *  `k / rings` — пока одно тает у края, следующее уже отходит от камня. Появляется плавно, тает к краю;
+   *  удар гребня толкает все кольца чуть шире. Цвет меняется, только когда квантованная альфа сменилась. */
+  private ripple(v: RockView, i: number, wy: number): void {
+    const R = ROCK_RIPPLE
+    const n = v.ripples.length
+    const ph = i * 0.37
+    const push = 1 + STONE.foamKick * v.kick * v.kick
+    for (let k = 0; k < n; k++) {
+      const m = v.ripples[k]
+      const u = (this.t / R.period + ph + k / n) % 1
+      const a = Math.round((v.rippleA * Math.min(1, u / 0.18) * (1 - u) * (1 - u)) / 4) * 4
+      if (a <= 0) {
+        if (m.visible) m.visible = false
+        continue
+      }
+      if (!m.visible) m.visible = true
+      m.scale = v.rock.r * (R.from + (R.to - R.from) * u * (1.4 - 0.4 * u)) * push
+      m.position = [v.rock.x, wy + R.lift, v.rock.z]
+      if (a !== v.rippleSeen[k]) {
+        v.rippleSeen[k] = a
+        m.material.color = "#ffffff" + hex2(a)
+      }
+    }
   }
 
   update(dt: number): void {
@@ -633,6 +726,7 @@ export class Bay extends System<"bay"> {
         // над пятном луча и гребнем волны — иначе пятно её закрывает
         v.foam.position = [v.rock.x, wy + 0.25, v.rock.z]
       }
+      this.ripple(v, i, wy)
       if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
       // в прологе у него своя скала: пятно игрока скалы залива не высвечивает (#166)
       const inBeam = !beamOverride.on && Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
@@ -655,10 +749,12 @@ export class Bay extends System<"bay"> {
         v.lit = lit
         for (const m of v.stones) m.setMaterial(lit ? v.mat : this.darkRock)
       }
-      // подсказка тихого вечера — бледное кольцо пены над скрытой скалой; в тумане его нет
-      const fa = Math.max(220 * q, STONE.foamHint * (1 - fogQ / 8))
+      // пена контуром — только у проявленной скалы; подсказка тихого вечера над скрытой — рябь (`ripple`),
+      // в тумане её нет
+      const fa = 220 * q
       v.foam.visible = fa >= 1
       v.foam.material.color = "#ffffff" + hex2(fa)
+      v.rippleA = Math.max(ROCK_RIPPLE.lit * q, ROCK_RIPPLE.hint * (1 - fogQ / 8))
     })
     // гавань: волна бьётся о концы молов и сваи наружных боков — пена у основания, о мол — брызги
     for (const b of this.breakers) {

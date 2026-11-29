@@ -34,7 +34,7 @@ export const SURF = {
   sprayLit: "#fff5e4e6",
   sprayDim: "#d4e4ff64",
   foamLit: "#e4f1ffe8",
-  foamDim: "#dcebff46",
+  foamDim: "#dcebff3a",
   /** Порядок прозрачных у яркой пены (по умолчанию 4): после пятна луча — оно её не закрывает. */
   priority: 5,
 }
@@ -75,16 +75,18 @@ const hash = (n: number): number => {
   return s - Math.floor(s)
 }
 
-/** Мягкое кольцо пены контуром: прозрачный центр, кромка, внутрь — редкая пена. */
-const ringTexture = (): Texture => {
-  const N = 48
+/** Мягкое кольцо пены контуром: прозрачный центр, кромка, внутрь — редкая пена. `thin` — бледный пул
+ *  (без луча: берег, молы, буи): кромка втрое уже и без пены внутри — рябь на воде, а не «пузырь» (#183). */
+const ringTexture = (thin = false): Texture => {
+  const N = thin ? 64 : 48
+  const w = thin ? 0.33 : 1
   const px = new Uint8Array(N * N * 4)
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
       const r = Math.hypot((i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5) * 2
       // кромка мягкая, внутрь — редкая пена (не чёткий «бублик»), к краю тает
-      const ring = Math.max(0, 1 - Math.abs(r - 0.76) / (r < 0.76 ? 0.3 : 0.14)) ** 1.6
-      const inner = r < 0.76 ? Math.max(0, 1 - Math.abs(r - 0.45) / 0.25) * 0.22 * (0.6 + 0.4 * Math.sin(Math.atan2(j - N / 2, i - N / 2) * 7)) : 0
+      const ring = Math.max(0, 1 - Math.abs(r - 0.76) / ((r < 0.76 ? 0.3 : 0.14) * w)) ** 1.6
+      const inner = !thin && r < 0.76 ? Math.max(0, 1 - Math.abs(r - 0.45) / 0.25) * 0.22 * (0.6 + 0.4 * Math.sin(Math.atan2(j - N / 2, i - N / 2) * 7)) : 0
       const k = (j * N + i) * 4
       px[k] = px[k + 1] = px[k + 2] = 255
       px[k + 3] = Math.round(255 * Math.min(1, ring + Math.max(0, inner)))
@@ -393,7 +395,7 @@ export class Surf {
     this.spray = new Drops(scene, drop, "surf-spray", SURF.sprayLit, c.spray)
     this.sprayDim = new Drops(scene, drop, "surf-spray-dim", SURF.sprayDim, c.sprayDim)
     this.foam = new Rings(new MeshFlat(scene, Material.unlit({ color: SURF.foamLit, map: tex, transparent: true }), "surf-foam", c.foam))
-    this.foamDim = new Rings(new InstFlat(scene, plane, Material.unlit({ color: SURF.foamDim, map: tex, transparent: true }), "surf-foam-dim", c.foamDim))
+    this.foamDim = new Rings(new InstFlat(scene, plane, Material.unlit({ color: SURF.foamDim, map: ringTexture(true), transparent: true }), "surf-foam-dim", c.foamDim))
   }
 
   /** Новая ночь: прибоя нет. */
