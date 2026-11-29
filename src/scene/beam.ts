@@ -9,8 +9,16 @@ import { clock } from "../core/clock"
 import { BEAM, CRANK, HARBOR, LAMP, WAVE, beamBright, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { daylight, glass, lamp, phase, spot, weather } from "../core/state"
+import { VIDEO } from "../core/video"
 import { beamBlock } from "./beam-block"
+import { LANTERN_AT } from "./shore"
 import { CAMERA, WINDOW_DEPTH, fogVeil } from "./world"
+
+/** Ролик снаружи (`VIDEO.outside`, #103): луч — из стекла лантерны башни (`LANTERN_AT`), а не из
+ *  `LAMP` у пола галереи; конус начинается на `from` долях радиуса лантерны (внутри стекла) и повёрнут
+ *  к настоящей камере; блик `beam-glare` — огонь фонаря: на `ahead` м впереди стекла к камере (иначе его
+ *  закроет лантерна), поперечник `size` м, сила `glow`. Пятно на воде — там же, где велит ввод. */
+const OUTSIDE = { from: 0.8, ahead: 2.6, size: 6, glow: 0.45 }
 
 const LIGHT = {
   /** Тёплый свет лампы (sRGB). */
@@ -253,6 +261,8 @@ export class Beam extends System<"beam"> {
   private pulse = 0
   /** Рассвет: фонарь гаснет, 1 → 0 за `DAWN_OUT` с (снаружи на пролёте `finale.ts` луча уже нет). */
   private lit = 1
+  /** Ролик снаружи (`VIDEO.outside`) — луч из лантерны башни. */
+  private out = false
 
   protected onAttach(): void {
     const scene = this.scene
@@ -372,8 +382,14 @@ export class Beam extends System<"beam"> {
     // залитое стекло: «в луче» короче (R), но видимый конус шире и мягче — свет рассеян
     const g = Math.round(glass.value * 50) / 50
     const Rv = beamRadius(lamp.value, 0) * (1 + LIGHT.pulseWide * p) * (1 + LIGHT.wetWide * g)
+    const out = VIDEO.outside
+    if (out !== this.out) {
+      this.out = out
+      this.brightKey = -1
+      this.light.position = v3(V3, LAMP.x, out ? LANTERN_AT.y : LAMP.y, LAMP.z)
+    }
     const fx = LAMP.x
-    const fy = LAMP.y
+    const fy = out ? LANTERN_AT.y : LAMP.y
     const fz = LAMP.z
     const dx = s.x - fx
     const dy = 0 - fy
@@ -389,14 +405,14 @@ export class Beam extends System<"beam"> {
     // трапеция начинается у стекла окна (`WINDOW_DEPTH` от фонаря по горизонтали), а не в фонаре:
     // внутри фонарной комнаты, у самой камеры, её яркий конец резала бы стена под окном;
     // лежит вдоль луча и повёрнута плоскостью к камере (up-hint — направление на камеру)
-    const k0 = Math.min(0.5, WINDOW_DEPTH / Math.max(1, Math.hypot(bx, bz)))
+    const k0 = Math.min(0.5, (out ? LANTERN_AT.r * OUTSIDE.from : WINDOW_DEPTH) / Math.max(1, Math.hypot(bx, bz)))
     // скретч-массивы: сеттеры и `lookAt` SDK копируют компоненты сразу
     const cx = fx + bx * k0, cy = fy + by * k0, cz = fz + bz * k0
     // оборванный конус уже к концу — как настоящий конус на этой дальности (но не тоньше трети)
     const Rb = Rv * (blocked ? Math.max(0.35, tb) : 1)
     this.cone.position = v3(V3, cx, cy, cz)
     this.cone.scale = v3(V3, Rb, 1, blen * (1 - k0))
-    const C0 = beamOverride.on ? this.camAt() : CAMERA.at
+    const C0 = beamOverride.on || out ? this.camAt() : CAMERA.at
     const up = v3(UP, C0[0] - (fx + bx / 2), C0[1] - (fy + by / 2), C0[2] - (fz + bz / 2))
     const aim = v3(AIM, s.x, 0, s.z)
     const end = v3(HIT, fx + bx, fy + by, fz + bz)
@@ -407,11 +423,23 @@ export class Beam extends System<"beam"> {
     const wet = g > 0.02 || fv > 0.02
     if (this.haze.visible !== wet) this.haze.visible = wet
     if (this.spotHaze.visible !== (wet && !blocked)) this.spotHaze.visible = wet && !blocked
-    if (this.glare.visible !== g > 0.02) this.glare.visible = g > 0.02
+    const glareOn = out || g > 0.02
+    if (this.glare.visible !== glareOn) this.glare.visible = glareOn
+    if (out) {
+      // огонь фонаря снаружи: впереди лантерны к камере, лицом к ней
+      const c = C0
+      const d = Math.hypot(c[0] - fx, c[1] - fy, c[2] - fz) || 1
+      const a = Math.min(OUTSIDE.ahead, d * 0.3) / d
+      this.glare.position = v3(V3, fx + (c[0] - fx) * a, fy + (c[1] - fy) * a, fz + (c[2] - fz) * a)
+      this.glare.scale = v3(V3, OUTSIDE.size, OUTSIDE.size, 1)
+      this.glare.lookAt(c, "z")
+    }
     if (wet) {
       this.haze.position = v3(V3, cx, cy, cz)
       this.haze.scale = v3(V3, Rb * (LIGHT.hazeWide + (LIGHT.fogWide - LIGHT.hazeWide) * fv * (1 - g)), 1, blen * (1 - k0))
       this.haze.lookAt(end, "-z", up)
+    }
+    if (wet && !out) {
       // блик: там, где камера видит яркое начало луча сквозь стекло (плоскость широкой грани окна)
       const kb = k0 + 0.3 * (1 - k0)
       const px = fx + dx * kb, py = fy + dy * kb, pz = fz + dz * kb
@@ -485,7 +513,8 @@ export class Beam extends System<"beam"> {
       const hz = Math.max(g, fv * LIGHT.fogGlow)
       const hazeK = LIGHT.hazeAlpha * hz * lk
       const spotHazeK = LIGHT.spotHazeAlpha * hz * lk * (1 - LIGHT.harborDim * hk)
-      const glareK = LIGHT.glareAlpha * g * lk
+      // снаружи блик — огонь фонаря: его сила — `OUTSIDE.glow` в долях `SHAFT.glareGlow`
+      const glareK = LIGHT.glareAlpha * (this.out ? OUTSIDE.glow / SHAFT.glareGlow : g) * lk
       const S = SHAFT
       // шейдер: сила ∝ тем же долям, что альфа фоллбэка; вспышка рукояти — ярче сердцевина
       if (this.sCone) this.sCone.set("glow", [S.coneGlow * coneK, S.coneCore * (1 + 0.5 * pp), S.coneSoft, S.coneDust])
