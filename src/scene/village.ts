@@ -168,27 +168,65 @@ const hex = (c: readonly number[]): string =>
   "#" + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")
 const mix = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t)
 
-/** Двускатная крыша: призма x ∈ ±0,5, z ∈ ±0,5, y 0…1, конёк вдоль z; плоские грани, без дна. */
+/** Черепица — стилизованная, процедурная (без файлов): `cols` × `rows` плиток на скат, `px` — пикселей
+ *  на плитку. Ряд: у нижней кромки светлее (`lip`), к верху — в тени кромки ряда выше (`shade`); стык
+ *  плиток — мягкая тёмная полоса (`joint`), ряды вразбежку; плитки чуть разной яркости (`jitter`). Всё —
+ *  множитель цвета материала (≤ 1): палитра и перекраска по этапу (`draw`) остаются как были.
+ *  Скат в кадре ~60–100 px: плитки крупные, без тонких линий — без мипов они бы рябили. */
+const TILE = { cols: 6, rows: 5, px: 8, lip: 1, shade: 0.66, joint: 0.8, jitter: 0.07 }
+/** UV фронтонов — середина плитки нижнего ряда: ровный цвет крыши без узора. */
+const GABLE_UV = [0.5 / TILE.cols, 0.5 / TILE.rows]
+
+const roofTexture = (): Texture => {
+  const W = TILE.cols * TILE.px, H = TILE.rows * TILE.px
+  const px = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    // v = 0 (карниз) — последний ряд данных
+    const v = 1 - (y + 0.5) / H
+    const row = Math.floor(v * TILE.rows)
+    const t = v * TILE.rows - row // 0 у нижней кромки ряда, 1 — под кромкой ряда выше
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W
+      const s = u * TILE.cols + (row % 2) * 0.5
+      const col = Math.floor(s)
+      const f = s - col
+      const edge = Math.min(f, 1 - f) * TILE.px // пикселей до стыка
+      let k = TILE.lip + (TILE.shade - TILE.lip) * t * t
+      if (edge < 1) k *= TILE.joint + (1 - TILE.joint) * edge
+      k *= 1 - TILE.jitter * hash(col, row, 3)
+      const i = (y * W + x) * 4
+      px[i] = px[i + 1] = px[i + 2] = Math.round(255 * k)
+      px[i + 3] = 255
+    }
+  }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Двускатная крыша: призма x ∈ ±0,5, z ∈ ±0,5, y 0…1, конёк вдоль z; плоские грани, без дна.
+ *  UV скатов: u — вдоль конька, v — от карниза (0) к коньку (1) — под `roofTexture`. */
 const roofGeometry = (): Geometry => {
   const pos: number[] = []
   const nrm: number[] = []
-  const face = (pts: number[][], n: number[]): void => {
+  const uv: number[] = []
+  const face = (pts: number[][], n: number[], slope: boolean): void => {
     const m = Math.hypot(n[0], n[1], n[2]) || 1
     for (const p of pts) {
       pos.push(p[0], p[1], p[2])
       nrm.push(n[0] / m, n[1] / m, n[2] / m)
+      if (slope) uv.push(p[2] + 0.5, p[1])
+      else uv.push(GABLE_UV[0], GABLE_UV[1])
     }
   }
   const L = [-0.5, 0, -0.5], Lf = [-0.5, 0, 0.5], T = [0, 1, -0.5], Tf = [0, 1, 0.5], R = [0.5, 0, -0.5], Rf = [0.5, 0, 0.5]
   // скаты (по два треугольника), фронтоны
-  face([L, Lf, Tf, L, Tf, T], [-1, 0.5, 0])
-  face([R, T, Tf, R, Tf, Rf], [1, 0.5, 0])
-  face([Lf, Rf, Tf], [0, 0, 1])
-  face([R, L, T], [0, 0, -1])
+  face([L, Lf, Tf, L, Tf, T], [-1, 0.5, 0], true)
+  face([R, T, Tf, R, Tf, Rf], [1, 0.5, 0], true)
+  face([Lf, Rf, Tf], [0, 0, 1], false)
+  face([R, L, T], [0, 0, -1], false)
   const n = pos.length / 3
   const idx = new Uint16Array(n)
   for (let i = 0; i < n; i++) idx[i] = i
-  return new Geometry(new Float32Array(pos), new Float32Array(nrm), idx, new Float32Array(n * 2))
+  return new Geometry(new Float32Array(pos), new Float32Array(nrm), idx, new Float32Array(uv))
 }
 
 type Win = { house: number; x: number; y: number; z: number; w: number; h: number; seen: boolean; mesh: Mesh; mat: Material; lvl: number; target: number; key: number }
@@ -219,10 +257,11 @@ export class Village extends System<"village"> {
   private smokeKey = ""
 
   protected onAttach(): void {
-    const lit = (c: readonly number[]): Material =>
-      Material.lit({ color: hex(c), roughness: LOOK.roughness, emissive: hex(LOOK.nightGlow) })
-    this.walls = LOOK.walls.map(lit)
-    this.tiles = LOOK.tiles.map(lit)
+    const lit = (c: readonly number[], map?: Texture): Material =>
+      Material.lit({ color: hex(c), roughness: LOOK.roughness, emissive: hex(LOOK.nightGlow), map })
+    this.walls = LOOK.walls.map((c) => lit(c))
+    const tileMap = roofTexture()
+    this.tiles = LOOK.tiles.map((c) => lit(c, tileMap))
     this.chimney = lit(LOOK.chimney)
     this.plinth = lit(LOOK.plinth)
     this.pane = Material.lit({ color: hex(LOOK.pane), roughness: 0.4 })
