@@ -11,8 +11,8 @@
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` и утром (`daylight`, этап `dawn`) скрыта.
 // Подсказка (точка бежит по кругу вокруг барабана) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
 // Ниже `CRANK.low` барабан дышит — севшая лампа читается без текста. Пока палец на рукояти — `cranking`.
-// Долго не крутят (`SAY_AFTER` с без касаний) при севшей лампе или так и не крутили за запуск — слева от
-// барабана проявляется «КРУТИ ↻» (`crank-say`), гаснет на касании; лог `[evt] crank hint on low|start charge=…` / `… off charge=…`.
+// Долго не крутят (`SAY_AFTER` с без касаний) при севшей лампе или так и не крутили за запуск — над
+// барабаном по центру проявляется «КРУТИ ↻» (`crank-say`), гаснет на касании; лог `[evt] crank hint on low|start charge=…` / `… off charge=…`.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
@@ -73,7 +73,7 @@ const active = computed(() => phase.value === "night" && !daylight.value)
 const low = computed(() => active.value && lamp.value < CRANK.low)
 /** с без касаний рукояти — после стольких при севшей лампе (или если за запуск так и не крутили) рядом с
  *  барабаном проявляется надпись «Крути». */
-const SAY_AFTER = 5.5
+const SAY_AFTER = 3
 /** Надпись «Крути» видна. */
 const sayOn = signal(false)
 const setSay = (on: boolean): void => {
@@ -360,8 +360,10 @@ export const mountCrank = (scene: Scene): void => {
     nudging.value = true
   })
 
-  // надпись «Крути» слева от барабана — когда игрок долго не крутит (`SAY_AFTER`); касаний не ловит,
-  // проявляется и тает, чуть покачивается к барабану в такт бегущей точке
+  // надпись «Крути» по центру над барабаном — когда игрок долго не крутит (`SAY_AFTER`); касаний не ловит,
+  // проявляется и тает, чуть покачивается вверх-вниз в такт бегущей точке. Колонка той же ширины, что
+  // рамка рукояти, и с тем же правым краем — центр надписи над осью; низ — над набалдашником ручки
+  // (`ARM + KNOB_R` от оси) и бегущей точкой, барабан не перекрывает
   const sayText = Shaded(caps("Крути"), { ...TEXT.label, fontSize: SIZE.title, color: C.amber })
   sayText.label.named("crank-say")
   const say = UIRow(
@@ -369,11 +371,12 @@ export const mountCrank = (scene: Scene): void => {
     UIImage(ICON.turn).style({ objectFit: "fill", width: 20, height: 20, tintColor: C.amber, ml: 6 }),
   ).style({
     alignItems: "center", opacity: 0,
-    transform: () => `translateX(${(3 * Math.sin((orbitT.value / 1.3) * TAU)).toFixed(1)}px)`,
+    transform: () => `translateY(${(-2 * Math.sin((orbitT.value / 1.3) * TAU)).toFixed(1)}px)`,
   })
-  const sayW = UIWidget(say).style({
-    right: `calc(max(comfort-right, ${RIGHT}px) + ${BOX - 4}px)`,
-    bottom: `calc(max(safe-bottom, ${BOTTOM}px) + ${MID - 14}px)`,
+  const SAY_GAP = ARM + KNOB_R - MID + 6
+  const sayW = UIWidget(UIBox(say).style({ width: BOX, alignItems: "center" })).style({
+    right: `max(comfort-right, ${RIGHT}px)`,
+    bottom: `calc(max(safe-bottom, ${BOTTOM}px) + ${BOX + SAY_GAP}px)`,
     display: () => (active.value ? "flex" : "none"), pointerEvents: "none",
   })
   let sayShown = false
