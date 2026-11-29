@@ -4,8 +4,8 @@
 // - золотая двойная стрелка над потерянной лодкой и кольцо вокруг неё — «свети сюда»; гаснет, когда
 //   первая лодка попала в луч;
 // - пока лодка в луче — та же стрелка над воротами гавани — «веди сюда»; гаснет после первого захода;
-// - на первый `glass wet` — палец машет по стеклу туда-обратно со следом — «протри»; гаснет на первый `wipe`;
-// - стекло мокрое и `WIPE_NAG` с без маха (каждый раз, не раз за запуск) — тот же палец и под ним «СМАХНИ»
+// - на первый `glass wet` — рука машет по стеклу туда-обратно со следом — «протри»; гаснет на первый `wipe`;
+// - стекло мокрое и `WIPE_NAG` с без маха (каждый раз, не раз за запуск) — та же рука и под ней «СМАХНИ»
 //   (`coach-wipe-say`); гаснет на мах или `glass clear`. Лог `[evt] coach wipe-hint` / `… off`.
 // Выученное помнится за запуск: на «Ещё ночь» подсказки не возвращаются (мах показывается раз за
 // запуск). Единственный писатель `coach`; где цели на экране — `marks` (`scene/marks.ts`). Касания
@@ -32,7 +32,7 @@ let since = 0
 let wipeOn = false
 /** с — стекло залито (`glass wet`) и столько не протирали — палец и надпись «Смахни» возвращаются. Не раз
  *  за запуск: каждый раз, когда стекло долго стоит мокрым. */
-const WIPE_NAG = 5
+const WIPE_NAG = 3
 /** Стекло мокрое: от `glass wet` до `glass clear`. */
 let glassWet = false
 /** с (игровые) — сколько стекло мокрое без маха. */
@@ -88,19 +88,29 @@ class Coach extends System<"coach"> {
   }
 }
 
-/** Пиктограмма пальца: указательный вверх, ладонь и большой палец; кончик — в точке (16, 0). */
-const finger = (): UIBox => {
-  const part = (left: number, top: number, width: number, height: number, r: number, extra = {}): UIBox =>
-    UIBox().style({
-      position: "absolute", left, top, width, height, borderRadius: r, bgColor: CREAM, borderWidth: 2,
-      borderColor: INK, ...extra,
-    })
-  return UIBox(
-    part(0, 27, 13, 10, 5, { transform: "rotate(-35deg)" }),
-    part(6, 22, 28, 26, 10),
-    part(10, 0, 12, 32, 6),
-  ).style({ width: 36, height: 50 })
-}
+/** px — пиктограмма руки (вьюбокс SVG 1:1). */
+const HAND_W = 40
+const HAND_H = 58
+/** Силуэт руки одним контуром: указательный вверх (кончик — (19, 2)), согнутые пальцы двумя мягкими
+ *  костяшками, большой палец прижат слева, низ ладони скруглён к запястью. */
+const HAND_PATH =
+  "M14 8.5 C14 4.5 24 4.5 24 8.5 L24 21.5 C24 17.6 31 17.6 31 21.8 C31.2 19.2 36 19.4 36 24 L36 37.5 " +
+  "C36 45.5 31 50.5 23.5 50.5 L19 50.5 C12.5 50.5 9.2 47 8 42 L4.6 33.6 C3.6 30.6 6.6 28.4 9 30.4 L14 35 Z"
+/** Пиктограмма руки «Лоции»: кремовая кисть в тёмном контуре, мягкий золотой ореол по силуэту, золотая манжета у запястья, тонкие складки согнутых пальцев. */
+const HAND = SvgSource(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${HAND_W}" height="${HAND_H}" viewBox="0 0 ${HAND_W} ${HAND_H}">` +
+    `<path d="${HAND_PATH}" fill="none" stroke="${GOLD}" stroke-opacity="0.28" stroke-width="7" stroke-linejoin="round"/>` +
+    `<path d="${HAND_PATH}" fill="none" stroke="${GOLD}" stroke-opacity="0.45" stroke-width="4" stroke-linejoin="round"/>` +
+    `<path d="${HAND_PATH}" fill="${CREAM}" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>` +
+    // складки согнутых пальцев и ноготь — тонко, чтобы силуэт читался одним пятном
+    `<g fill="none" stroke="${INK}" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round">` +
+    `<path d="M24 26 C26.5 27.4 29 27.4 31 26"/><path d="M31 27.5 C32.8 28.6 34.6 28.4 36 27.2"/>` +
+    `<path d="M16.6 9.6 C17.6 7.8 20.4 7.8 21.4 9.6"/></g>` +
+    // манжета у запястья — золотой ободок
+    `<rect x="11" y="50" width="20" height="6.5" rx="3.2" fill="${GOLD}" stroke="${INK}" stroke-width="1.4"/>` +
+    `</svg>`,
+)
+const hand = (): UIImage => UIImage(HAND).style({ objectFit: "fill", width: HAND_W, height: HAND_H })
 
 /** Двойная золотая стрелка вниз — «сюда». Две планки буквой V, вторая — бледнее, выше. */
 const chevrons = (): UIBox => {
@@ -228,8 +238,8 @@ export const mountCoach = (scene: Scene): void => {
   const [shipHalo, shipArrow] = pointer("coach-ship", () => marks.value.ship, true)
   const [, gateArrow] = pointer("coach-harbor", () => marks.value.gate, false)
 
-  // ── палец машет по стеклу туда-обратно (1,6 с), за ним светлый след ──
-  const wipeHand = finger()
+  // ── рука машет по стеклу туда-обратно (1,6 с), за ней светлый след ──
+  const wipeHand = hand()
   const trail = UIBox().style({
     position: "absolute", left: 0, top: 0, width: 220, height: 14, borderRadius: 7,
     bgGradient: "linear-gradient(90deg, rgba(246,241,228,0), rgba(246,241,228,0.45), rgba(246,241,228,0))",
@@ -239,15 +249,22 @@ export const mountCoach = (scene: Scene): void => {
   wipeText.label.named("coach-wipe-say")
   // `Shaded` держит свой бокс `relative` — к низу пиктограммы его ставит обёртка
   const wipeSayBox = UIBox(wipeText.box).style({
-    position: "absolute", left: 0, right: 0, top: 58, alignItems: "center", opacity: 0,
+    position: "absolute", left: 0, right: 0, top: 66, alignItems: "center", opacity: 0,
   })
-  const wipeGlyph = UIBox(trail, wipeHand, wipeSayBox).named("coach-wipe").style({ width: 220, height: 92, opacity: 0 })
-  const sweep = () => Math.sin((TAU * beat.value) / 1.6)
-  // палец клонится по ходу маха, след тянется за ним
+  const wipeGlyph = UIBox(trail, wipeHand, wipeSayBox).named("coach-wipe").style({ width: 220, height: 100, opacity: 0 })
+  const phi = () => (TAU * beat.value) / 1.6
+  const sweep = () => Math.sin(phi())
+  // мах мягкий: в середине быстрее, у краёв рука замедляется и чуть приподнимается («отрыв» от стекла);
+  // кисть клонится по ходу маха вокруг запястья
+  const eased = () => {
+    const s = sweep()
+    return Math.sign(s) * Math.abs(s) ** 0.75
+  }
   wipeHand.style({
-    position: "absolute", top: 4,
-    left: () => Math.round(92 + 84 * sweep()),
-    transform: () => `rotate(${(14 * Math.cos((TAU * beat.value) / 1.6)).toFixed(1)}deg)`,
+    position: "absolute", top: 4, transformOrigin: "50% 88%",
+    left: () => Math.round(90 + 82 * eased()),
+    transform: () =>
+      `translateY(${(-3 * sweep() ** 2).toFixed(1)}px) rotate(${(11 * Math.cos(phi())).toFixed(1)}deg)`,
   })
   trail.style({
     opacity: () => +(0.35 + 0.65 * Math.abs(Math.cos((TAU * beat.value) / 1.6))).toFixed(3),
