@@ -30,6 +30,6 @@ if [ -n "${DRAFT:-}" ]; then
   echo "✓ $OUT/mayak-draft.mp4"
   exit 0
 fi
-(cd "$BUILD" && npx remotion render src/index.tsx Mayak out/mayak.mp4 --concurrency=4 --log=warn)
+(cd "$BUILD" && npx remotion render src/index.tsx Mayak out/mayak.mp4 --concurrency=4 --crf=14 --x264-preset=slow --log=warn)
 cp "$BUILD/out/mayak.mp4" "$OUT/mayak.mp4"
 echo "✓ $OUT/mayak.mp4"

@@ -4,8 +4,11 @@
 import { boot } from "../src/boot"
 import { VIDEO } from "../src/core/video"
 import { SCRIPTS } from "../src/device/input"
+import { RENDER } from "../src/scene/world"
 import { TRAILER_AIM, TRAILER_SEED } from "./trailer-night"
 
+// кадры ролика — 3D в полном разрешении: в игре 0,75 и динамическое (под нагрузкой съёмки — до 0,5), ролик мылил
+Object.assign(RENDER, { scale: 1, dynamic: false })
 VIDEO.quiet = true
 VIDEO.dark = true
 VIDEO.wreck = true
