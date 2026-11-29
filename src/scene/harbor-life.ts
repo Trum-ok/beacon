@@ -40,7 +40,9 @@ const BOATS: BoatSpot[] = [
 /** Пришвартованные — темнее и холоднее кораблей игрока, без ходовых огней; на мачте тусклый фонарь. */
 const BOAT_LOOK = {
   hull: "#8590a6",
-  lantern: "#b08a52",
+  /** HDR (оттенок sRGB × множитель): чуть выше порога bloom — маленький тёплый ореол, тусклее огней
+   *  кораблей игрока (`ships.ts` `LAMP_HDR` 5…9). */
+  lantern: [3, 2.2, 1.1] as [number, number, number],
   /** Фонарь на мачте в метрах модели (как `ships.ts` `RIG.lantern`). */
   lanternAt: [0, 3.2, 0.3] as [number, number, number],
   /** Рассвет: м/с от причала в море, с до начала растворения, с растворения. */
@@ -110,8 +112,9 @@ const FAIRWAY = {
   ball: 0.22,
   halo: 0.8,
   /** HDR (линейный) — под bloom. */
-  red: [5.5, 0.9, 0.6],
-  green: [0.7, 5, 1.4],
+  /** HDR: ×2 к прежним 5,5 / 5 — огонь фарватера светится ореолом bloom, а не плоской точкой */
+  red: [11, 1.8, 1.2],
+  green: [1.4, 10, 2.8],
   /** Мигание: период, с; вспышка — доля периода; сдвиг фазы на пару — огонь «бежит» от моря к воротам. */
   period: 2.2,
   on: 0.32,
@@ -226,7 +229,7 @@ export class HarborLife extends System<"harbor-life"> {
   private buildBoats(boatKit: Kit, rowKit: Kit): void {
     const hull = boatHull()
     hull.color = BOAT_LOOK.hull
-    const lampMat = Material.unlit({ color: BOAT_LOOK.lantern })
+    const lampMat = Material.lit({ color: "#000000", roughness: 1, emissive: BOAT_LOOK.lantern })
     BOATS.forEach((spot, i) => {
       const node = new Node()
       node.name = "harbor-life-boat"

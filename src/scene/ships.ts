@@ -830,6 +830,16 @@ const v3 = (x: number, y: number, z: number): [number, number, number] => {
 const wp: WavePoint = { y: 0, pitch: 0, roll: 0 }
 const rad = (d: number): number => (d * Math.PI) / 180
 const deg = (r: number): number => (r * 180) / Math.PI
+
+/** Яркость огней на мачте (HDR-множитель оттенка): выше порога bloom — огонь светится ореолом, а не
+ *  плоским кружком (unlit-цвет не ярче 1,0 и под порог не проходит). Сигнал — ярче всех. */
+const LAMP_HDR = { lost: 5, lit: 6, dock: 4, signal: 9 }
+
+/** Огонь: чёрный lit-материал со своим HDR-свечением `hex` × `k` (оттенок sRGB, избыток — множитель). */
+const lampMat = (hex: string, k: number): Material => {
+  const n = parseInt(hex.slice(1, 7), 16)
+  return Material.lit({ color: "#000000", roughness: 1, emissive: [((n >> 16) & 255) / 255 * k, ((n >> 8) & 255) / 255 * k, (n & 255) / 255 * k] })
+}
 const wrap = (a: number): number => {
   while (a > Math.PI) a -= 2 * Math.PI
   while (a < -Math.PI) a += 2 * Math.PI
@@ -1069,15 +1079,15 @@ export class Ships extends System<"ships"> {
 
   protected onAttach(): void {
     this.mats = {
-      lanternLost: Material.unlit({ color: LOOK.lanternLost }),
-      lanternLit: Material.unlit({ color: LOOK.lanternLit }),
-      lanternDock: Material.unlit({ color: DOCK_LANTERN }),
+      lanternLost: lampMat(LOOK.lanternLost, LAMP_HDR.lost),
+      lanternLit: lampMat(LOOK.lanternLit, LAMP_HDR.lit),
+      lanternDock: lampMat(DOCK_LANTERN, LAMP_HDR.dock),
       glowLost: Material.unlit({ color: LOOK.glowLost, transparent: true }),
       glowLit: Material.unlit({ color: LOOK.glowLit, transparent: true }),
       drop: Material.unlit({ color: LOOK.splash }),
       smoke: Material.unlit({ color: SMOKE.color, transparent: true, depthWrite: false }),
       lifeboat: Material.lit({ color: LOOK.lifeboat, roughness: 0.9 }),
-      lanternSignal: Material.unlit({ color: LOOK.lanternSignal }),
+      lanternSignal: lampMat(LOOK.lanternSignal, LAMP_HDR.signal),
       glowSignal: Material.unlit({ color: LOOK.glowSignal, transparent: true }),
       flare: Material.unlit({ color: LOOK.flare, map: flareTexture(), transparent: true, doubleSided: true }),
       runPort: Material.unlit({ color: RUN.port, map: (runTex ??= lightTexture()), transparent: true, doubleSided: true }),

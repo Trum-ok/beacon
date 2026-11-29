@@ -5,6 +5,7 @@
 import { bus } from "../core/events"
 import { nightTime } from "../core/state"
 import { lastWreck, Ships } from "./ships"
+import { lensFlare } from "./world"
 
 /** Тайминги, с часов ночи от удара: взлёт, звезда раскрывается, держится, гаснет; след тает после взлёта. */
 const T = { rise: 0.9, pop: 0.25, hold: 3.0, fade: 0.6, trail: 1.4 }
@@ -17,6 +18,9 @@ const DOTS = 10
 /** Свет звезды: оранжевый точечный, вспышка и тихое горение. */
 const LIGHT = { peak: 500000, glow: 140000, range: 28 }
 const ORANGE = "#ff7a36"
+/** Горячее ядро звезды и головы: HDR-свечение (линейное) на пике — выше порога `lensFlare` (~10), даёт
+ *  ореол bloom и лёгкие «призраки»; `px` — размер на экране, ступеней силы `steps`. */
+const CORE = { color: [1, 0.62, 0.32] as [number, number, number], peak: 36, head: 14, px: 9, headPx: 6, steps: 20 }
 
 /** Где звезда на экране (logical px) и прозрачность подписи 0…1 (ступенями по 0,05); `null` — нет ракеты. */
 export type FlareMark = { id: number; x: number; y: number; k: number }
@@ -88,6 +92,9 @@ export class Flare extends System<"flare"> {
   private head!: Mesh
   private dots: Mesh[] = []
   private light!: Light
+  /** HDR-ядро (под bloom и `lensFlare`) и последняя записанная ступень его силы. */
+  private core!: Mesh
+  private coreKey = -1
   private nodes: Node[] = []
   /** Начало (часы ночи), id корабля и точки пути: старт у скалы, верхушка. */
   private at = -1
@@ -109,7 +116,13 @@ export class Flare extends System<"flare"> {
       this.dots.push(Mesh.plane({ name: "flare-trail", normal: [0, 0, 1], material: mat(dotTex), castShadows: false }))
     this.light = Light.point({ color: ORANGE, intensity: 0, range: LIGHT.range })
     this.light.name = "flare-light"
-    this.nodes = [this.star, this.head, ...this.dots, this.light]
+    this.core = Mesh.sphere({
+      name: "flare-core",
+      radius: 0.5,
+      material: Material.lit({ color: "#000000", roughness: 1, emissive: CORE.color }),
+      castShadows: false,
+    })
+    this.nodes = [this.star, this.head, ...this.dots, this.light, this.core]
     for (const n of this.nodes) {
       n.visible = false
       this.scene.add(n)
@@ -124,6 +137,7 @@ export class Flare extends System<"flare"> {
     this.at = -1
     for (const n of this.nodes) n.visible = false
     this.light.intensity = 0
+    lensFlare(this.scene, "rocket", false)
     if (flareMark.value) flareMark.value = null
   }
 
@@ -176,6 +190,19 @@ export class Flare extends System<"flare"> {
     m.scale = [s, s, 1]
   }
 
+  /** HDR-ядро в точке `p`, `px` пикселей экрана, сила 0…1 от `CORE.peak` — ступенями (uniform только при перемене). */
+  private glow(p: [number, number, number], px: number, a: number, cam: [number, number, number]): void {
+    const key = Math.round(clamp01(a) * CORE.steps)
+    this.core.visible = key > 0
+    if (key === 0) return
+    this.place(this.core, p, px, cam)
+    if (key !== this.coreKey) {
+      this.coreKey = key
+      const e = (CORE.peak * key) / CORE.steps
+      this.core.material.set("emissive", CORE.color.map((c) => c * e))
+    }
+  }
+
   update(): void {
     if (this.at < 0) return
     const t = nightTime.value - this.at
@@ -208,6 +235,8 @@ export class Flare extends System<"flare"> {
     const ts = t - T.rise
     const on = ts >= 0
     this.star.visible = on
+    // лёгкий `lensFlare` (`world.ts`) — пока звезда ярко горит
+    lensFlare(this.scene, "rocket", on && ts < T.pop + T.hold)
     let k = 0
     if (on) {
       const pop = clamp01(ts / T.pop)
@@ -221,7 +250,14 @@ export class Flare extends System<"flare"> {
       this.light.position = this.path(1)
       const flash = Math.exp(-ts * 3)
       this.light.intensity = (LIGHT.glow + (LIGHT.peak - LIGHT.glow) * flash) * (1 - out)
-    } else this.light.visible = false
+      // ядро: вспышка раскрытия и ровное горение, гаснет со звездой
+      this.glow(this.path(1), CORE.px * grow, k * (0.55 + 0.45 * flash), cam)
+    } else {
+      this.light.visible = false
+      // взлёт: ядро на голове ракеты, тусклее звезды
+      if (this.head.visible) this.glow(this.path(s), CORE.headPx, CORE.head / CORE.peak, cam)
+      else this.core.visible = false
+    }
 
     // подпись: экранная точка звезды, только при перемене
     const lens = on ? this.lens() : null

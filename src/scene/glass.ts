@@ -10,9 +10,12 @@
 import { Clock, clock } from "../core/clock"
 import { GLASS, LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
-import { glass, phase, stage, weather } from "../core/state"
+import { flash, glass, phase, stage, weather } from "../core/state"
 import { rng } from "./bay"
-import { WINDOW_DEPTH } from "./world"
+import { WINDOW_DEPTH, lensDirt, lensFlare } from "./world"
+
+/** Сила вспышки (`flash` 0…1), с которой молния даёт `lensFlare`. */
+const FLARE_FROM = 0.2
 
 /** Углы граней окна от оси кадра (°): боковая, широкая (±45°), боковая — как `ROOM.corners` в `world.ts`. */
 const CORNERS = [-67.5, -45, 45, 67.5]
@@ -336,6 +339,11 @@ export class Glass extends System<"glass"> {
       const boost = (1 + (GLASS.stormBoost - 1) * Math.max(0, Math.min(1, w.wind))) * (1 + (STORM.fill - 1) * st)
       this.set(glass.value + dt * GLASS.fillRate * w.rain * boost)
     } else if (ph !== "paused" && glass.value > 0) this.set(glass.value - dt * LOOK.dry)
+    // «грязная линза» bloom (`world.ts`): капли и разводы проявляются вокруг огней, пока стекло залито;
+    // протёр — линза чище. Снаружи (пролёт рассвета) стекла нет
+    if (ph !== "paused") lensDirt(this.scene, ph === "night" ? glass.value : 0)
+    // молния — миг лёгкого `lensFlare` (ракета просит его сама, `flare.ts`)
+    lensFlare(this.scene, "flash", flash.value > FLARE_FROM)
     if (ph === "paused") return
     this.time += dt
 

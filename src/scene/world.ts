@@ -183,11 +183,111 @@ export const relight = (scene: Scene, shadows: { quality: 1 | 2; distance: numbe
   return sun
 }
 
-/** Постобработка ночи: ACES, мягкий bloom (луч, огни, луна), виньетка в тёмно-синий, холодный баланс.
- *  Баланс белого и экспозицию по этапу меняет `grade` (каждая перемена — перепечка LUT, поэтому ступеньками). */
+/** Постобработка ночи: ACES, bloom с порогом — светятся только HDR-огни (фонари кораблей, окна и фонари
+ *  деревни, огни гавани и берега, линза, ракета), синяя ночь ниже порога не замывается; лёгкий `lensFlare`
+ *  — только на миг молнии и ракеты (`lensFlare(scene, who, on)`); `highlight` срезает
+ *  вклад одного пикселя — мелкие огни не мерцают. «Грязная линза» — `dirt` (капли и разводы на стекле
+ *  фонарной), её силу ведёт `lensDirt` от залитого стекла. Виньетка в тёмно-синий, холодный баланс.
+ *  Баланс белого и экспозицию по этапу меняет `grade` (каждая перемена — перепечка LUT, поэтому ступеньками);
+ *  bloom — «живая» полоса, без перепечки. */
 const POST = {
-  bloom: { intensity: 0.28, levels: 6, threshold: true },
+  bloom: { intensity: 0.3, levels: 6, threshold: true, highlight: 60, lensFlare: false, dirtStrength: 0 },
   vignette: { midPoint: 0.55, roundness: 0.3, feather: 0.65, color: "#050a1c" },
+}
+
+/** Грязная линза: сила `dirt` на сухом и на залитом стекле (`glass` 0…1), прибавка `intensity` bloom на
+ *  залитом, шаг — перемена не чаще 1/10, размер текстуры. */
+const DIRT = { dry: 0.04, wet: 1, bloom: 0.22, softFrom: 0.3, softBloom: 0.34, step: 10, w: 256, h: 128 }
+
+/** Текстура «грязной линзы» (множитель bloom): тусклый фон, мягкие разводы, капли кольцом с ярким бликом,
+ *  потёки сверху вниз. Сид фиксирован — каждая ночь одна и та же. */
+const dirtTexture = (): Texture => {
+  const W = DIRT.w, H = DIRT.h
+  const v = new Float32Array(W * H).fill(0.06)
+  let s = 7331
+  const rnd = (): number => {
+    s = (s + 0x6d2b79f5) | 0
+    let t = Math.imul(s ^ (s >>> 15), 1 | s)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const add = (i: number, j: number, a: number): void => {
+    if (i >= 0 && j >= 0 && i < W && j < H) v[j * W + i] += a
+  }
+  // разводы: крупные мягкие пятна
+  for (let n = 0; n < 9; n++) {
+    const cx = rnd() * W, cy = rnd() * H, r = 18 + rnd() * 40, a = 0.12 + rnd() * 0.22
+    for (let j = Math.floor(cy - r); j <= cy + r; j++)
+      for (let i = Math.floor(cx - r * 1.4); i <= cx + r * 1.4; i++) {
+        const d = Math.hypot((i - cx) / 1.4, j - cy) / r
+        if (d < 1) add(i, j, a * (1 - d * d) * (1 - d * d))
+      }
+  }
+  // потёки: тонкие дорожки вниз с покачиванием, светлее к хвосту
+  for (let n = 0; n < 14; n++) {
+    const x = rnd() * W, top = rnd() * H * 0.6, len = 15 + rnd() * 50, ph = rnd() * 6.28
+    for (let j = Math.floor(top); j < Math.min(H, top + len); j++) {
+      const cx = x + 1.2 * Math.sin(j * 0.15 + ph)
+      for (let i = Math.floor(cx - 2); i <= cx + 2; i++) {
+        const d = Math.abs(i + 0.5 - cx)
+        if (d < 1.4) add(i, j, 0.35 * (1 - d / 1.4) * (0.5 + 0.5 * (j - top) / len))
+      }
+    }
+  }
+  // капли: обод ярче середины, блик сверху-слева
+  for (let n = 0; n < 160; n++) {
+    const cx = rnd() * W, cy = rnd() * H, r = 0.8 + 4 * Math.pow(rnd(), 2.2), a = 0.4 + 0.6 * rnd()
+    for (let j = Math.floor(cy - r - 1); j <= cy + r + 1; j++)
+      for (let i = Math.floor(cx - r - 1); i <= cx + r + 1; i++) {
+        const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cy) / r
+        if (d > 1.1) continue
+        const rim = Math.exp(-Math.pow((d - 0.85) / 0.18, 2))
+        const glint = Math.exp(-Math.pow(Math.hypot(i + 0.5 - (cx - 0.35 * r), j + 0.5 - (cy - 0.35 * r)) / Math.max(0.6, 0.3 * r), 2))
+        add(i, j, a * (0.25 + 0.6 * rim + 0.8 * glint))
+      }
+  }
+  const px = new Uint8Array(W * H * 4)
+  for (let k = 0; k < W * H; k++) {
+    const c = Math.round(255 * Math.min(1, v[k] * 2))
+    px[k * 4] = Math.round(c * 0.9)
+    px[k * 4 + 1] = Math.round(c * 0.95)
+    px[k * 4 + 2] = c
+    px[k * 4 + 3] = 255
+  }
+  return Texture.fromPixels(W, H, px)
+}
+
+/** Кто сейчас просит `lensFlare`: вспышка молнии (`glass.ts` по `flash`) и звезда ракеты (`flare.ts`). */
+const flareWant = { flash: false, rocket: false }
+let flareSent = false
+/** Лёгкий `lensFlare` только на миг яркого источника — молния, ракета: всю ночь «призраки» пятна луча
+ *  ложились бы столбом света через середину кадра. Живая полоса bloom — без перепечки LUT. */
+export const lensFlare = (scene: Scene, who: keyof typeof flareWant, on: boolean): void => {
+  flareWant[who] = on
+  const v = flareWant.flash || flareWant.rocket
+  if (v === flareSent) return
+  flareSent = v
+  scene.postProcessing.apply({ bloom: { lensFlare: v } })
+}
+
+let dirtKey = -1
+/** Сила «грязной линзы» от залитого стекла (`glass` 0…1): в тихо почти не видно, в дождь и шторм bloom
+ *  огней проявляет капли и разводы. Ступенями 1/10 — пишет в bloom только при перемене (живая полоса,
+ *  LUT не печёт). Зовёт `glass.ts`. */
+export const lensDirt = (scene: Scene, glass: number): void => {
+  const q = Math.round(Math.max(0, Math.min(1, glass)) * DIRT.step)
+  if (q === dirtKey) return
+  dirtKey = q
+  const k = q / DIRT.step
+  // мокрое стекло и рассеивает сильнее: ореолы огней шире — на них и проступают капли
+  const soft = k >= DIRT.softFrom
+  scene.postProcessing.apply({
+    bloom: {
+      dirtStrength: DIRT.dry + (DIRT.wet - DIRT.dry) * k,
+      threshold: !soft,
+      intensity: soft ? DIRT.softBloom * k : POST.bloom.intensity + DIRT.bloom * k,
+    },
+  })
 }
 
 /** Цветокоррекция этапа: `temperature` −1…1, `exposure` в ступенях. Звать только при заметной перемене. */
@@ -225,8 +325,8 @@ const ROOM = {
   galleryTop: -0.82,
   galleryMid: -1.35,
   balusterStep: 0.34,
-  /** линза лампы вокруг `LAMP`: радиус, высота, свечение (HDR — под bloom) */
-  lens: { r: 0.45, h: 0.9, glow: [3, 2.5, 1.6] as Rgb },
+  /** линза лампы вокруг `LAMP`: радиус, высота, свечение (HDR — под bloom и `lensFlare`: ярче ~10) */
+  lens: { r: 0.45, h: 0.9, glow: [14, 11, 6.5] as Rgb },
   colors: { frame: "#28304a", wall: "#161c2e", sill: "#2b3452", brass: "#c09452", glow: "#3a2710", frameGlow: "#0e0a08", iron: "#1a2036", lens: "#fff2d0", glass: "#d6e6ff" },
 }
 
@@ -479,7 +579,7 @@ export const createWorld = (): Scene => {
     environmentIntensity: a.env,
     postProcessing: {
       toneMapping: "aces",
-      bloom: POST.bloom,
+      bloom: { ...POST.bloom, dirt: dirtTexture(), dirtStrength: DIRT.dry },
       vignette: POST.vignette,
       whiteBalance: { temperature: a.temperature, tint: 0 },
       exposure: a.exposure,

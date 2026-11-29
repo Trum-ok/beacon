@@ -94,7 +94,7 @@ const LIGHTS = {
     [1, 0.9, 0.06, 1.2], [1, 0.87, 0.12, 2.2], [1, 0.93, 0.09, 1.0],
   ] as [number, number, number, number][],
   size: 2.8,
-  glow: [6, 2.6, 0.7] as Rgb,
+  glow: [12, 5.2, 1.4] as Rgb,
   fogFrom: 0.3,
   fogTo: 0.65,
   fogDim: 0.92,
