@@ -11,7 +11,7 @@
     {"frames": 150, "expect": {"log": "[evt] intro found"}, "screenshot": "video-intro-found.png"},
     {"frames": 190, "expect": {"log": "[evt] intro gull"}, "screenshot": "video-intro-gull.png"},
     {"frames": 200, "expect": {"log": "[evt] intro end"}},
-    {"frames": 60, "expect": {"text": "Держи телефон перед собой — ты светишь"}, "screenshot": "video-start.png"},
+    {"frames": 60, "expect": {"text": "Наклоняй телефон — луч скользит по заливу"}, "screenshot": "video-start.png"},
     {"keyDown": "Digit4"},
     {"keyUp": "Digit4"},
     {"frames": 1, "expect": {"log": "[evt] night 777"}},

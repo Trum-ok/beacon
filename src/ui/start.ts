@@ -4,7 +4,8 @@
 // пятно» и «Наклоняй телефон — луч пойдёт следом». Готово — в «А» зажигается фонарь, луч мыса ходит, вместо
 // шкалы «▷ коснись, чтобы зажечь» (`light`): касание снимает `loading` (пролог начинается, звук
 // разблокирован) — лучи знака вытягиваются через кадр, вспышка, вуаль тает. Вступление (`intro`): знак «Луч» внизу слева, «Ночь у залива»,
-// касание — пропуск (`endIntro("skip")`). Старт (`start`): одна фраза поверх плана ночи; касание → `startNight()`.
+// касание — пропуск (`endIntro("skip")`). Старт (`start`): инструкция в две строки поверх плана ночи
+// (`start-phrase` — «наклоняй — луч скользит», ниже цель — гавань); касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
 import { best, loadStep, loading, phase, portrait } from "../core/state"
 import { MayakSign } from "./sign"
@@ -242,11 +243,17 @@ export const mountStart = (scene: Scene): void => {
       .play()
   })
 
-  // ── старт: одна фраза поверх плана ночи ──
-  const startPhrase = Shaded("Держи телефон перед собой — ты светишь", {
+  // ── старт: инструкция в две строки поверх плана ночи — что делать (наклон ведёт луч, как на загрузке)
+  // и зачем (корабли — в гавань) ──
+  const startPhrase = Shaded("Наклоняй телефон — луч скользит по заливу", {
     fontFamily: FONT, fontWeight: W.medium, fontSize: () => (portrait.value ? 28 : 34), color: C.paper,
     letterSpacing: TRACK.tight, textAlign: "center",
-  }, { maxWidth: 720 }).box
+  }, { maxWidth: 720 })
+  startPhrase.label.named("start-phrase")
+  const startGoal = Shaded("Корабли идут на свет — проведи их в гавань", {
+    fontFamily: FONT, fontWeight: W.regular, fontSize: () => (portrait.value ? 20 : SIZE.title), color: C.paper,
+    letterSpacing: TRACK.tight, textAlign: "center",
+  }, { maxWidth: 720, mt: 6, opacity: 0 })
   const hint = UIRow(
     UIImage(ICON.play).style({ objectFit: "fill", width: 14, height: 14, tintColor: C.amber, mr: 8 }),
     Shaded(caps("коснись, чтобы начать ночь"), { ...TEXT.label, fontSize: SIZE.body, color: C.amber }).box,
@@ -260,7 +267,7 @@ export const mountStart = (scene: Scene): void => {
     ...TEXT.label, fontSize: SIZE.caption, color: C.muted, textAlign: "center",
   }, { mt: 8, display: () => (best.value > 0 ? "flex" : "none") })
   // без плашки: фраза читается над светлым горизонтом на своей тени и виньетке кадра
-  const words = UIColumn(startPhrase, hint, turn.box, record.box).style({
+  const words = UIColumn(startPhrase.box, startGoal.box, hint,turn.box, record.box).style({
     alignItems: "center", px: 70, py: 44,
   })
   const tap = UIButton(words)
@@ -286,8 +293,9 @@ export const mountStart = (scene: Scene): void => {
     if (phase.value !== "start" || shown) return
     shown = true
     Timeline()
-      .add(startPhrase, { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"], duration: 700, easing: "outCubic" })
-      .add(hint, { opacity: [0, 1], duration: 500 }, { at: 450 })
+      .add(startPhrase.box, { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"], duration: 700, easing: "outCubic" })
+      .add(startGoal.box, { opacity: [0, 1], transform: ["translateY(8px)", "translateY(0px)"], duration: 600, easing: "outCubic" }, { at: 300 })
+      .add(hint, { opacity: [0, 1], duration: 500 }, { at: 650 })
       .play()
   })
 }

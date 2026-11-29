@@ -11,11 +11,13 @@
 // Пока `inputKind` = `script`, завод не убывает (воспроизводимая ночь). Вне `phase` = `night` и утром (`daylight`, этап `dawn`) скрыта.
 // Подсказка (точка бежит по кругу вокруг барабана) — только при заводе ниже `CRANK.low` и ~4 с в начале ночи, пока ни разу не крутили.
 // Ниже `CRANK.low` барабан дышит — севшая лампа читается без текста. Пока палец на рукояти — `cranking`.
+// Долго не крутят (`SAY_AFTER` с без касаний) при севшей лампе или так и не крутили за запуск — слева от
+// барабана проявляется «КРУТИ ↻» (`crank-say`), гаснет на касании; лог `[evt] crank hint on low|start charge=…` / `… off charge=…`.
 import { clock, Clock } from "../core/clock"
 import { CRANK } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { cranking, daylight, inputKind, lamp, phase } from "../core/state"
-import { C } from "./theme"
+import { C, ICON, SIZE, Shaded, TEXT, caps } from "./theme"
 
 /** px — рамка рукояти (зона пальца) и её центр; размеры барабана — по макету «Шпиль» на кадре 844×390. */
 const BOX = 124
@@ -69,8 +71,20 @@ const nudging = signal(false)
 /** Рукоять в деле: идёт ночь и ещё не утро (на этапе `dawn` фонарь погашен — рукоять прячется). */
 const active = computed(() => phase.value === "night" && !daylight.value)
 const low = computed(() => active.value && lamp.value < CRANK.low)
+/** с без касаний рукояти — после стольких при севшей лампе (или если за запуск так и не крутили) рядом с
+ *  барабаном проявляется надпись «Крути». */
+const SAY_AFTER = 5.5
+/** Надпись «Крути» видна. */
+const sayOn = signal(false)
+const setSay = (on: boolean): void => {
+  if (sayOn.value === on) return
+  sayOn.value = on
+  // `on low` — села лампа, `on start` — за запуск так и не крутили
+  const why = on ? ["on", low.value ? "low" : "start"] : ["off"]
+  evt("crank", "hint", ...why, "charge=" + lamp.value.toFixed(2))
+}
 /** Подсказка «крути» видна: при низком заводе и коротко в начале первой ночи. */
-const hintOn = computed(() => active.value && (introOn.value || low.value))
+const hintOn = computed(() => active.value && (introOn.value || low.value || sayOn.value))
 
 const wrapPi = (a: number): number => {
   while (a > Math.PI) a -= TAU
@@ -89,13 +103,17 @@ const cranked = (): void => {
   everCranked = true
   introLeft = 0
   if (introOn.value) introOn.value = false
+  setSay(false)
 }
 
 /** Убывание завода и страховка `lampLow`. Тикает после `Clock`. */
 class Crank extends System<"crank"> {
   static after = [Clock]
   update(): void {
-    if (!active.value) return
+    if (!active.value) {
+      setSay(false)
+      return
+    }
     const dt = clock.dt
     if (introLeft > 0) {
       introLeft = Math.max(0, introLeft - dt)
@@ -107,6 +125,7 @@ class Crank extends System<"crank"> {
     if (inputKind.value === "script") return
     if (lamp.value > 0) lamp.value = Math.max(0, lamp.value - dt / CRANK.charge)
     idle += dt
+    setSay(idle >= SAY_AFTER && !cranking.value && (low.value || !everCranked))
     if (!lowSent && idle >= CRANK.nudgeAfter) {
       lowSent = true
       bus.emit("lampLow")
@@ -332,6 +351,7 @@ export const mountCrank = (scene: Scene): void => {
     turned = 0
     introLeft = everCranked ? 0 : INTRO_HINT
     introOn.value = !everCranked
+    setSay(false)
     setArm(armDeg)
   })
   bus.on("resume", () => touched())
@@ -340,5 +360,30 @@ export const mountCrank = (scene: Scene): void => {
     nudging.value = true
   })
 
+  // надпись «Крути» слева от барабана — когда игрок долго не крутит (`SAY_AFTER`); касаний не ловит,
+  // проявляется и тает, чуть покачивается к барабану в такт бегущей точке
+  const sayText = Shaded(caps("Крути"), { ...TEXT.label, fontSize: SIZE.title, color: C.amber })
+  sayText.label.named("crank-say")
+  const say = UIRow(
+    sayText.box,
+    UIImage(ICON.turn).style({ objectFit: "fill", width: 20, height: 20, tintColor: C.amber, ml: 6 }),
+  ).style({
+    alignItems: "center", opacity: 0,
+    transform: () => `translateX(${(3 * Math.sin((orbitT.value / 1.3) * TAU)).toFixed(1)}px)`,
+  })
+  const sayW = UIWidget(say).style({
+    right: `calc(max(comfort-right, ${RIGHT}px) + ${BOX - 4}px)`,
+    bottom: `calc(max(safe-bottom, ${BOTTOM}px) + ${MID - 14}px)`,
+    display: () => (active.value ? "flex" : "none"), pointerEvents: "none",
+  })
+  let sayShown = false
+  effect(() => {
+    const on = sayOn.value && active.value
+    if (on === sayShown) return
+    sayShown = on
+    say.animateTo({ opacity: on ? 1 : 0, duration: on ? 450 : 300 })
+  })
+
+  scene.widgets.append(sayW)
   scene.widgets.append(widget)
 }

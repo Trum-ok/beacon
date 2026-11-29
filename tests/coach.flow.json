@@ -29,6 +29,11 @@
     { "keyDown": "KeyF" },
     { "keyUp": "KeyF", "expect": { "log": "[evt] speed x30" } },
     { "frames": 182, "expect": { "log": "[evt] glass wet" } },
-    { "frames": 20, "expect": { "notNode": "coach-wipe" } }
+    { "frames": 2, "expect": { "notNode": "coach-wipe" } },
+    { "frames": 1, "expect": { "log": "[evt] coach wipe-hint on" } },
+    { "keyDown": "KeyF" },
+    { "keyUp": "KeyF", "expect": { "log": "[evt] speed x1" } },
+    { "frames": 3, "expect": { "node": "coach-wipe-say" } },
+    { "frames": 30, "screenshot": "coach-wipe-say.png" }
   ]
 }
