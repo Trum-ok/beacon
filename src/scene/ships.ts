@@ -1756,8 +1756,11 @@ export class Ships extends System<"ships"> {
         b.via = 1
         b.berthFrom = Math.max(0.5, Math.hypot(c.x - b.x, c.z - b.z))
       } else {
-        this.turnTo(b, Math.atan2(a.ex - b.x, a.ez - b.z), dt)
-        const v = BOAT.harborSpeed
+        const want = Math.atan2(a.ex - b.x, a.ez - b.z)
+        this.turnTo(b, want, dt)
+        // сперва разворачивается почти на месте, потом идёт: иначе по дуге разворота влетал в гавань, а
+        // точка подхода внутри круга разворота — кружил вокруг неё бесконечно
+        const v = BOAT.harborSpeed * this.aligned(b, want)
         b.x += Math.sin(b.h) * v * dt
         b.z += Math.cos(b.h) * v * dt
         return
@@ -1768,14 +1771,22 @@ export class Ships extends System<"ships"> {
     const d = Math.hypot(tx - b.x, tz - b.z)
     // у места — носом к пирсу (курс 0), издали — к месту
     const near = Math.max(0, Math.min(1, 1 - (d - 0.5) / 2))
-    this.turnTo(b, wrap(Math.atan2(tx - b.x, tz - b.z) * (1 - near)), dt)
+    const want = Math.atan2(tx - b.x, tz - b.z)
+    this.turnTo(b, wrap(want * (1 - near)), dt)
     if (d < 0.15) return
-    const v = Math.min(d / Math.max(dt, 1e-3), BOAT.harborSpeed * Math.min(1, d / 3 + 0.15))
+    // издали курс не на место — сбавляет ход, пока не довернёт (не кружит вокруг места)
+    const turnK = near > 0.5 ? 1 : this.aligned(b, want)
+    const v = Math.min(d / Math.max(dt, 1e-3), BOAT.harborSpeed * Math.min(1, d / 3 + 0.15) * turnK)
     // последние метры — прямо к точке: курс уже выровнен, не кружит
     const ax = near > 0.5 ? (tx - b.x) / d : Math.sin(b.h)
     const az = near > 0.5 ? (tz - b.z) / d : Math.cos(b.h)
     b.x += ax * v * dt
     b.z += az * v * dt
+  }
+
+  /** Доля хода по курсу: 1 — нос на цель, к 0,1 — цель сбоку и сзади (разворот почти на месте). */
+  private aligned(b: Boat, want: number): number {
+    return Math.max(0.1, Math.cos(Math.min(Math.PI / 2, Math.abs(wrap(want - b.h)))))
   }
 
   /** Разбит: крен и погружение; команда уходит на шлюпке — к воротам, за ними к причалу. */
@@ -1930,7 +1941,9 @@ export class Ships extends System<"ships"> {
     const lf = 1 + BOAT.farLight * farK(b.z)
     // сжимается за первые `GATE_RADIUS` м от входа к месту (через ворота — к их середине)
     let inK = 0
-    if (st === "docked" && b.berth >= 0) {
+    // на якорную стоянку до точки подхода (`via` 0) — ещё в открытой воде, размер как на заливе: сжиматься
+    // начинает от точки подхода (там `berthFrom` отсчитывается заново), без скачка обратно к большому
+    if (st === "docked" && b.berth >= 0 && b.via !== 0) {
       const c = this.berthCenter(b.berth, B.length * B.dockSize)
       const gone = b.berthFrom - Math.hypot(c.x - b.x, c.z - b.z)
       inK = Math.max(0, Math.min(1, gone / Math.min(b.berthFrom, GATE_RADIUS)))
