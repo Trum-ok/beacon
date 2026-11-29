@@ -4,14 +4,12 @@
 // - золотая двойная стрелка над потерянной лодкой и кольцо вокруг неё — «свети сюда»; гаснет, когда
 //   первая лодка попала в луч;
 // - пока лодка в луче — та же стрелка над воротами гавани — «веди сюда»; гаснет после первого захода;
-// - на первый `signal` — палец стучит по фонарю мигающей лодки, от касания расходится кольцо — «тапни»;
-//   гаснет на первый `reply` или через `TAP_FOR` с (стрелка «свети сюда» на это время прячется);
 // - на первый `glass wet` — палец машет по стеклу туда-обратно со следом — «протри»; гаснет на первый `wipe`;
 // - стекло мокрое и `WIPE_NAG` с без маха (каждый раз, не раз за запуск) — тот же палец и под ним «СМАХНИ»
 //   (`coach-wipe-say`); гаснет на мах или `glass clear`. Лог `[evt] coach wipe-hint` / `… off`.
-// Выученное помнится за запуск: на «Ещё ночь» подсказки не возвращаются (тап и мах показываются раз за
+// Выученное помнится за запуск: на «Ещё ночь» подсказки не возвращаются (мах показывается раз за
 // запуск). Единственный писатель `coach`; где цели на экране — `marks` (`scene/marks.ts`). Касания
-// проходят в сцену. Лог: `[evt] coach tilt=… ship=… harbor=…`, `[evt] coach tap|wipe` (и `… off`).
+// проходят в сцену. Лог: `[evt] coach tilt=… ship=… harbor=…`, `[evt] coach wipe` (и `… off`).
 import { clock, Clock } from "../core/clock"
 import { bus, evt } from "../core/events"
 import { coach, fleet, marks, phase, spot, viewport } from "../core/state"
@@ -21,19 +19,15 @@ import { Shaded, SIZE, TEXT, caps } from "./theme"
 const TILT_LEARN = 12
 /** с — пиктограмма телефона появляется не сразу: сначала глаз видит залив. */
 const TILT_DELAY = 0.8
-/** с — сколько палец стучит по сигналу, если игрок так и не тапнул. */
-const TAP_FOR = 6
 
 const GOLD = "#ffd58a"
 const CREAM = "#f6f1e4"
 const INK = "rgba(10,20,44,0.72)"
 
-const learned = { tilt: false, ship: false, harbor: false, tap: false, wipe: false }
+const learned = { tilt: false, ship: false, harbor: false, wipe: false }
 let path = 0
 let last: { x: number; z: number } | null = null
 let since = 0
-/** с — сколько ещё стучит палец по сигналу (0 — нет). */
-let tapLeft = 0
 /** Палец машет по стеклу (до первого маха). */
 let wipeOn = false
 /** с — стекло залито (`glass wet`) и столько не протирали — палец и надпись «Смахни» возвращаются. Не раз
@@ -51,11 +45,6 @@ const setWipeSay = (on: boolean): void => {
   evt("coach", "wipe-hint", on ? "on" : "off")
 }
 
-const tapOff = (): void => {
-  if (tapLeft <= 0) return
-  tapLeft = 0
-  evt("coach", "tap", "off")
-}
 const wipeOff = (): void => {
   if (!wipeOn) return
   wipeOn = false
@@ -71,13 +60,9 @@ const TAU = Math.PI * 2
 class Coach extends System<"coach"> {
   static after = [Clock]
   update(): void {
-    let next = { tilt: false, ship: false, harbor: false, tap: false, wipe: false }
+    let next = { tilt: false, ship: false, harbor: false, wipe: false }
     if (phase.value === "night") {
       since += clock.dt
-      if (tapLeft > 0 && (tapLeft -= clock.dt) <= 0) {
-        tapLeft = 0
-        evt("coach", "tap", "off")
-      }
       const s = spot.value
       if (last) path += Math.hypot(s.x - last.x, s.z - last.z)
       last = { x: s.x, z: s.z }
@@ -86,22 +71,19 @@ class Coach extends System<"coach"> {
       const anyLit = ships.some((o) => o.state === "lit")
       if (anyLit || ships.some((o) => o.state === "docked")) learned.tilt = learned.ship = true
       if (ships.some((o) => o.state === "docked")) learned.harbor = true
-      const tap = tapLeft > 0
       if (glassWet) wetIdle += clock.dt
       setWipeSay(glassWet && wetIdle >= WIPE_NAG)
       next = {
         tilt: !learned.tilt && since >= TILT_DELAY,
-        // палец «тапни» стоит у мигающей лодки — стрелка «свети сюда» на это время прячется
-        ship: !learned.ship && !tap && ships.some((o) => o.state === "lost"),
+        ship: !learned.ship && ships.some((o) => o.state === "lost"),
         harbor: !learned.harbor && anyLit,
-        tap,
         wipe: wipeOn || wipeSay.value,
       }
     }
-    if (next.tilt || next.ship || next.harbor || next.tap || next.wipe) beat.value += clock.dt
+    if (next.tilt || next.ship || next.harbor || next.wipe) beat.value += clock.dt
     const c = coach.value
     const moved = c.tilt !== next.tilt || c.ship !== next.ship || c.harbor !== next.harbor
-    if (moved || c.tap !== next.tap || c.wipe !== next.wipe) coach.value = next
+    if (moved || c.wipe !== next.wipe) coach.value = next
     if (moved) evt("coach", `tilt=${+next.tilt}`, `ship=${+next.ship}`, `harbor=${+next.harbor}`)
   }
 }
@@ -178,23 +160,12 @@ export const mountCoach = (scene: Scene): void => {
     path = 0
     last = null
     since = 0
-    tapOff()
     wipeOff()
     glassWet = false
     wetIdle = 0
     setWipeSay(false)
   })
-  // тап и мах — раз за запуск: первый сигнал, первое залитое стекло
-  bus.on("signal", () => {
-    if (learned.tap || phase.value !== "night") return
-    learned.tap = true
-    tapLeft = TAP_FOR
-    evt("coach", "tap")
-  })
-  // мимо — палец стучит дальше; гаснет, когда лодка ответила
-  bus.on("reply", (id) => {
-    if (id !== null) tapOff()
-  })
+  // мах — раз за запуск: первое залитое стекло
   bus.on("glass", (s) => {
     glassWet = s === "wet"
     wetIdle = 0
@@ -213,7 +184,6 @@ export const mountCoach = (scene: Scene): void => {
   // рассвет: дождь кончился, сигналов нет — подсказки не к месту
   bus.on("stage", (s) => {
     if (s !== "dawn") return
-    tapOff()
     wipeOff()
     glassWet = false
     setWipeSay(false)
@@ -257,45 +227,6 @@ export const mountCoach = (scene: Scene): void => {
 
   const [shipHalo, shipArrow] = pointer("coach-ship", () => marks.value.ship, true)
   const [, gateArrow] = pointer("coach-harbor", () => marks.value.gate, false)
-
-  // ── палец стучит по фонарю сигнала: нажал — от касания расходится кольцо (такт 1,1 с) ──
-  const tapAt = () => (coach.value.tap ? marks.value.signal : null)
-  const tapHand = finger()
-  const tapGlyph = UIBox(tapHand).named("coach-tap").style({ width: 36, height: 50, opacity: 0 })
-  const ripple = UIBox().style({
-    position: "absolute", left: 0, top: 0, width: 30, height: 30, borderRadius: 15, borderWidth: 2.5,
-    borderColor: GOLD, opacity: 0,
-  })
-  const tk = () => (beat.value % 1.1) / 1.1
-  // 0…0,25 — палец идёт к фонарю, 0,25 — касание, потом отходит; кольцо — с касания
-  const press = () => {
-    const k = tk()
-    return k < 0.25 ? k / 0.25 : Math.max(0, 1 - (k - 0.25) / 0.35)
-  }
-  tapHand.style({
-    transform: () => `translate(${(6 - 6 * press()).toFixed(1)}px, ${(10 - 10 * press()).toFixed(1)}px) scale(${(1 - 0.08 * press()).toFixed(3)})`,
-  })
-  const rk = () => Math.max(0, (tk() - 0.25) / 0.75)
-  ripple.style({
-    transform: () => `scale(${(0.4 + 1.4 * (1 - (1 - rk()) ** 2)).toFixed(3)})`,
-    opacity: () => +(tk() < 0.25 ? 0 : 0.95 * (1 - rk())).toFixed(3),
-  })
-  // кончик пальца (16, 0) — чуть ниже и правее фонаря: сам огонь не закрыт
-  const tapW = UIWidget(tapGlyph).style({
-    left: () => (tapAt()?.x ?? -100) - 16 + 4, top: () => (tapAt()?.y ?? -100) + 5,
-    display: () => (tapAt() ? "flex" : "none"), pointerEvents: "none",
-  })
-  const rippleW = UIWidget(ripple).style({
-    left: () => (tapAt()?.x ?? -100) - 15, top: () => (tapAt()?.y ?? -100) - 15,
-    display: () => (tapAt() ? "flex" : "none"), pointerEvents: "none",
-  })
-  let tapShown = false
-  effect(() => {
-    const on = !!tapAt()
-    if (on === tapShown) return
-    tapShown = on
-    tapGlyph.animateTo({ opacity: on ? 1 : 0, duration: on ? 300 : 250 })
-  })
 
   // ── палец машет по стеклу туда-обратно (1,6 с), за ним светлый след ──
   const wipeHand = finger()
@@ -346,7 +277,5 @@ export const mountCoach = (scene: Scene): void => {
   scene.widgets.append(shipHalo)
   scene.widgets.append(shipArrow)
   scene.widgets.append(gateArrow)
-  scene.widgets.append(rippleW)
-  scene.widgets.append(tapW)
   scene.widgets.append(wipeW)
 }

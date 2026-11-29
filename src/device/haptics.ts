@@ -33,7 +33,7 @@ export const installHaptics = (): void => {
   bus.on("warn", () => haptic("warning", "warn"))
   bus.on("lightning", () => haptic("thud", "lightning"))
   bus.on("crank", () => haptic("light", "crank"))
-  bus.on("reply", (id) => haptic(id === null ? "tick" : "medium", "reply")) // вспышка: ответил — плотнее
+  bus.on("reply", () => haptic("medium", "reply")) // луч поймал мигающего — маяк ответил
   bus.on("wipe", () => haptic("soft", "wipe")) // мах по стеклу
   bus.on("page", () => haptic("soft", "page")) // листнули стопку записок на рассвете
 }

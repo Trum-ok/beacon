@@ -31,6 +31,8 @@ import { daylight, loadStep, loading, phase, spot, weather } from "../core/state
 import { waveAt, type WavePoint } from "../core/wave"
 import { GATE, GATE_RADIUS, foamTexture, kit, modelParts } from "./bay"
 import { beamOverride } from "./beam"
+import { ROOM, bridge, type Bridge } from "./bridge"
+import { VIDEO } from "../core/video"
 import { farBoat, farBoatMaterials, type FarBoatKind } from "./far-boats"
 import { GULLS, heldPerch } from "./gulls"
 import { HERO_BOAT, heroBoat, heroFlap, heroFold, heroGull, type HeroGull } from "./hero"
@@ -82,8 +84,8 @@ const MAST_LAMP: V3 = HERO_BOAT.lamp
 /** Ореол огня на мачте лодки: размер, м; альфа тусклого (до луча) и зажжённого. */
 const BOAT_HALO = { size: 1.5, dim: 0.4, lit: 0.7, color: [255, 190, 110] }
 
-/** Скала прямо по курсу лодки (~17 м в 8 с): проступает из тумана, когда пятно ближе `reveal` м, целиком —
- *  ближе 0,6 × `reveal`. */
+/** Скала прямо по курсу лодки (~17 м в 8 с): стоит всё время, тёмная в тумане; свет на неё ложится, когда
+ *  пятно ближе `reveal` м, целиком — ближе 0,6 × `reveal`. */
 const ROCK = { at: [-5.5, 0, -62] as V3, r: 1.8, reveal: 8 }
 
 /** Где на скале сидит чайка (от `ROCK.at`, м: x, высота, z) — на макушке глыбы. */
@@ -206,6 +208,11 @@ const GULL_SCALE = { rock: 1.5, fly: 0.55, shrink: 1300 }
  *  первые `litFor` мс. */
 const TAKEOFF = { crouch: 200, open: 300, takeoffFlap: 22, takeoffAmp: 52, flap: 16, amp: 42, cruise: [500, 1300], glide: [1500, 1800, 2050, 2300], litFor: 900 }
 
+/** Штурвал и стекло рубки в ролике (`bridge.ts`): штурвал опережает курс на `ahead` мс и чуть гуляет
+ *  (`wobble` рад); капли теплеют, когда пятно у лодки ближе `near` м. Луч на скале — из рубки камера
+ *  присматривается сильнее, чем с кормы (`zoom`° вместо `ROCK_BEAT.zoom`): скала дальше и за леерами. */
+const HELM = { ahead: 900, wobble: 0.05, near: [3, 12], zoom: 18 }
+
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x))
 const smooth = (a: number, b: number, x: number): number => {
   const t = clamp01((x - a) / (b - a))
@@ -308,6 +315,8 @@ export class Intro extends System<"intro"> {
   private glowQ = -1
   private boat!: Node
   private lantern!: Mesh
+  /** Рубка изнутри — только в ролике (`VIDEO.bridge`, `bridge.ts`). */
+  private bridge: Bridge | null = null
   private rock!: Node
   private stone!: Material
   private stoneQ = -1
@@ -366,6 +375,10 @@ export class Intro extends System<"intro"> {
     this.boat.name = "intro-boat"
     this.lantern = hero.lantern
     this.boat.scale = BOAT_LOOK.size
+    if (VIDEO.bridge) {
+      this.bridge = bridge(this.boat)
+      evt("intro", "bridge")
+    }
     // ореол огня на мачте: лодку видно в темноте с первого кадра
     this.halo = Mesh.plane({
       name: "intro-boat-halo",
@@ -515,6 +528,12 @@ export class Intro extends System<"intro"> {
   /** Глаз и взгляд камеры за кормой в `ms`: сначала общий план снаружи (`OPEN`), потом за кормой
    *  (`DECK`); качается с волной под лодкой (вполовину — не укачивает). */
   private deck(ms: number): { at: V3; look: V3; fov: number } {
+    // ролик: камера в рубке — глаз и взгляд привязаны к лодке (качаются с ней)
+    if (this.bridge) {
+      const e = this.bridge.eye.worldPosition
+      const g = this.bridge.gaze.worldPosition
+      return { at: [e.x, e.y, e.z], look: [g.x, g.y, g.z], fov: ROOM.fov }
+    }
     const b = boatAt(ms)
     const h = headingAt(ms)
     waveAt(b[0], b[2], waveTime(), weather.value.wind, wp)
@@ -536,7 +555,8 @@ export class Intro extends System<"intro"> {
     const dl: V3 = [lerp(d.look[0], r[0], rk), lerp(d.look[1], r[1], rk), lerp(d.look[2], r[2], rk)]
     const up = smooth(BEAT.gull - 1100, BEAT.gull, ms) * 0.35
     const m = ROCK_TOP
-    return { at: d.at, look: [lerp(dl[0], m[0], up), lerp(dl[1], m[1], up), lerp(dl[2], m[2], up)], fov: d.fov - ROCK_BEAT.zoom * onRock }
+    const zoom = this.bridge ? HELM.zoom : ROCK_BEAT.zoom
+    return { at: d.at, look: [lerp(dl[0], m[0], up), lerp(dl[1], m[1], up), lerp(dl[2], m[2], up)], fov: d.fov - zoom * onRock }
   }
 
   /** Чайка сидит на макушке скалы в `ms`, к камере боком; вертит головой (поворачивается всем телом),
@@ -616,6 +636,7 @@ export class Intro extends System<"intro"> {
     beamOverride.x = sx
     beamOverride.z = sz
     beamOverride.power = power
+    if (this.bridge) this.helm(ms, power, Math.hypot(sx - b[0], sz - b[2]))
     if (ms >= BEAT.lamp) this.beat("lamp", ms)
     if (ms >= BEAT.found) {
       this.beat("found", ms)
@@ -626,8 +647,9 @@ export class Intro extends System<"intro"> {
     // скала по курсу: стоит в тумане, в пятне светлеет и проступает (туман редеет — `fogPose`)
     const near = Math.hypot(sx - ROCK.at[0], sz - ROCK.at[2])
     const rv = power * (1 - smooth(ROCK.reveal * 0.6, ROCK.reveal, near))
-    // вне луча скалы (и чайки на ней) нет — только туман: иначе силуэт проступал сквозь клубы
-    this.rock.visible = rv > 0.02
+    // скала всегда на месте — вне луча её прячут темнота (тёмный мокрый камень) и клубы тумана, в пятне
+    // на неё ложится свет; не включается и не выключается
+    this.rock.visible = !inside
     const q = Math.round(rv * 24)
     if (q !== this.stoneQ) {
       this.stoneQ = q
@@ -648,6 +670,20 @@ export class Intro extends System<"intro"> {
     this.lampGlow(ms, power, cam, inside)
     this.farLights(ms, cam, inside)
     this.light(Math.max(flashAt(ms), foundAt(ms)), cam)
+  }
+
+  /** Рубка в ролике на `ms`: штурвал идёт чуть раньше лодки (рулевой перекладывает, лодка отвечает) — угол
+   *  по скорости поворота курса через `HELM.ahead` мс; капли на стекле теплеют, когда пятно у лодки ближе
+   *  `HELM.near` м и когда луч бьёт в рубку (`FOUND`). */
+  private helm(ms: number, power: number, spotDist: number): void {
+    const B = this.bridge
+    if (!B) return
+    const t = ms + HELM.ahead
+    let dh = headingAt(t + 250) - headingAt(t - 250)
+    while (dh > Math.PI) dh -= 2 * Math.PI
+    while (dh < -Math.PI) dh += 2 * Math.PI
+    B.turn(-(dh / 0.5) * ROOM.wheel.spin + HELM.wobble * Math.sin(ms / 900))
+    B.glow(power * (1 - smooth(HELM.near[0], HELM.near[1], spotDist)) + foundAt(ms) * 30)
   }
 
   /** Камера за чайкой в `ms` (`FLY`): от кормы догоняет, идёт позади на линии «чайка → фонарь», к `center`
@@ -702,7 +738,7 @@ export class Intro extends System<"intro"> {
   private poseGull(ms: number, inside: boolean, lit: boolean): void {
     const g = this.gull
     if (ms < BEAT.gull) {
-      // сидит на скале; в луче — светлая
+      // сидит на скале — всегда, как и скала; в луче — светлая, вне его — тёмная в тумане
       this.gull.node.visible = this.rock.visible
       this.rockGull(ms, lit)
       return
@@ -891,6 +927,7 @@ export class Intro extends System<"intro"> {
     this.glow.visible = false
     this.far.visible = false
     this.halo.visible = false
+    if (this.bridge) this.bridge.node.visible = false
     this.rock.visible = false
     this.foam.visible = false
     for (const m of this.fog) m.visible = false

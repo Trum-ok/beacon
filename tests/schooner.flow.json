@@ -14,7 +14,7 @@
     { "frames": 420, "expect": { "log": "[evt] ship 6 lost x=-8.4 z=-79.0 name=Добрый_Ветер kind=cargo" } },
     { "frames": 840, "expect": { "log": "[evt] ship 6 lit" } },
     { "frames": 500, "screenshot": "schooner-lit.png" },
-    { "frames": 510, "expect": { "log": "[evt] ship 6 docked x=4.8 z=-36.0 v=3.3" } },
+    { "frames": 646, "expect": { "log": "[evt] ship 6 docked x=4.7 z=-35.9 v=3.3" } },
     { "frames": 120, "screenshot": "schooner-docked.png" }
   ]
 }

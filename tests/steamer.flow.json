@@ -8,12 +8,12 @@
     { "tap": "intro", "expect": { "log": "[evt] intro skip" } },
     { "tap": "start", "expect": { "log": "[evt] stage calm" } },
     { "key": "Digit4", "ms": 16, "expect": { "log": "[evt] night 777" } },
-    { "frames": 4800, "expect": { "log": "[evt] ship 8 lost x=-12.5 z=-79.0 name=Бриз kind=steamer" } },
+    { "frames": 4917, "expect": { "log": "[evt] ship 8 lost x=-16.4 z=-79.0 name=Бриз kind=steamer" } },
     { "frames": 420, "screenshot": "steamer-lost.png" },
-    { "frames": 200, "expect": { "log": "[evt] reply 8" } },
-    { "frames": 10, "expect": { "log": "[evt] ship 8 lit" } },
+    { "frames": 245, "expect": { "log": "[evt] reply 8" } },
+    { "frames": 1, "expect": { "log": "[evt] ship 8 lit" } },
     { "frames": 300, "screenshot": "steamer-lit.png" },
-    { "frames": 380, "expect": { "log": "[evt] ship 8 docked x=4.8 z=-36.0 v=6.1" } },
+    { "frames": 342, "expect": { "log": "[evt] ship 8 docked x=4.8 z=-35.9 v=6.1" } },
     { "frames": 120, "screenshot": "steamer-docked.png" }
   ]
 }

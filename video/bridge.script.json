@@ -1,0 +1,19 @@
+{
+  "name": "video-bridge",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    {"frames": 1, "expect": {"log": "[evt] intro bridge"}},
+    {"frames": 80, "expect": {"log": "[evt] intro ready", "node": "light"}},
+    {"tap": "light", "expect": {"log": "[evt] intro play"}},
+    {"frames": 60, "screenshot": "bridge-01-dark.png"},
+    {"frames": 190, "expect": {"log": "[evt] intro lamp"}, "screenshot": "bridge-02-lamp.png"},
+    {"frames": 80, "screenshot": "bridge-03-sweep.png"},
+    {"frames": 100, "expect": {"log": "[evt] intro found"}, "screenshot": "bridge-04-found.png"},
+    {"frames": 80, "expect": {"log": "[evt] intro rock"}, "screenshot": "bridge-05-rock.png"},
+    {"frames": 90, "screenshot": "bridge-06-turn.png"},
+    {"frames": 90, "screenshot": "bridge-07-away.png"},
+    {"frames": 70, "expect": {"log": "[evt] intro gull"}, "screenshot": "bridge-08-gull.png"},
+    {"frames": 60, "screenshot": "bridge-09-out.png"}
+  ]
+}

@@ -21,16 +21,12 @@ export type GameEvents = {
   ship: (id: number, state: ShipState, prev: ShipState | null) => void
   /** Потерянный корабль зовёт (дальний гудок). Шлёт `scene/ships.ts`; ловит audio. */
   call: (id: number) => void
-  /** Корабль начал мигать огнём — просит ответа вспышкой (`FLASH.signalAfter` с потерянным). Шлёт
-   *  `scene/ships.ts`; ловят audio (сигнальный свисток), ui (подсказка «тапни»). */
+  /** Корабль начал мигать огнём — просит луч (`FLASH.signalAfter` с потерянным). Шлёт
+   *  `scene/ships.ts`; ловит audio (сигнальный свисток). */
   signal: (id: number) => void
-  /** Короткий тап по сцене в ночи (вне рукояти и кнопок): `u`, `v` — точка на экране (−1…1, u — вправо,
-   *  v — вверх), `x`, `z` — где луч этой точки экрана встречает воду (м; `hit` = false — тап в небо или мимо акватории,
-   *  `x`, `z` тогда зажаты в `BAY`). Шлёт `device/input.ts` (палец или сценарий); ловит `scene/ships.ts`. */
-  tap: (at: { u: number; v: number; x: number; z: number; hit: boolean }) => void
-  /** Вспышка в ответ: `id` — корабль, которому ответили (идёт к пятну `FLASH.follow` с), `null` — вспышка
-   *  мимо (видна, но никто не ответил). Шлёт `scene/ships.ts` на `tap`; ловят audio, device (вибрация). */
-  reply: (id: number | null) => void
+  /** Маяк ответил на сигнал: луч поймал мигающий корабль `id`. Шлёт `scene/ships.ts`; ловят audio, device
+   *  (вибрация, фонарик), ui (журнал кораблей). */
+  reply: (id: number) => void
   /** Мах пальцем по стеклу (протирка), `n` — номер маха за ночь. Шлёт `device/input.ts` (палец или
    *  сценарий); ловит `scene/glass.ts`. */
   wipe: (n: number) => void
@@ -53,6 +49,10 @@ export type GameEvents = {
   dawn: () => void
   /** Пролёт рассвета сел на пейзаж с маяком. Шлёт `scene/finale.ts`; ловит ui (итог проявляет журнал). */
   landscape: () => void
+  /** «Ещё ночь» на рассвете: итог уходит, камера летит с пейзажа к фонарю маяка, под вспышкой огня —
+   *  новая ночь (`startNight` зовёт `scene/finale.ts` в конце пролёта). Шлёт `core/night.ts` (`againNight`);
+   *  ловят scene (пролёт), ui (итог гаснет), audio (чайка). */
+  again: () => void
   /** Записки этой ночи (`dawnNotes`) — на стену фонарной комнаты. Шлёт `ui/dawn.ts` (кнопка «на стену»); ловит `scene/notes-wall.ts`. */
   pin: () => void
   /** Листнули стопку записок на рассвете: `index` — номер верхнего листа после листания (0 — обложка), `total` —

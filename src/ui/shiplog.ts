@@ -44,8 +44,8 @@ export const installShipLog = (): void => {
     else if (state === "lit" || state === "lost" || state === "docked" || state === "wrecked") push(id, state)
   })
   bus.on("warn", (id: number) => push(id, "warn"))
-  bus.on("reply", (id: number | null) => {
-    if (id !== null) push(id, "reply")
+  bus.on("reply", (id: number) => {
+    push(id, "reply")
   })
 }
 

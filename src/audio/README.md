@@ -37,12 +37,13 @@ freesound (`_raw/audio/*_src.*`, кладёт пользователь; без �
 | `ship` → `lit` | `horn-near` (не чаще раза в 2,5 игровых с на корабль) |
 | `call` | `horn-far` |
 | `signal` | `signal` — два свистка вдали (корабль мигает, просит ответа) |
-| `reply` | `flash` — «пшш-тинь» вспышки (и мимо тоже); ответивший ещё гудит `horn-near` (`ship` → `lit`) |
+| `reply` | `flash` — «пшш-тинь»: луч поймал мигающего, маяк ответил; ответивший ещё гудит `horn-near` (`ship` → `lit`) |
 | `warn` | `horn-warn` |
 | `ship` → `docked` | `bell` |
 | `ship` → `wrecked` | `wreck` |
 | `lightning` | `thunder` через 0,5 + (1 − сила) × 1,4 игровых с (по кадрам, не таймером) |
 | `gull` | `gull` — один крик (не чаще `GULLS.cryGap` на чайку, `scene/gulls.ts`) |
+| `again` («Ещё ночь», пролёт к фонарю, `scene/finale.ts`) | крик `gull` на 0,6 |
 | `intro` (пролог, `scene/intro.ts`) | `dark` — ветер `ambient-wind` 0,5 (на палубе), `found` — лодка гудит `horn-near`, `gull` — крик `gull`, `enter` — ветер снова от погоды |
 | `crank` | `ratchet` |
 | `lampLow` | `click` |
