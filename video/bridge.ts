@@ -7,4 +7,5 @@ import { boot } from "../src/boot"
 import { VIDEO } from "../src/core/video"
 
 VIDEO.bridge = true
+VIDEO.quiet = true
 boot()

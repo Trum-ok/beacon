@@ -21,8 +21,24 @@
 | `autopilot.patch`, `bake.py` | как получен сценарий (перепечь, если поменялись корабли, скалы, гавань, луч) |
 | `make-bridge.py` | плотный flow мостика `out/bridge.flow.json` (#103): пролог из рубки, точка входа `video/bridge.ts`, 340 снимков → `out/bridge/b*.png`, `out/bridge.mp4` (команды — в шапке скрипта, ~2 мин) |
 | `make-night.py` | плотный flow ночи `out/night.flow.json` из самого `tests/video-night.flow.json` (шаг `frames: N` → снимки подряд) → `out/night/n*.png`, `out/night.log`, ~12 мин; `make-flow.py` устарел |
+| `make-trailer.py`, `trailer-hl.flow.json` | трейлер: ленивая ночь `trailer` (`video/trailer.ts`, Digit8, ключи — `video/trailer-night.ts`, запёк автопилот с `AUTO_REACT`/`AUTO_IDLE`) — headless-прогон даёт события, генератор — flow только с нужными окнами: геймплей `g-*`, погода с одного ракурса `w-*`, пролёты камерой без UI `f-*` (F7 в `VIDEO.quiet`), страницы записок; `out/trailer/`, `out/trailer.windows.json` |
 | `remotion/` | ролик: `prep.py` (расписание по событиям логов — нарезка ночи `SEGMENTS`, титры `TITLES`, звук по `[evt] sound …`) + `src/Mayak.tsx`; `bash _raw/video/remotion/render.sh` → `out/mayak.mp4` (сборка в `~/.cache/larp-remotion`) |
 | `out/` | всё сгенерированное (в git не идёт) |
+
+## Трейлер (#103, 29.11)
+
+```bash
+python3 -I _raw/video/make-bridge.py        # заставка l*.png + мостик b*.png → out/bridge/ (команды — в шапке)
+bash .claude/skills/lecodes/scripts/lq.sh lecodes render --entry video/trailer.ts --script _raw/video/trailer-hl.flow.json \
+  --width 844 --height 390 --logs -o _raw/video/out/trailer-hl.json > _raw/video/out/trailer-hl.log 2>&1
+python3 -I _raw/video/make-trailer.py       # окна от событий ночи → out/trailer.flow.json (команда desktop — в шапке)
+bash _raw/video/remotion/render.sh          # → out/mayak.mp4
+```
+
+Сцены — `prep.py`: заставка → мостик → экран-объяснение → пролёты → 4 клипа геймплея в реальном времени →
+погода 2×2 → рассвет → три вида записок (`NOTE_PICK`, `NOTE_CROP` — по кадрам `out/trailer/notes-*.png`) →
+карточка. Ленивую ночь перепечь: в патче `AUTO_REACT = 300`, `AUTO_IDLE = [[2300, 3600], [5000, 6400]]` (итог 7 из 9),
+`bake.py <лог> --seed 777 --trailer` → `video/trailer-night.ts`.
 
 ## Пересобрать кадры ролика
 

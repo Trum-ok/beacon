@@ -19,15 +19,17 @@ ROOT = Path(__file__).resolve().parents[2]
 PROLOGUE = 960  # 16 с пролога (`DURATION` в src/scene/intro.ts) при 60 к/с
 TAIL = 60  # в комнате: камера встаёт на план ночи
 SHOT = 3
+LOAD = (50, 70)  # снимков загрузки: до `intro ready` (шкала идёт) и после (знак горит), 20 на секунду
 
 
 def main() -> None:
     out = ROOT / "_raw/video/out/bridge.flow.json"
-    steps: list[dict] = [
-        {"frames": 1, "expect": {"log": "[evt] intro bridge"}},
-        {"frames": 80, "expect": {"log": "[evt] intro ready", "node": "light"}},
-        {"tap": "light", "expect": {"log": "[evt] intro play"}},
-    ]
+    # заставка трейлера: загрузка без подсказок (`VIDEO.quiet`) — шкала, потом знак загорается; `l*.png`
+    steps: list[dict] = [{"frames": 1, "expect": {"log": "[evt] intro bridge"}}]
+    steps += [{"screenshot": "l%05d.png" % i} for i in range(1, LOAD[0] + 1)]
+    steps.append({"frames": 1, "expect": {"log": "[evt] intro ready"}})
+    steps += [{"screenshot": "l%05d.png" % i} for i in range(LOAD[0] + 1, LOAD[0] + LOAD[1] + 1)]
+    steps.append({"tap": "loading", "expect": {"log": "[evt] intro play"}})
     shots = (PROLOGUE + TAIL) // SHOT
     for i in range(1, shots + 1):
         steps.append({"screenshot": "b%05d.png" % i})

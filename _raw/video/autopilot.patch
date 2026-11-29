@@ -1,8 +1,8 @@
 diff --git a/src/device/input.ts b/src/device/input.ts
-index 1eda993..867a909 100644
+index 3f576a2..5dd44e4 100644
 --- a/src/device/input.ts
 +++ b/src/device/input.ts
-@@ -382,7 +382,7 @@ class LiveSource implements AimSource {
+@@ -455,7 +455,7 @@ class LiveSource implements AimSource {
  /** Сценарий: ключевые кадры по `clock.frame` от старта (или от события `night`). */
  class ScriptSource implements AimSource {
    readonly kind = "script" as const
@@ -11,15 +11,19 @@ index 1eda993..867a909 100644
    constructor(readonly script: InputScript) {}
    async start(): Promise<boolean> {
      clock.setFixedStep(1 / this.script.fps)
-@@ -439,6 +439,121 @@ const toWater = (cam: Camera, u: number, v: number): { x: number; z: number; hit
-   return { x, z, hit: hit && x === p.x && z === p.z }
+@@ -496,6 +496,132 @@ class ScriptSource implements AimSource {
+   }
  }
  
-+
 +// AUTOPILOT-TMP: начало — авторинг видео-ночи, не коммитить
-+const AUTO_SEED = 42
-+const AUTO_WRECK = 2
++const AUTO_SEED = 777
++/** Корабли, которые автопилот ведёт на скалу. */
++const AUTO_WRECK = [2]
 +const AUTO_K = 15
++/** Ленца (трейлер): новый корабль замечает не сразу — через столько кадров; в окна `IDLE` (кадры ночи)
++ *  отвлекается — луч гуляет по заливу, корабли дрейфуют. Для идеальной ночи — 0 и []. */
++const AUTO_REACT = 0
++const AUTO_IDLE: [number, number][] = []
 +const W = { left: BAY.left, right: BAY.right, near: BAY.near, far: BAY.far }
 +const toUV = (x: number, z: number): Aim => ({
 +  u: Math.round(((x - W.left) / (W.right - W.left) * 2 - 1) * 1000) / 1000,
@@ -75,13 +79,21 @@ index 1eda993..867a909 100644
 +}
 +class AutoSource extends ScriptSource {
 +  private tgt = -1
-+  private wreckRock = -1
++  private wreckRock = new Map<number, number>()
++  private seen = new Map<number, number>()
 +  // махи по стеклу — те же, что в `video` (#90): без них стекло заливает, луч короче, ночь другая
 +  constructor() { super({ name: "auto", seed: AUTO_SEED, fps: 60, aim: [{ f: 0, u: 0, v: 0.6 }], wipes: SCRIPTS.find((s) => s.name === "video")?.wipes }) }
-+  private decide(): Aim {
++  private decide(f: number): Aim {
 +    const boats = ((globalThis as any).__boats ?? []) as any[]
 +    const rocksL = ((globalThis as any).__rocks ?? []) as { x: number; z: number; r: number }[]
-+    const active = boats.filter((b) => b.info.state === "lost" || b.info.state === "lit")
++    const last = this.script.aim[this.script.aim.length - 1]
++    for (const o of boats) if (!this.seen.has(o.info.id)) this.seen.set(o.info.id, f)
++    if (AUTO_IDLE.some(([a, b]) => f >= a && f < b)) {
++      // отвлёкся: луч медленно гуляет вдоль горизонта
++      this.tgt = -1
++      return { u: Math.round(0.55 * Math.sin(f / 140) * 1000) / 1000, v: Math.round((0.35 + 0.2 * Math.sin(f / 90)) * 1000) / 1000 }
++    }
++    const active = boats.filter((b) => (b.info.state === "lost" || b.info.state === "lit") && f - (this.seen.get(b.info.id) ?? f) >= AUTO_REACT)
 +    let b = active.find((o) => o.info.id === this.tgt)
 +    if (!b) {
 +      const lit = active.filter((o) => o.info.state === "lit")
@@ -89,20 +101,19 @@ index 1eda993..867a909 100644
 +      b = pool.sort((p, q) => p.info.id - q.info.id)[0]
 +      this.tgt = b ? b.info.id : -1
 +    }
-+    const last = this.script.aim[this.script.aim.length - 1]
 +    if (!b) return { u: last.u, v: last.v }
 +    if (b.info.state === "lost") return toUV(b.x, b.z)
 +    let wx = GX, wz = GZ
-+    if (b.info.id === AUTO_WRECK) {
-+      if (this.wreckRock < 0) {
++    if (AUTO_WRECK.includes(b.info.id)) {
++      if (!this.wreckRock.has(b.info.id)) {
 +        let best = 1e9
-+        rocksL.forEach((r, i) => { const d = Math.hypot(r.x - b.x, r.z - b.z); if (r.z > b.z && d < best) { best = d; this.wreckRock = i } })
++        rocksL.forEach((r, i) => { const d = Math.hypot(r.x - b.x, r.z - b.z); if (r.z > b.z && d < best) { best = d; this.wreckRock.set(b.info.id, i) } })
 +      }
-+      const r = rocksL[this.wreckRock]
++      const r = rocksL[this.wreckRock.get(b.info.id) ?? -1]
 +      if (r) { wx = r.x; wz = r.z }
 +    } else {
 +      const p = planPath(b.x, b.z, rocksL)
-+      // точка пути на ~LOOK м впереди корабля
++      // точка пути на ~5 м впереди корабля
 +      let acc = 0
 +      let px = b.x, pz = b.z
 +      wx = GX; wz = GZ
@@ -121,7 +132,7 @@ index 1eda993..867a909 100644
 +  read(): Aim | null {
 +    const f = clock.frame - this.base
 +    if (f >= 0 && f % AUTO_K === 0 && this.script.aim[this.script.aim.length - 1].f <= f) {
-+      const a = this.decide()
++      const a = this.decide(f)
 +      this.script.aim.push({ f: f + AUTO_K, u: a.u, v: a.v })
 +      console.log("[bake] " + (f + AUTO_K) + " " + a.u + " " + a.v)
 +    }
@@ -133,7 +144,7 @@ index 1eda993..867a909 100644
  /** Точка (u, v) → мировая точка в `BAY` (за край не выходит). */
  const toBay = (a: Aim): { x: number; z: number } => ({
    x: BAY.left + ((clamp1(a.u) + 1) / 2) * (BAY.right - BAY.left),
-@@ -463,6 +578,7 @@ const logAim = (a: Aim): void => {
+@@ -520,6 +646,7 @@ const logAim = (a: Aim): void => {
  }
  
  let requested: InputScript | null | undefined
@@ -141,7 +152,7 @@ index 1eda993..867a909 100644
  
  /** Включить сценарий ввода (`null` — назад к живому вводу: наклон, иначе палец). Применяется в
   *  ближайшем кадре системы `Input`. */
-@@ -499,6 +615,7 @@ export class Input extends System<"input"> {
+@@ -561,6 +688,7 @@ export class Input extends System<"input"> {
        if (!m) return
        const n = Number(m[1])
        if (n === 0) playScript(null)
@@ -149,7 +160,7 @@ index 1eda993..867a909 100644
        else if (SCRIPTS[n - 1]) playScript(SCRIPTS[n - 1])
      })
    }
-@@ -519,6 +636,7 @@ export class Input extends System<"input"> {
+@@ -581,6 +709,7 @@ export class Input extends System<"input"> {
        if (r) void this.use(new ScriptSource(r))
        else if (this.liveSource) void this.use(this.liveSource)
      }
@@ -157,9 +168,11 @@ index 1eda993..867a909 100644
      if (!this.source) return
      const dt = this.source.kind === "script" ? clock.dt : realDt
      const a = this.source.read(dt)
+diff --git a/src/scene/ships.ts b/src/scene/ships.ts
+index f75ccfe..96e5147 100644
 --- a/src/scene/ships.ts
 +++ b/src/scene/ships.ts
-@@ -449,6 +449,8 @@
+@@ -1137,6 +1137,8 @@ export class Ships extends System<"ships"> {
    private reset(s: number): void {
      for (const b of this.boats) this.removeBoat(b)
      this.boats = []
@@ -168,7 +181,7 @@ index 1eda993..867a909 100644
      this.r = rng(s * 104729 + 17)
      // имена — по сиду, перемешаны заранее: в одной ночи не повторяются (сверх списка — «Чайка 2»)
      const nr = rng(s * 7907 + 29)
-@@ -554,6 +556,7 @@
+@@ -1305,6 +1307,7 @@ export class Ships extends System<"ships"> {
        splash: null,
      }
      this.boats.push(b)

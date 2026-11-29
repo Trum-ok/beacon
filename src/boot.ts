@@ -37,6 +37,25 @@ import { mountFlare } from "./ui/flare"
 import { mountHud } from "./ui/hud"
 import { mountStart } from "./ui/start"
 import "./ui/theme" // тема «Лоция»: шрифт Yanone для всего UI (#131)
+import { VIDEO } from "./core/video"
+import { onKeyDown } from "./device/keys"
+
+/** Только ролик (`VIDEO.quiet`): F7 снимает все виджеты поверх сцены и возвращает их в том же порядке. */
+const videoUiKey = (scene: Scene): void => {
+  let off: UIWidget[] | null = null
+  onKeyDown((code) => {
+    if (code !== "F7") return
+    if (off) {
+      scene.widgets.append(...off)
+      off = null
+      evt("video", "ui", "on")
+    } else {
+      off = scene.widgets.list
+      scene.widgets.remove(...off)
+      evt("video", "ui", "off")
+    }
+  })
+}
 
 export const boot = (): void => {
   // Приложение горизонтальное: телефон держат боком. Desktop и headless вызов игнорируют —
@@ -80,6 +99,7 @@ export const boot = (): void => {
   mountCrank(scene)
   mountDawn(scene)
   mountStart(scene) // последним — поверх остальных
+  if (VIDEO.quiet) videoUiKey(scene) // ролик: F7 — UI снять / вернуть (пролёты камерой)
   scene.open()
   evt("boot")
 }

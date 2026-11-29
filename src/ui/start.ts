@@ -108,7 +108,7 @@ export const mountStart = (scene: Scene): void => {
       top: 0, left: 0, right: 0, bottom: 0,
       // на загрузке кнопки пропуска нет: пропуск под непрогретой сценой — тот же рывок, только в ночи
       // ролик с мостика (`core/video.ts`): надписей нет — титры у ролика свои
-      display: () => (phase.value === "intro" && !loading.value && !VIDEO.bridge ? "flex" : "none"),
+      display: () => (phase.value === "intro" && !loading.value && !VIDEO.quiet ? "flex" : "none"),
     }),
   )
   // ── загрузка: знак и шкала по шагам слева, телефон в руках справа; готово — «коснись, чтобы зажечь» ──
@@ -187,7 +187,7 @@ export const mountStart = (scene: Scene): void => {
         UIText("со звуком лучше").style({ ...TEXT.caption, fontSize: SIZE.body }),
       ).style({ alignItems: "center", mt: 2 }),
     ),
-  ).style({ alignItems: "center" })
+  ).style({ alignItems: "center", opacity: VIDEO.quiet ? 0 : 1 })
   const veil = UIButton(
     ...stars,
     ...waves,
@@ -231,7 +231,8 @@ export const mountStart = (scene: Scene): void => {
     if (!ready.value || lit) return
     lit = true
     void glow.animateTo({ opacity: 1, duration: 900, easing: "outCubic" })
-    void cta.animateTo({ opacity: 1, duration: 500, delay: 400, easing: "outCubic" })
+    // ролик (`core/video.ts`): «коснись» не проявляется, касание по месту кнопки работает
+    if (!VIDEO.quiet) void cta.animateTo({ opacity: 1, duration: 500, delay: 400, easing: "outCubic" })
     void capeBeam.animateTo({ opacity: 0.9, duration: 700, easing: "outCubic" })
     loop(capeBeam, { transform: ["scaleX(1)", "scaleX(-1)"], duration: 2500, easing: "inOutSine", loop: true })
   })
@@ -293,7 +294,7 @@ export const mountStart = (scene: Scene): void => {
   scene.widgets.append(
     UIWidget(tap).style({
       top: 0, left: 0, right: 0, bottom: 0,
-      display: () => (phase.value === "start" ? "flex" : "none"),
+      display: () => (phase.value === "start" && !VIDEO.quiet ? "flex" : "none"),
     }),
   )
   // фраза проявляется, когда камера встала на план; подсказка — следом

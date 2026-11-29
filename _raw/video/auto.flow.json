@@ -1,0 +1,16 @@
+{
+  "name": "auto",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    {"frames": 1, "expect": {"log": "[evt] intro ready", "node": "light"}},
+    {"frames": 50},
+    {"tap": "light", "expect": {"log": "[evt] intro play"}},
+    {"frames": 860, "expect": {"log": "[evt] intro end"}},
+    {"frames": 60, "expect": {"text": "Наклоняй телефон — луч скользит по заливу"}},
+    {"keyDown": "Digit9"},
+    {"keyUp": "Digit9"},
+    {"frames": 1, "expect": {"log": "[evt] input script auto"}},
+    {"frames": 9400, "expect": {"log": "[evt] dawn saved="}}
+  ]
+}

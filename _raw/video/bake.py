@@ -26,6 +26,11 @@ def main() -> None:
         i = args.index("--seed")
         seed = int(args[i + 1])
         del args[i : i + 2]
+    out, prefix = OUT, "VIDEO"
+    if "--trailer" in args:
+        # ленивая ночь трейлера (#103): своя точка входа `video/trailer.ts`, сценарий `trailer` (Digit8)
+        args.remove("--trailer")
+        out, prefix = ROOT / "video/trailer-night.ts", "TRAILER"
     keys = [[0, 0.0, 0.6]]  # стартовый ключ автопилота
     for line in Path(args[0]).read_text().splitlines():
         m = re.search(r"\[bake\] (\d+) (\S+) (\S+)", line)
@@ -42,13 +47,14 @@ def main() -> None:
     packed.append(keys[-1])
     num = lambda x: int(x) if float(x).is_integer() else x
     rows = "\n".join("  [" + ", ".join(str(num(x)) for x in k) + "]," for k in packed)
-    OUT.write_text(
+    where = "`video` — `SCRIPTS` в `input.ts` (Digit4)" if prefix == "VIDEO" else "`trailer` — `video/trailer.ts` (Digit8)"
+    out.write_text(
         "// Сгенерировано `_raw/video/bake.py` из прогона автопилота (`_raw/video/README.md`) — руками не править.\n"
-        "// Ключи прицела видео-ночи: [кадр от старта ночи, u, v]. Сценарий `video` — `SCRIPTS` в `input.ts` (Digit4).\n"
-        "export const VIDEO_SEED = %d\n\n"
-        "export const VIDEO_AIM: [number, number, number][] = [\n%s\n]\n" % (seed, rows)
+        f"// Ключи прицела: [кадр от старта ночи, u, v]. Сценарий {where}.\n"
+        f"export const {prefix}_SEED = {seed}\n\n"
+        f"export const {prefix}_AIM: [number, number, number][] = [\n{rows}\n]\n"
     )
-    print(f"{OUT.relative_to(ROOT)}: {len(packed)} ключей из {len(keys)}, последний кадр {keys[-1][0]}")
+    print(f"{out.relative_to(ROOT)}: {len(packed)} ключей из {len(keys)}, последний кадр {keys[-1][0]}")
 
 
 main()

@@ -1,0 +1,17 @@
+{
+  "name": "trailer-hl",
+  "width": 844,
+  "height": 390,
+  "steps": [
+    {"frames": 80, "expect": {"log": "[evt] intro ready"}},
+    {"frames": 30},
+    {"tap": "loading", "expect": {"log": "[evt] intro play"}},
+    {"frames": 980, "expect": {"log": "[evt] intro end"}},
+    {"frames": 20},
+    {"keyDown": "Digit8"},
+    {"keyUp": "Digit8"},
+    {"frames": 1, "expect": {"log": "[evt] input script trailer"}},
+    {"frames": 9400, "expect": {"log": "[evt] dawn saved="}},
+    {"frames": 240, "expect": {"log": "[ai] dawn notes=", "node": "dawn-note-0"}, "screenshot": "hl-dawn.png"}
+  ]
+}
