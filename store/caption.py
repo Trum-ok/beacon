@@ -16,7 +16,7 @@ FONT = os.path.join(ROOT, "..", "assets", "fonts", "yanone-700.ttf")
 SHOTS = [
     ("video-intro-sweep.png", "01-cover", None, None),
     ("video-flash.png", "02-storm", "Молния на миг показывает весь залив", "night"),
-    ("video-lit.png", "03-beam", "Наклоняй телефон — луч скользит по заливу", "night"),
+    ("video-lit.png", "03-beam", "Поворачивай телефон — луч пойдёт следом", "night"),
     ("video-fog.png", "04-fog", "Корабли идут на свет, скалы прячутся во тьме", "night"),
     ("video-rain.png", "05-rain", "Дождь сносит корабли — веди их лучом", "night"),
     ("video-docked.png", "06-harbor", "Проведи корабли в гавань", "night"),
