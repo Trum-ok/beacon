@@ -82,6 +82,10 @@ def main() -> None:
     # общий план к фонарю, 15 снимков/с; последние кадры — камера влетает в засвет фонаря, режем
     est = sorted(p.name for p in (OUT / "bridge").glob("e*.png"))[:69]
     b_app = b_shots[len(load):len(load) + len(bridge)]
+    # первые снимки мостика — игра растворяет загрузку через светлую вспышку (до 75 % яркости): режем,
+    # склейка встык с тёмной рубкой
+    BRIDGE_CUT = 22
+    bridge, b_app = bridge[BRIDGE_CUT:], b_app[BRIDGE_CUT:]
     t_shots, t_events = parse(OUT / "trailer.log")
     wins = json.loads((OUT / "trailer.windows.json").read_text())
     win: dict[str, dict] = {}
