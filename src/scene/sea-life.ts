@@ -99,13 +99,52 @@ const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 const range = (r: () => number, [a, b]: number[]): number => lerp(a, b, r())
 const clamp01 = (t: number): number => Math.max(0, Math.min(1, t))
 const smooth = (t: number): number => t * t * (3 - 2 * clamp01(t))
+/** Мягче `smooth`: нулевые скорость и ускорение на концах — движение трогается и встаёт без рывка. */
+const smoother = (t: number): number => {
+  const x = clamp01(t)
+  return x * x * x * (x * (6 * x - 15) + 10)
+}
+/** Выход с перелётом: доходит до 1, проскакивает на несколько % и возвращается (`c` — сила). */
+const backOut = (t: number, c = 1.4): number => {
+  const x = clamp01(t) - 1
+  return 1 + (c + 1) * x * x * x + c * x * x
+}
+/** Горб 0 → 1 → 0 на отрезке [0, 1]. */
+const bump = (t: number): number => Math.sin(Math.PI * clamp01(t))
+
+/** Кит, прыжок: доля прыжка `u` → нос вверх (°). Держит нос к небу на выходе, плавно перекатывается
+ *  через вершину и на входе в воду клюёт чуть глубже, чем ложится. */
+const breachNose = (u: number): number => 78 - 114 * smoother((u - 0.05) / 0.78) - 8 * bump((u - 0.78) / 0.22)
+/** Кит, прыжок: крен (°, без знака стороны) — заваливается на спину с перелётом и оседает. */
+const breachRoll = (u: number): number => 150 * backOut((u - 0.22) / 0.58)
+/** Кит, спина и нырок: время сцены → нос вверх (°). */
+const spoutNose = (t: number): number => {
+  const P = SEA.spout
+  if (t < P.surface) return 12 * (1 - smoother(t / P.surface))
+  // перед нырком спина горбится — нос чуть вверх, потом голова уходит вниз
+  const arch = 7 * bump((t - (P.dive - 0.9)) / 1.2)
+  if (t < P.dive) return 2.5 * Math.sin(t * 1.3 + 0.6) * smoother((t - P.surface) / 0.8) + arch
+  const k = clamp01((t - P.dive) / (P.end - P.dive))
+  return arch - 62 * smoother(k * 1.6)
+}
+/** Запаздывание звеньев позвоночника кита, с: каждое повторяет наклон головы чуть раньше — тело течёт
+ *  по пути головы, а не поворачивается доской. */
+const BREACH_LAG = [0.1, 0.2, 0.32]
+const SPOUT_LAG = [0.3, 0.6, 0.95]
+/** `breachNose` по времени сцены, с — для следа головы в `flex`. */
+const breachNoseT = (t: number): number => breachNose(t / SEA.breach.time)
+/** Волна гребка по звеньям: амплитуда (°) растёт к хвосту, фаза отстаёт на `step` рад на звено. */
+const STROKE = { breach: [5, 11, 20], spout: [2.5, 5, 9], step: 0.9 }
 
 /** Морская жизнь на фоне. Читает `stage`, `phase`, сид (через событие `night`); пишет только `[evt] sea …`.
  *  Подключает `src/boot.ts` после `Gulls`. */
 export class SeaLife extends System<"sea-life"> {
   private whale!: Rig
-  /** Шарниры кита: хвост (тангаж, + — вверх) и грудные плавники (крен, + — раскрыт вверх). */
-  private wtail!: Node
+  /** Шарниры кита: позвоночник от головы к лопастям (тангаж, + — звено вверх) и грудные плавники (крен,
+   *  + — раскрыт вверх). */
+  private wspine: Node[] = []
+  /** Скретч своей позы звеньев позвоночника на кадр. */
+  private ex = [0, 0, 0]
   private wfins: Node[] = []
   private dolphins: Rig[] = []
   private drops: Drop[] = []
@@ -128,19 +167,31 @@ export class SeaLife extends System<"sea-life"> {
     const dolphin = Material.lit({ color: LOOK.dolphin, roughness: 0.5, emissive: "#121a30" })
     const spray = Material.unlit({ color: LOOK.spray })
 
-    // хвост и грудные плавники — на своих шарнирах: хвост бьёт вверх-вниз, плавники раскрываются
-    const tail = new Node()
-    tail.name = "whale-tail-joint"
-    tail.position = [0, 0.1, -5]
-    tail.add(
-      Mesh.sphere({ name: "whale-tail", radius: 1, position: [0, 0, -2.6], scale: [0.9, 0.8, 3.2], material: back, castShadows: false }),
+    // тело — цепочка: голова с грудью → задняя половина → хвостовой стебель → лопасти, каждое звено на
+    // своём шарнире (тангаж). Сферы звеньев перекрываются — на изгибе шва не видно
+    const fluke = new Node()
+    fluke.name = "whale-fluke-joint"
+    fluke.position = [0, 0, -3.0]
+    fluke.add(
       ...[-1, 1].map((s) => {
-        const fluke = Mesh.box({ name: "whale-fluke", position: [1.6 * s, 0, -5.4], scale: [3.4, 0.16, 1.4], material: back, castShadows: false })
-        fluke.eulerAngles = [0, -22 * s, 0]
-        return fluke
+        const blade = Mesh.box({ name: "whale-fluke", position: [1.6 * s, 0, -1.0], scale: [3.4, 0.16, 1.4], material: back, castShadows: false })
+        blade.eulerAngles = [0, -22 * s, 0]
+        return blade
       }),
     )
-    this.wtail = tail
+    const stalk = new Node()
+    stalk.name = "whale-tail-joint"
+    stalk.position = [0, 0.05, -4.6]
+    stalk.add(Mesh.sphere({ name: "whale-tail", radius: 1, position: [0, 0, -1.2], scale: [0.8, 0.7, 2.4], material: back, castShadows: false }), fluke)
+    const rear = new Node()
+    rear.name = "whale-rear-joint"
+    rear.position = [0, 0.05, -1.5]
+    rear.add(
+      Mesh.sphere({ name: "whale-rear", radius: 1, position: [0, 0, -1.4], scale: [1.85, 1.7, 4.4], material: back, castShadows: false }),
+      Mesh.sphere({ name: "whale-belly", radius: 1, position: [0, -0.55, -1.0], scale: [1.55, 1.2, 3.6], material: belly, castShadows: false }),
+      stalk,
+    )
+    this.wspine = [rear, stalk, fluke]
     this.wfins = [-1, 1].map((s) => {
       const joint = new Node()
       joint.position = [2.0 * s, -0.9, 2.6]
@@ -151,10 +202,10 @@ export class SeaLife extends System<"sea-life"> {
       return joint
     })
     this.whale = this.rig("whale", [
-      Mesh.sphere({ name: "whale-body", radius: 1, scale: [2.4, 2.2, 7], material: back, castShadows: false }),
-      Mesh.sphere({ name: "whale-belly", radius: 1, position: [0, -0.75, 0.6], scale: [2.0, 1.5, 6.1], material: belly, castShadows: false }),
+      Mesh.sphere({ name: "whale-body", radius: 1, position: [0, 0, 1.8], scale: [2.4, 2.2, 5.4], material: back, castShadows: false }),
+      Mesh.sphere({ name: "whale-belly", radius: 1, position: [0, -0.75, 2.2], scale: [2.0, 1.5, 4.6], material: belly, castShadows: false }),
       ...this.wfins,
-      tail,
+      rear,
     ])
 
     for (let i = 0; i < SEA.dolphins.n; i++) {
@@ -345,9 +396,17 @@ export class SeaLife extends System<"sea-life"> {
     r.m.visible = true
   }
 
-  /** Хвост и плавники кита, градусы. */
-  private flex(tail: number, fin: number): void {
-    this.wtail.eulerAngles = v3(tail, 0, 0)
+  /** Позвоночник и плавники кита, градусы. Звено `i` = след головы (`nose` с запаздыванием `lag[i]`
+   *  относительно звена перед ним, доля `follow`) + волна гребка (`stroke`, частота `w` рад/с) + своя
+   *  поза (`extra[i]`). Всё — функции времени сцены: та же ночь — тот же кадр. */
+  private flex(t: number, nose: (t: number) => number, lag: number[], follow: number, stroke: number, amp: number[], w: number, extra: number[], fin: number): void {
+    let ahead = nose(t)
+    for (let i = 0; i < this.wspine.length; i++) {
+      const back = nose(t - lag[i])
+      const wave = stroke * amp[i] * Math.sin(t * w - i * STROKE.step)
+      this.wspine[i].eulerAngles = v3(follow * (ahead - back) + wave + extra[i], 0, 0)
+      ahead = back
+    }
     this.wfins[0].eulerAngles = v3(0, 0, 22 - fin)
     this.wfins[1].eulerAngles = v3(0, 0, fin - 22)
   }
@@ -401,20 +460,26 @@ export class SeaLife extends System<"sea-life"> {
     const fx = Math.sin((yaw * Math.PI) / 180)
     const fz = Math.cos((yaw * Math.PI) / 180)
     if (u <= 1) {
+      // выход — быстрый, вершина — зависание, падение — с ускорением; вперёд — разгон и торможение водой
       const y = -9 + (B.height + 9) * Math.sin(Math.PI * u) - 4 * u
-      const fwd = B.drift * u
+      const fwd = B.drift * (0.75 * u + 0.25 * smooth(u))
       const wx = s.x + fx * fwd
       const wz = s.z + fz * fwd
-      const nose = 78 - 108 * smooth(u)
-      const roll = 150 * smooth(clamp01((u - 0.25) / 0.55)) * s.dir
-      // пока толкается — частые гребки хвостом; в воздухе хвост подгибается, плавники раскрыты, перед ударом прижаты
-      const push = 1 - smooth(clamp01((u - 0.18) / 0.2))
-      const air = Math.sin(Math.PI * clamp01((u - 0.3) / 0.6))
-      const tail = 28 * Math.sin(s.t * 12) * push + 22 * air * (1 - push)
-      const fin = 12 * Math.sin(s.t * 8) * push + 40 * smooth(clamp01((u - 0.28) / 0.22)) - 34 * smooth(clamp01((u - 0.66) / 0.1))
+      const nose = breachNose(u)
+      const roll = breachRoll(u) * s.dir
+      // пока толкается — волна гребка от головы к хвосту; в воздухе хвост подгибается, на входе хлещет по
+      // воде (вершина хлыста — шлепок `slap`, u ≈ 0.86); плавники раскрываются с перелётом, перед ударом прижаты
+      const push = 1 - smoother((u - 0.12) / 0.24)
+      const air = bump((u - 0.3) / 0.55)
+      const whip = bump((u - 0.78) / 0.16)
+      const ex = this.ex
+      ex[0] = 4 * air + 6 * whip
+      ex[1] = 8 * air + 12 * whip
+      ex[2] = 12 * air + 24 * whip - 10 * bump((u - 0.9) / 0.1)
+      const fin = 12 * Math.sin(s.t * 8 - 0.6) * push + 42 * backOut((u - 0.27) / 0.24, 2) - 36 * backOut((u - 0.66) / 0.12, 1.2)
       this.whale.yaw.visible = true
       this.pose(this.whale, wx, y, wz, yaw, nose, roll)
-      this.flex(tail, fin)
+      this.flex(s.t, breachNoseT, BREACH_LAG, 1, push, STROKE.breach, 10, ex, fin)
       if (u > 0.05 && once(s, "out")) {
         this.splash(wx, 0.2, wz, 18, [6, 12], 3, [0.4, 0.8], [0.9, 1.5])
         this.foam(wx, wz, 6)
@@ -457,19 +522,24 @@ export class SeaLife extends System<"sea-life"> {
     const x = s.x + fx * fwd
     const z = s.z + fz * fwd
     let y: number
-    let nose = 0
-    if (t < P.surface) y = lerp(-3.4, -1.5, smooth(t / P.surface))
-    else if (t < P.dive) y = -1.5 + 0.15 * Math.sin(t * 1.3)
+    const nose = spoutNose(t)
+    // всплывает с замедлением и чуть проскакивает, на спине покачивается, нырок — с разгоном вниз
+    if (t < P.surface) y = lerp(-3.4, -1.5, backOut(t / P.surface, 1.2))
+    else if (t < P.dive) y = -1.5 + 0.15 * Math.sin(t * 1.3) * smoother((t - P.surface) / 0.8)
     else {
       const k = clamp01((t - P.dive) / (P.end - P.dive))
-      nose = -62 * smooth(Math.min(1, k * 1.6))
       y = -1.5 - 9 * k * k
     }
     this.whale.yaw.visible = true
-    this.pose(this.whale, x, y, z, yaw, nose, 0)
-    // плывёт — хвост и плавники мерно гребут; ныряя, кит поднимает хвост из воды
-    const dive = t < P.dive ? 0 : smooth(clamp01(((t - P.dive) / (P.end - P.dive)) * 1.8))
-    this.flex(10 * Math.sin(t * 1.8) * (1 - dive) + 34 * dive, 8 * Math.sin(t * 1.4 + 1) - 14 * dive)
+    this.pose(this.whale, x, y, z, yaw, nose, 1.5 * Math.sin(t * 0.9))
+    // плывёт — волна гребка мерно бежит к хвосту; ныряя, кит выгибается и поднимает лопасти из воды —
+    // стебель следом за спиной, лопасти последними
+    const dive = t < P.dive ? 0 : smoother(((t - P.dive) / (P.end - P.dive)) * 1.8)
+    const ex = this.ex
+    ex[0] = 6 * dive
+    ex[1] = 14 * dive * smoother(((t - P.dive) / (P.end - P.dive)) * 1.8 - 0.1)
+    ex[2] = 26 * dive * smoother(((t - P.dive) / (P.end - P.dive)) * 1.8 - 0.25)
+    this.flex(t, spoutNose, SPOUT_LAG, 0.6, 1 - dive, STROKE.spout, 1.8, ex, 8 * Math.sin(t * 1.4 + 1) - 14 * dive)
     // с поднятых лопастей стекает вода
     for (let i = 0; i < DRIP.length; i++) {
       if (t > P.dive + DRIP[i] && once(s, DRIP_KEYS[i])) {
