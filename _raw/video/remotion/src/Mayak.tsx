@@ -5,10 +5,22 @@ import React, { useEffect, useState } from "react"
 import { AbsoluteFill, Audio, Img, Sequence, continueRender, delayRender, interpolate, staticFile, useCurrentFrame } from "remotion"
 
 type Base = { at: number; len: number }
-type Shots = Base & { t: "shots"; frames: string[]; phone?: ([number, number] | null)[]; dim?: number }
-type Explain = Base & { t: "explain"; frames: string[]; lines: string[] }
+type Aim = [number, number] | null
+type Crop = [number, number, number, number]
+type Shots = Base & {
+  t: "shots"
+  frames: string[]
+  /** Плавный стык: поверх кадра — другой кадр с прозрачностью. */
+  mix?: ([string, number] | null)[]
+  /** Наклон телефона на кадр: [yaw, pitch] в градусах от позы старта. */
+  phone?: Aim[]
+  /** Касания рукояти на кадр: последние точки жеста в пикселях игры 844×390. */
+  touch?: ([number, number][] | null)[]
+  dim?: number
+}
+type Explain = Base & { t: "explain"; frames: string[]; lines: string[]; logo?: { src: string; crop: Crop }; phone?: Aim[] }
 type Grid = Base & { t: "grid"; heading: string; panels: { frames: string[]; label: string; sub: string }[] }
-type Notes = Base & { t: "notes"; heading: string; sub: string; cards: { src: string; crop: [number, number, number, number]; label: string }[] }
+type Notes = Base & { t: "notes"; heading: string; sub: string; bg?: string; cards: { src: string; crop: Crop; label: string }[] }
 type Card = Base & { t: "card"; bg?: string }
 export type Seg = Shots | Explain | Grid | Notes | Card
 
@@ -49,20 +61,156 @@ const fade = (f: number, from: number, to: number, k = 12): number => {
 const rise = (f: number, at: number, d = 14): number => interpolate(f, [at, at + d], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
 const pick = (list: string[], f: number): string => list[Math.max(0, Math.min(list.length - 1, f))]
 
-/** Телефон в руках: силуэт в альбомной ориентации, наклон — как у игрока в сценарии. */
-const Phone: React.FC<{ yaw: number; pitch: number }> = ({ yaw, pitch }) => (
-  <div style={{ position: "absolute", left: 56, bottom: 150, perspective: 600 }}>
-    <div
-      style={{
-        width: 190, height: 98, borderRadius: 18, border: `5px solid ${C.paper}`, background: "rgba(10,18,38,0.82)",
-        transform: `rotateY(${-yaw * 1.6}deg) rotateX(${pitch * 1.6}deg)`, display: "flex", alignItems: "center",
-        justifyContent: "center", boxShadow: "0 8px 30px rgba(0,0,0,0.45)",
-      }}
-    >
-      <div style={{ width: 20, height: 20, borderRadius: 10, background: C.amber, boxShadow: `0 0 24px ${C.amber}` }} />
+/** Прицел из наклона (как в игре: yaw ≈ 22·u, pitch ≈ 14·v), зажатый в −1…1. */
+const aimUV = (yaw: number, pitch: number): [number, number] => [
+  Math.max(-1, Math.min(1, yaw / 22)),
+  Math.max(-1, Math.min(1, pitch / 14)),
+]
+
+/** Наклон на кадр `f` из списка (пропуски — ближайший прошлый). */
+const aimAt = (list: Aim[] | undefined, f: number): Aim => {
+  if (!list) return null
+  for (let i = Math.max(0, Math.min(list.length - 1, f)); i >= 0; i--) if (list[i]) return list[i]
+  return null
+}
+
+/**
+ * Телефон в руках: крупная векторная иллюстрация в углу кадра. Влево-вправо — «баранкой» в плоскости
+ * экрана (как наклон в игре, `device.motion.gravity`) с лёгким поворотом вбок; к горизонту — телефон
+ * выпрямляют, к себе — кладут плашмя. На экране — маленький залив, пятно луча идёт за прицелом. Дуги-стрелки
+ * подсвечиваются по направлению движения.
+ */
+const PhoneDemo: React.FC<{ yaw: number; pitch: number; dyaw: number; dpitch: number; f: number; h: number }> = ({ yaw, pitch, dyaw, dpitch, f, h }) => {
+  const [u, v] = aimUV(yaw, pitch)
+  const W = 420
+  const H = 230
+  // экран телефона в SVG: x 70…350, y 45…185
+  const sx0 = 92
+  const sx1 = 328
+  const sy0 = 52
+  const sy1 = 178
+  const hz = sy0 + (sy1 - sy0) * 0.3
+  const spotX = (sx0 + sx1) / 2 + u * (sx1 - sx0) * 0.42
+  const spotY = sy1 - 14 - ((v + 0.6) / 1.6) * (sy1 - 14 - hz - 8)
+  const lampX = (sx0 + sx1) / 2
+  const lampY = sy1 - 4
+  const a = rise(f, 0, 14)
+  const left = Math.min(1, Math.max(0, -dyaw * 1.2))
+  const right = Math.min(1, Math.max(0, dyaw * 1.2))
+  const up = Math.min(1, Math.max(0, dpitch * 1.2))
+  const down = Math.min(1, Math.max(0, -dpitch * 1.2))
+  const arrow = (k: number) => 0.35 + 0.65 * k
+  return (
+    <div style={{ position: "absolute", left: 40, bottom: (h - (1920 * GH) / GW) / 2 + 24, width: W + 120, opacity: a }}>
+      {/* дуга «баранкой» над телефоном */}
+      <svg width={W + 120} height={90} viewBox={`0 0 ${W + 120} 90`} style={{ display: "block" }}>
+        <path d={`M ${70} 74 Q ${(W + 120) / 2} -6 ${W + 50} 74`} fill="none" stroke={C.amber} strokeWidth={6} strokeLinecap="round" opacity={0.55} />
+        <path d="M 52 58 L 70 80 L 86 56" fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(left)} />
+        <path d={`M ${W + 34} 56 L ${W + 50} 80 L ${W + 68} 58`} fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(right)} />
+      </svg>
+      <div style={{ position: "relative", width: W + 120, height: H, perspective: 900 }}>
+        <div
+          style={{
+            position: "absolute", left: 50, top: 0, width: W, height: H, transformOrigin: "50% 60%",
+            transform: `rotateX(${16 - pitch * 1.8}deg) rotateZ(${yaw * 0.9}deg) rotateY(${yaw * 0.6}deg)`,
+          }}
+        >
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ overflow: "visible", filter: "drop-shadow(0 14px 26px rgba(0,0,0,0.55))" }}>
+            <defs>
+              <linearGradient id="pd-sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#13234f" />
+                <stop offset="0.3" stopColor="#3a5794" />
+                <stop offset="0.32" stopColor="#1d3367" />
+                <stop offset="1" stopColor="#0c1838" />
+              </linearGradient>
+              <radialGradient id="pd-spot">
+                <stop offset="0" stopColor="#fff1c8" stopOpacity="1" />
+                <stop offset="0.45" stopColor={C.amber} stopOpacity="0.75" />
+                <stop offset="1" stopColor={C.amber} stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id="pd-beam" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0" stopColor="#ffe3a0" stopOpacity="0.85" />
+                <stop offset="1" stopColor={C.amber} stopOpacity="0.25" />
+              </linearGradient>
+              <clipPath id="pd-screen">
+                <rect x={sx0} y={sy0} width={sx1 - sx0} height={sy1 - sy0} rx={10} />
+              </clipPath>
+            </defs>
+            {/* корпус */}
+            <rect x={70} y={38} width={280} height={154} rx={26} fill="#0d1530" stroke="#2c3e74" strokeWidth={4} />
+            <rect x={74} y={42} width={272} height={146} rx={23} fill="none" stroke={C.amber} strokeWidth={2} opacity={0.5} />
+            {/* экран: маленький залив и луч */}
+            <g clipPath="url(#pd-screen)">
+              <rect x={sx0} y={sy0} width={sx1 - sx0} height={sy1 - sy0} fill="url(#pd-sky)" />
+              <path d={`M ${sx0} ${hz + 18} q 20 -6 40 0 t 40 0 t 40 0 t 40 0 t 40 0 t 40 0`} fill="none" stroke="#5d7fc4" strokeWidth={1.5} opacity={0.6} />
+              <path d={`M ${sx0} ${hz + 50} q 20 -6 40 0 t 40 0 t 40 0 t 40 0 t 40 0 t 40 0`} fill="none" stroke="#5d7fc4" strokeWidth={1.5} opacity={0.45} />
+              <polygon points={`${lampX - 6},${lampY} ${lampX + 6},${lampY} ${spotX + 24},${spotY} ${spotX - 24},${spotY}`} fill="url(#pd-beam)" />
+              <ellipse cx={spotX} cy={spotY} rx={44} ry={16} fill="url(#pd-spot)" />
+              <circle cx={lampX} cy={lampY} r={6} fill="#fff1c8" />
+            </g>
+            {/* руки: ладони держат телефон за края, большие пальцы на рамке */}
+            <g>
+              <path d="M 18 230 C 10 170 30 120 66 104 C 86 96 96 112 92 132 L 84 192 C 82 214 70 230 58 236 Z" fill="#1c2a55" />
+              <path d="M 40 150 C 44 110 64 86 86 80 C 104 76 112 92 106 108 L 96 150 C 92 170 70 182 52 176 C 42 172 38 162 40 150 Z" fill="#e7b48a" />
+              <path d="M 86 84 C 100 78 118 84 116 98 C 114 108 104 112 94 110 Z" fill="#f0c39c" />
+              <path d="M 402 230 C 410 170 390 120 354 104 C 334 96 324 112 328 132 L 336 192 C 338 214 350 230 362 236 Z" fill="#1c2a55" />
+              <path d="M 380 150 C 376 110 356 86 334 80 C 316 76 308 92 314 108 L 324 150 C 328 170 350 182 368 176 C 378 172 382 162 380 150 Z" fill="#e7b48a" />
+              <path d="M 334 84 C 320 78 302 84 304 98 C 306 108 316 112 326 110 Z" fill="#f0c39c" />
+            </g>
+          </svg>
+        </div>
+        {/* дуга «к себе / от себя» справа */}
+        <svg width={60} height={H} viewBox={`0 0 60 ${H}`} style={{ position: "absolute", right: -16, top: 0 }}>
+          <path d={`M 18 40 Q 56 ${H / 2} 18 ${H - 40}`} fill="none" stroke={C.amber} strokeWidth={6} strokeLinecap="round" opacity={0.55} />
+          <path d="M 6 52 L 16 34 L 34 42" fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(up)} />
+          <path d={`M 6 ${H - 52} L 16 ${H - 34} L 34 ${H - 42}`} fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={arrow(down)} />
+        </svg>
+      </div>
+      <div style={{ position: "relative", zIndex: 2, marginTop: 26, textAlign: "center", color: C.paper, fontSize: 44, fontWeight: 700, letterSpacing: 1, textShadow: "0 3px 14px rgba(0,0,0,0.8)" }}>
+        наклоняй — <span style={{ color: C.amber }}>луч следом</span>
+      </div>
     </div>
-  </div>
-)
+  )
+}
+
+/** Телефон по списку наклонов сегмента: скорость — по разнице с кадром 6 назад. */
+const PhoneFor: React.FC<{ list?: Aim[]; f: number; h: number }> = ({ list, f, h }) => {
+  const a = aimAt(list, f)
+  if (!a) return null
+  const b = aimAt(list, f - 6) ?? a
+  return <PhoneDemo yaw={a[0]} pitch={a[1]} dyaw={(a[0] - b[0]) / 3} dpitch={(a[1] - b[1]) / 2} f={f} h={h} />
+}
+
+/** Касание рукояти: след жеста и палец на последней точке (пиксели игры → кадр ролика). */
+const Touch: React.FC<{ pts: [number, number][]; w: number; h: number }> = ({ pts, w, h }) => {
+  const k = w / GW
+  const top = (h - GH * k) / 2
+  const p = pts.map(([x, y]) => [x * k, top + y * k] as const)
+  const [lx, ly] = p[p.length - 1]
+  return (
+    <svg width={w} height={h} style={{ position: "absolute", left: 0, top: 0 }}>
+      {p.length > 1 ? (
+        <polyline points={p.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke={C.amber} strokeWidth={14} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} />
+      ) : null}
+      <circle cx={lx} cy={ly} r={46} fill="none" stroke={C.paper} strokeWidth={5} opacity={0.7} />
+      <circle cx={lx} cy={ly} r={22} fill={C.paper} opacity={0.85} />
+      {/* палец снизу к точке касания */}
+      <path d={`M ${lx - 26} ${ly + 150} L ${lx - 24} ${ly + 18} C ${lx - 24} ${ly - 14} ${lx + 24} ${ly - 14} ${lx + 24} ${ly + 18} L ${lx + 26} ${ly + 150} Z`} fill="#e7b48a" stroke="#b8805a" strokeWidth={3} />
+      <path d={`M ${lx - 13} ${ly + 4} C ${lx - 13} ${ly - 6} ${lx + 13} ${ly - 6} ${lx + 13} ${ly + 4} L ${lx + 12} ${ly + 22} L ${lx - 12} ${ly + 22} Z`} fill="#f6d6b8" />
+    </svg>
+  )
+}
+
+/** Знак «МАЯК» с заставки: вырезка из её последнего кадра, края растворены маской. */
+const Logo: React.FC<{ src: string; crop: Crop; scale: number }> = ({ src, crop, scale }) => {
+  const [cx, cy, cw, ch] = crop
+  const mask = "radial-gradient(ellipse 50% 50% at 50% 50%, black 52%, transparent 100%)"
+  return (
+    <div style={{ width: cw * scale, height: ch * scale, overflow: "hidden", position: "relative", WebkitMaskImage: mask, maskImage: mask }}>
+      <Img src={staticFile(src)} style={{ position: "absolute", left: -cx * scale, top: -cy * scale, width: GW * scale, height: GH * scale }} />
+    </div>
+  )
+}
 
 /** Кадр игры по ширине ролика, по центру. */
 const Game: React.FC<{ src: string; w: number; h: number; dim?: number }> = ({ src, w, h, dim = 0 }) => {
@@ -76,40 +224,52 @@ const Game: React.FC<{ src: string; w: number; h: number; dim?: number }> = ({ s
 }
 
 const ShotsView: React.FC<{ s: Shots; f: number; w: number; h: number }> = ({ s, f, w, h }) => {
-  const ph = s.phone?.[f]
+  const m = s.mix?.[f]
+  const t = s.touch?.[f]
   return (
     <>
       <Game src={pick(s.frames, f)} w={w} h={h} dim={s.dim} />
-      {ph ? <Phone yaw={ph[0]} pitch={ph[1]} /> : null}
+      {m ? (
+        <AbsoluteFill style={{ opacity: m[1] }}>
+          <Game src={m[0]} w={w} h={h} dim={s.dim} />
+        </AbsoluteFill>
+      ) : null}
+      {s.phone ? <PhoneFor list={s.phone} f={f} h={h} /> : null}
+      {t && t.length ? <Touch pts={t} w={w} h={h} /> : null}
     </>
   )
 }
 
-/** Экран-объяснение: медленный пролёт под вуалью, строки проявляются по очереди. */
+/** Экран-объяснение: медленный пролёт под вуалью, знак сверху, строки проявляются по очереди, телефон в углу. */
 const ExplainView: React.FC<{ s: Explain; f: number; w: number; h: number }> = ({ s, f, w, h }) => {
-  const step = Math.floor((s.len - 30) / s.lines.length)
+  const step = Math.floor((s.len - 40) / s.lines.length)
+  const la = rise(f, 0, 18)
   return (
     <>
       <Game src={pick(s.frames, f)} w={w} h={h} dim={0.32} />
-      <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(6,12,32,0.7), rgba(6,12,32,0.35) 45%, rgba(6,12,32,0) 62%)" }} />
-      <AbsoluteFill style={{ alignItems: "center", justifyContent: "flex-start", paddingTop: 150, flexDirection: "column", gap: 26 }}>
+      <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(6,12,32,0.75), rgba(6,12,32,0.4) 50%, rgba(6,12,32,0) 68%)" }} />
+      <AbsoluteFill style={{ alignItems: "center", justifyContent: "flex-start", paddingTop: 40, flexDirection: "column", gap: 20 }}>
+        {s.logo ? (
+          <div style={{ opacity: la, transform: `scale(${0.94 + 0.06 * la})`, marginBottom: 6 }}>
+            <Logo src={s.logo.src} crop={s.logo.crop} scale={1.45} />
+          </div>
+        ) : null}
         {s.lines.map((line, i) => {
-          const a = rise(f, 10 + i * step, 16)
-          const first = i === 0
+          const a = rise(f, 16 + i * step, 16)
           return (
             <div
               key={i}
               style={{
-                color: first ? C.amber : C.paper, fontSize: first ? 64 : 76, fontWeight: first ? 400 : 700,
-                letterSpacing: first ? 8 : 1, textAlign: "center", maxWidth: 1500, opacity: a,
-                transform: `translateY(${(1 - a) * 18}px)`, textShadow: "0 3px 18px rgba(0,0,0,0.75)",
+                color: C.paper, fontSize: 72, fontWeight: 700, letterSpacing: 1, textAlign: "center", maxWidth: 1500,
+                opacity: a, transform: `translateY(${(1 - a) * 18}px)`, textShadow: "0 3px 18px rgba(0,0,0,0.75)",
               }}
             >
-              {first ? line.toUpperCase() : line}
+              {line}
             </div>
           )
         })}
       </AbsoluteFill>
+      {s.phone ? <PhoneFor list={s.phone} f={f} h={h} /> : null}
     </>
   )
 }
@@ -152,9 +312,19 @@ const NotesView: React.FC<{ s: Notes; f: number; w: number; h: number }> = ({ s,
   const cw = Math.min((w - 160 - gap * (n - 1)) / n, 560)
   return (
     <AbsoluteFill style={{ background: C.bg }}>
-      <div style={{ position: "absolute", top: 54, left: 0, right: 0, textAlign: "center", opacity: rise(f, 0) }}>
+      {s.bg ? (
+        <>
+          {/* утро в игре — фоном: по высоте ролика, размыто и чуть притушено */}
+          <Img
+            src={staticFile(s.bg)}
+            style={{ position: "absolute", top: 0, left: (w - (h * GW) / GH) / 2, height: h, width: (h * GW) / GH, filter: "blur(16px) saturate(1.1)", transform: `scale(${1.08 + f * 0.0002})` }}
+          />
+          <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(6,12,32,0.55), rgba(6,12,32,0.34) 45%, rgba(6,12,32,0.45))" }} />
+        </>
+      ) : null}
+      <div style={{ position: "absolute", top: 54, left: 0, right: 0, textAlign: "center", opacity: rise(f, 0), textShadow: "0 3px 18px rgba(0,0,0,0.6)" }}>
         <div style={{ color: C.paper, fontSize: 70, fontWeight: 700 }}>{s.heading}</div>
-        <div style={{ color: C.muted, fontSize: 40, marginTop: 6 }}>{s.sub}</div>
+        <div style={{ color: C.paper, opacity: 0.8, fontSize: 40, marginTop: 6 }}>{s.sub}</div>
       </div>
       <div style={{ position: "absolute", top: 330, left: 0, right: 0, display: "flex", justifyContent: "center", gap }}>
         {s.cards.map((c, i) => {
@@ -166,7 +336,7 @@ const NotesView: React.FC<{ s: Notes; f: number; w: number; h: number }> = ({ s,
               <div style={{ width: cwSrc * k, height: chSrc * k, overflow: "hidden", position: "relative", borderRadius: 6, boxShadow: "0 18px 50px rgba(0,0,0,0.55)" }}>
                 <Img src={staticFile(c.src)} style={{ position: "absolute", left: -cx * k, top: -cy * k, width: GW * k, height: GH * k }} />
               </div>
-              <div style={{ color: C.amber, fontSize: 38, letterSpacing: 5, marginTop: 26 }}>{c.label.toUpperCase()}</div>
+              <div style={{ color: C.amber, fontSize: 38, letterSpacing: 5, marginTop: 26, textShadow: "0 2px 12px rgba(6,12,32,0.9)" }}>{c.label.toUpperCase()}</div>
             </div>
           )
         })}

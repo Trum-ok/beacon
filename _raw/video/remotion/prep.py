@@ -6,7 +6,7 @@
 
     python3 -I _raw/video/remotion/prep.py <папка сборки>      # зовёт render.sh
 
-Порядок сцен — `CUT`; снимков 20 на игровую секунду, ролик 30 к/с: скорость 1 — реальное время. Звук:
+Порядок сцен — по шагам `main()` (подробно — `_raw/video/README.md`, «Трейлер»); снимков 20 на игровую секунду, ролик 30 к/с: скорость 1 — реальное время. Звук:
 разовые по `[evt] sound once …` внутри окна, фон — петли на сцену и подложка музыки темы.
 """
 import json
@@ -27,11 +27,29 @@ NOTE_PICK = [("notes-1.png", "судовой журнал"), ("notes-6.png", "т
 NOTE_CROP = (36, 72, 330, 232)
 
 LINES = [
-    "Маяк · ночь у залива",
-    "Ты — смотритель маяка. Телефон в руках — его фонарь",
+    "Телефон в руках — фонарь маяка",
     "Наклоняй телефон — луч скользит по ночному заливу",
     "Корабли идут на свет. Проведи их в гавань до рассвета",
 ]
+# Заставка: знак и маяк зажигаются около снимка 62 — берём ~1,7 с темноты до и ~2,5 с после.
+LOAD_CUT = (27, 112)
+# Знак «МАЯК» на последнем кадре заставки (844×390): x, y, w, h вырезки со свечением.
+LOGO_CROP = (262, 72, 320, 190)
+# История мостика: (событие/снимок b* от начала, конец, текст). Снимок b* ↔ кадр приложения 426 + 3·i
+# (`intro play` f=426, шаг снимка 3 кадра); события `intro lamp` (маяк зажёгся) и `intro found` (луч нашёл
+# лодку) — из `out/bridge.log`. Последняя подпись — на общем плане к маяку (`e*`).
+STORY = [
+    ("Ночь. Туман. Берега не видно", None, "intro lamp"),
+    ("Но на мысе загорается маяк", "intro lamp", "intro found"),
+    ("Его свет ведёт лодку домой", "intro found", None),
+]
+STORY_LAST = "Ты — смотритель маяка"
+# Пролог экрана-объяснения — ключи сценария `sweep` из `video/trailer.ts` (кадр сценария, u, v); наклон
+# телефона из прицела: yaw ≈ 22·u, pitch ≈ 14·v (по `[evt] aim` ночи трейлера).
+SWEEP = [(0, -0.75, 0.85), (90, -0.7, 0.8), (330, -0.25, 0.15), (560, 0.18, -0.5), (900, 0.2, -0.52)]
+YAW_U, PITCH_V = 22.0, 14.0
+DAWN_BG = "d-dawn-0144.png"  # утро: маяк, деревня и гавань с кораблями — фон записок
+XF = 12  # кадров ролика на плавный стык пролётов
 WEATHER = [
     ("w-calm", "тихо", "корабли идут на свет"),
     ("w-fog", "туман", "скалы видно только в луче"),
@@ -131,29 +149,66 @@ def main() -> None:
         at += length
         return s
 
-    # 1. заставка — загрузка без подсказок
-    shots(["bridge/" + f for f in load], rt(len(load)))
-    # 2. мостик — до выхода из рубки, потом общий план камерой к фонарю (вместо пролёта за чайкой)
+    # 1. заставка — загрузка без подсказок, укорочена вокруг зажигания знака
+    shots(["bridge/" + f for f in load[LOAD_CUT[0]:LOAD_CUT[1]]], rt(LOAD_CUT[1] - LOAD_CUT[0]))
+    # 2. мостик — до выхода из рубки, потом общий план камерой к фонарю (вместо пролёта за чайкой);
+    # история в подписях по событиям вступления
     b0 = at
     shots(["bridge/" + f for f in bridge], rt(len(bridge)))
+    e0 = at
     shots(["bridge/" + f for f in est], rt(len(est), 0.75), 0.75)
     loops.append({"from": b0, "to": at, "file": snd("ambient-sea"), "volume": vol("ambient-sea") * 0.8})
     sounds(b_events, b_app, b0)
-    play = next((i for i, a in enumerate(b_app) if a >= next(f for f, t in b_events if t.startswith("intro play"))), 0)
-    titles.append({"from": b0 + rt(play) + 18, "to": b0 + rt(play) + 120, "text": "Ночь. Туман. Курс — на ощупь", "kind": "big"})
+    ev_f = {t.split()[0] + " " + t.split()[1]: f for f, t in b_events if t.startswith("intro ")}
+    b_at = lambda key: b0 + rt(max(0, (ev_f[key] - ev_f["intro play"]) // 3 - BRIDGE_CUT))
+    for text, start, end in STORY:
+        fr = b0 + 12 if start is None else b_at(start) + 10
+        to = e0 + 30 if end is None else b_at(end) - 4
+        titles.append({"from": fr, "to": to, "text": text, "kind": "big"})
+    titles.append({"from": e0 + 40, "to": at - 4, "text": STORY_LAST, "kind": "big"})
     music0 = at
 
-    # 3. экран-объяснение: из фонарной комнаты луч плавно ведёт к гавани (пролог `sweep`)
-    xs = win["x-sweep"]["files"]
-    ex = {"t": "explain", "at": at, "len": rt(len(xs)), "frames": take(xs, rt(len(xs))), "lines": LINES}
+    # 3. экран-объяснение: из фонарной комнаты луч плавно ведёт к гавани (пролог `sweep`), знак сверху,
+    # телефон в руках наклоняется по ключам сценария
+    xw = win["x-sweep"]
+    xs = xw["files"]
+    s_start = next(f for f, t in t_events if t == "input script sweep")
+
+    def sweep_aim(f: int) -> list[float]:
+        k = f - s_start
+        for (fa, ua, va), (fb, ub, vb) in zip(SWEEP, SWEEP[1:]):
+            if k <= fb:
+                q = max(0.0, min(1.0, (k - fa) / (fb - fa)))
+                return [round((ua + (ub - ua) * q) * YAW_U, 2), round((va + (vb - va) * q) * PITCH_V, 2)]
+        return [SWEEP[-1][1] * YAW_U, SWEEP[-1][2] * PITCH_V]
+
+    n = rt(len(xs))
+    ex = {"t": "explain", "at": at, "len": n, "frames": take(xs, n), "lines": LINES,
+          "logo": {"src": "bridge/" + load[-1], "crop": list(LOGO_CROP)},
+          "phone": [sweep_aim(xw["app"][min(len(xw["app"]) - 1, int(i * RATE / FPS))]) for i in range(n)]}
     segs.append(ex)
     loops.append({"from": at, "to": at + ex["len"], "file": snd("ambient-sea"), "volume": vol("ambient-sea") * 0.7})
     at += ex["len"]
 
-    # 4. пролёты по локациям
+    # 4. пролёт над заливом: одно окно `f-bay`, иначе три старых подряд с плавными стыками
     t0 = at
-    for name in ("f-high", "f-tower", "f-village"):  # шаг с камерой — 4 кадра: 15 снимков/с
-        shots(win[name]["files"], rt(len(win[name]["files"]), 0.75), 0.75)
+    parts = ["f-bay"] if "f-bay" in win else ["f-high", "f-tower", "f-village"]
+    frames: list[str] = []
+    mix: list = []
+    for name in parts:  # шаг с камерой — 4 кадра: 15 снимков/с
+        fs = win[name]["files"]
+        part = take(fs, rt(len(fs), 0.75), 0.75)
+        if not frames:
+            frames, mix = part, [None] * len(part)
+            continue
+        k = min(XF, len(frames) - 1, len(part) - 1)
+        head = frames[:-k]
+        # стык: хвост прошлого под началом нового, новое проявляется
+        blend = [part[i] for i in range(k)]
+        mix = mix[:-k] + [[frames[len(frames) - k + i], round(1 - (i + 1) / (k + 1), 3)] for i in range(k)] + [None] * (len(part) - k)
+        frames = head + blend + part[k:]
+    segs.append({"t": "shots", "at": at, "len": len(frames), "frames": frames, "mix": mix})
+    at += len(frames)
     titles.append({"from": t0 + 10, "to": at - 10, "text": "весь залив — 3D-сцена на LeCodes: свет, туман, вода", "kind": "tech"})
 
     # 5. геймплей в реальном времени: телефон в руках, звук событий
@@ -161,30 +216,45 @@ def main() -> None:
         out = []
         for f in app:
             a = [v for g, v in aims if g <= f]
-            out.append(a[-1] if a else None)
+            out.append(list(a[-1]) if a else None)
+        return out
+
+    def touches_for(app: list[int]) -> list:
+        """Касание рукояти на снимок: последние точки жеста `[evt] crank touch x= y=` (пиксели 844×390)."""
+        pts = [(f, float(m[1]), float(m[2])) for f, t in t_events
+               for m in [re.match(r"crank touch x=(\S+) y=(\S+)", t)] if m]
+        out = []
+        for f in app:
+            near = [(x, y) for g, x, y in pts if f - 12 <= g <= f]
+            out.append([list(p) for p in near[-6:]] if near else None)
         return out
 
     clips = [
         ("g-lit", "наклоняешь телефон — луч ведёт корабль · device.motion"),
         ("g-dock", "в гавани — колокол, огни и вибрация"),
+        ("g-crank", "лампа садится — крутани рукоять"),
         ("g-wreck", "не успел — корабль на скалах, но команда цела"),
-        ("g-bolt", "шторм: молния на миг показывает весь залив"),
     ]
     for name, text in clips:
+        if name not in win:  # окна ещё нет в съёмке (g-crank) — клип пропускаем
+            continue
         w = win[name]
         sp = 0.75 if name == "g-wreck" else 1.0  # крушение — крупный план камерой ролика, без телефона
         n = rt(len(w["files"]), sp)
         s0 = at
         s = shots(w["files"], n, sp)
-        if name != "g-wreck":
-            s["phone"] = [phone_for(w["app"])[min(len(w["app"]) - 1, int(i * RATE / FPS))] for i in range(n)]
+        idx = [min(len(w["app"]) - 1, int(i * RATE / FPS)) for i in range(n)]
+        if name in ("g-lit", "g-dock"):
+            ph = phone_for(w["app"])
+            s["phone"] = [ph[i] for i in idx]
+        if name == "g-crank":
+            tc = touches_for(w["app"])
+            s["touch"] = [tc[i] for i in idx]
         sounds(t_events, w["app"], s0, sp)
         loops.append({"from": s0, "to": at, "file": snd("ambient-sea"), "volume": vol("ambient-sea"), "fade": 6})
-        if name == "g-bolt":
-            loops.append({"from": s0, "to": at, "file": snd("ambient-rain"), "volume": vol("ambient-rain"), "fade": 6})
         titles.append({"from": s0 + 6, "to": at - 4, "text": text, "kind": "tech"})
 
-    # 6. погода бок о бок
+    # 6. погода бок о бок (сразу после крушения — без клипа молнии g-bolt)
     glen = 165
     grid = {"t": "grid", "at": at, "len": glen, "heading": "Ночь — одна дуга: каждый этап добавляет силу", "panels": [
         {"frames": take(win[name]["files"], glen, 0.6), "label": label, "sub": sub} for name, label, sub in WEATHER
@@ -203,7 +273,7 @@ def main() -> None:
     titles.append({"from": d0 + 110, "to": at - 6, "text": f"спасено {sv} из {of} — проигрыша нет, ночь всегда кончается рассветом", "kind": "tech"})
 
     # 8. записки: три вида рядом
-    notes = {"t": "notes", "at": at, "len": 240, "heading": "На рассвете капитаны пишут смотрителю",
+    notes = {"t": "notes", "at": at, "len": 240, "bg": "trailer/" + DAWN_BG, "heading":"На рассвете капитаны пишут смотрителю",
              "sub": "у каждого корабля — своя записка о его ночи · текст пишет ИИ (ai.send)",
              "cards": [{"src": "trailer/" + f, "crop": list(NOTE_CROP), "label": label} for f, label in NOTE_PICK]}
     segs.append(notes)
