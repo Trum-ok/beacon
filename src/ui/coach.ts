@@ -218,9 +218,10 @@ export const mountCoach = (scene: Scene): void => {
     position: "absolute", left: 22, top: 11, width: 76, height: 3, borderRadius: 1.5, bgColor: "rgba(246,241,228,0.4)",
   })
   const glyph = UIBox(track, dot, phone).named("coach-tilt").style({ width: 120, height: 60, opacity: 0 })
-  // телефон качается (2,2 с туда-обратно), точка-пятно ходит в такт: наклон вправо — пятно вправо
+  // телефон поворачивают, как фонарик (2,2 с туда-обратно): сдвиг и сжатие по ширине — повёрнут боком,
+  // точка-пятно ходит в такт: повернул вправо — пятно вправо (не «руль»: rotate путал с машиной)
   const sway = () => Math.sin((TAU * beat.value) / 2.2)
-  phone.style({ transform: () => `rotate(${(16 * sway()).toFixed(1)}deg)` })
+  phone.style({ transform: () => `translateX(${(12 * sway()).toFixed(1)}px) scaleX(${(1 - 0.25 * Math.abs(sway())).toFixed(3)})` })
   dot.style({ transform: () => `translateX(${(32 * sway()).toFixed(1)}px)` })
   const tiltW = UIWidget(glyph).style({
     left: () => Math.round((viewport.value.w || 844) / 2) - 60,

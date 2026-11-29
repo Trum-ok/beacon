@@ -1,4 +1,5 @@
-// Чтение наклона телефона: чистые помощники над `device.motion.gravity` (градусы, без состояния).
+// Чтение наклона телефона: чистые помощники над `device.motion` (градусы, без состояния): влево-вправо —
+// курс `headingOf(attitude)` (повернуть, как фонарик), к горизонту — `gravTilt(gravity).lean`.
 // `gravity` — направление силы тяжести в осях экрана (x → вправо, y → вниз, в g), SDK уже учёл поворот
 // экрана; ориентация заперта в landscape (`src/boot.ts`). 29.11: раньше наклон считался из `attitude`
 // (кватернион в мире) — на телефоне луч ходил будто сам по себе; `gravity` проще и прямо в осях экрана.
@@ -26,6 +27,18 @@ export const gravTilt = (g: Vec3, zSign: number): { roll: number; lean: number; 
   const upright = Math.min(1, Math.hypot(g.x, g.y))
   const z = Math.abs(g.z) > 1e-3 ? zSign * g.z : Math.sqrt(Math.max(0, 1 - upright * upright))
   return { roll: deg(Math.atan2(g.x, g.y)), lean: deg(Math.atan2(z, upright)), upright }
+}
+
+/** Курс «фонарика» по `attitude`, градусы: куда повёрнут телефон вокруг отвеса (+ — повернули вправо,
+ *  по часовой сверху). `attitude` — мир Y-up, как у камеры (`camera.quaternion = attitude`): берём правую
+ *  ось экрана q·(1,0,0) в горизонтали — она горизонтальна при любом наклоне к себе / от себя, поэтому
+ *  курс не путается с «к горизонту»; «баранка» (поворот в плоскости экрана) курс почти не трогает.
+ *  29.11: раньше влево-вправо было «баранкой» — на телефоне это как руль машины, а не фонарик. */
+export const headingOf = (q: { x: number; y: number; z: number; w: number }): number => {
+  const { x, y, z, w } = q
+  const rx = 1 - 2 * (y * y + z * z)
+  const rz = 2 * (x * z - w * y)
+  return deg(Math.atan2(rz, rx))
 }
 
 /** Включить датчик (если есть). `true` — `device.motion` можно читать; `false` — датчиков нет

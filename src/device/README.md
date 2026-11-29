@@ -30,11 +30,11 @@
   плавный наклон шёл всё время по медленной ветке и пятно отставало на ~0,25 с; ближе 1 см — пятно
   встаёт на цель) → signal'ы `spot`, `inputKind`. Экспорт: `Input`, `AimSource`, `Aim`,
   `InputScript`, `Gesture`, `SCRIPTS`, `playScript(script | null)`.
-  - `tilt` (основной, где `device.motion` есть, 60 Гц): по `device.motion.gravity` (экранные оси) от
-    позы «ноля» (`gravTilt`; 29.11 — было из `attitude`, на телефоне луч ходил будто сам по себе):
-    u = «баранка» (поворот в плоскости экрана, + — правый край вниз) / `TILT.rangeSide` (25°), v = насколько
+  - `tilt` (основной, где `device.motion` есть, 60 Гц): телефон как фонарик, от позы «ноля»:
+    u = поворот вокруг отвеса (курс `headingOf(attitude)`, + — вправо; 29.11 было «баранкой» — как руль
+    машины, путались) / `TILT.rangeSide` (25°), v = насколько (`gravTilt(gravity).lean`)
     экран выпрямили к отвесу / `TILT.rangeUp` (15°), мёртвая зона `TILT.deadzone` (0,3°). Плашмя —
-    `TILT.flat` (экран ≲ 10° от горизонтали). Раз в секунду `[evt] tilt raw g=… side=… up=… u=… v=…` —
+    `TILT.flat` (экран ≲ 10° от горизонтали). Раз в секунду `[evt] tilt raw g=… yaw=… side=… up=… u=… v=…` —
     для отладки на телефоне по логу `lecodes dev`. «Ноль» снимается через `TILT.settle`
     с после старта и после события `recenter` (тогда же `device.motion.recenter()`); до «ноля» и при
     телефоне отвесно пятно стоит; пока крутят рукоять, наклон пятно ведёт (#117) — игрок заводит лампу
@@ -68,7 +68,7 @@
   `TORCH.enabled` в `core/controls.ts`. В le.codes-viewer плагин есть всегда; для своей сборки — `"plugins":
   { "torch": "*" }` в `app.json`.
 - `tilt.ts` — чистые помощники наклона: `startMotion(interval = 1/60)`, `gravTilt(g, zSign)` →
-  `{roll, lean, upright}`, `deadzone`, `softLimit`, `wrapDeg`, `deg`.
+  `{roll, lean, upright}`, `headingOf(attitude)` — курс, `deadzone`, `softLimit`, `wrapDeg`, `deg`.
 
 ## Жесты и зоны (#88)
 

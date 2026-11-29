@@ -1,11 +1,11 @@
 // Загрузка, вступление и экран старта — в теме «Лоция» (#131).
 // Загрузка (`loading`): ночной горизонт — звёзды, волны, маяк на мысу (его фонарь разгорается по
 // `loadStep`, пишет `scene/intro.ts`); в центре знак МАЯК и шкала по шагам, внизу — пиктограмма «наклон →
-// пятно» и «Наклоняй телефон — луч пойдёт следом». Готово — в «А» зажигается фонарь, луч мыса ходит, вместо
+// пятно» и «Поворачивай телефон — луч пойдёт следом». Готово — в «А» зажигается фонарь, луч мыса ходит, вместо
 // шкалы «▷ коснись, чтобы зажечь» (`light`): касание снимает `loading` (пролог начинается, звук
 // разблокирован) — лучи знака вытягиваются через кадр, вспышка, вуаль тает. Вступление (`intro`): знак «Луч» внизу слева, «Ночь у залива»,
 // касание — пропуск (`endIntro("skip")`). Старт (`start`): инструкция в две строки поверх плана ночи
-// (`start-phrase` — «наклоняй — луч скользит», ниже цель — гавань); касание → `startNight()`.
+// (`start-phrase` — «поворачивай — луч скользит», ниже цель — гавань); касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
 import { best, loadStep, loading, phase, portrait } from "../core/state"
 import { VIDEO } from "../core/video"
@@ -72,7 +72,7 @@ const PICT = {
   cone: svg(36, 68, `<path d="M18 0 L0 68 H36z" fill="${C.amber}" fill-opacity="0.16"/>`),
   spot: svg(40, 12, `<ellipse cx="20" cy="6" rx="19" ry="5.5" fill="${C.amber}" fill-opacity="0.85"/>`),
 }
-/** Такт пиктограммы: наклон телефона, поворот конуса и сдвиг пятна (68·tg 18° ≈ 22 px). */
+/** Такт пиктограммы: телефон ходит, как фонарик (сдвиг, px), поворот конуса и сдвиг пятна (68·tg 18° ≈ 22 px). */
 const TILT = { ms: 1400, phone: 9, cone: 18, spot: 22 }
 
 /** Виджеты загрузки, вступления и старта поверх сцены. Подключает `src/boot.ts` (последним — сверху). */
@@ -168,13 +168,14 @@ export const mountStart = (scene: Scene): void => {
   const cone = UIImage(PICT.cone).style({ objectFit: "fill", position: "absolute", left: 42, top: 19, width: 36, height: 68, transformOrigin: "50% 0%" })
   const spot = UIImage(PICT.spot).style({ objectFit: "fill", position: "absolute", left: 40, top: 82, width: 40, height: 12 })
   const tilt = { duration: TILT.ms, easing: "inOutSine", loop: true } as const
-  loop(phone, { ...tilt, transform: [`rotate(-${TILT.phone}deg)`, `rotate(${TILT.phone}deg)`] })
+  // не «руль» (rotate): телефон ведут за пятном, как фонарик
+  loop(phone, { ...tilt, transform: [`translateX(-${TILT.phone}px)`, `translateX(${TILT.phone}px)`] })
   loop(cone, { ...tilt, transform: [`rotate(${TILT.cone}deg)`, `rotate(-${TILT.cone}deg)`] })
   loop(spot, { ...tilt, transform: [`translateX(-${TILT.spot}px)`, `translateX(${TILT.spot}px)`] })
   const howTo = UIRow(
     UIBox(cone, phone, spot).style({ width: 120, height: 96, mr: 10 }),
     UIColumn(
-      UIText("Наклоняй телефон — луч пойдёт следом").style({ ...TEXT.body, fontSize: SIZE.title }),
+      UIText("Поворачивай телефон — луч пойдёт следом").style({ ...TEXT.body, fontSize: SIZE.title }),
       UIRow(
         UIImage(ICON.sound).style({ objectFit: "fill", width: 16, height: 16, tintColor: C.muted, mr: 6 }),
         UIText("со звуком лучше").style({ ...TEXT.caption, fontSize: SIZE.body }),
@@ -247,7 +248,7 @@ export const mountStart = (scene: Scene): void => {
 
   // ── старт: инструкция в две строки поверх плана ночи — что делать (наклон ведёт луч, как на загрузке)
   // и зачем (корабли — в гавань) ──
-  const startPhrase = Shaded("Наклоняй телефон — луч скользит по заливу", {
+  const startPhrase = Shaded("Поворачивай телефон — луч скользит по заливу", {
     fontFamily: FONT, fontWeight: W.medium, fontSize: () => (portrait.value ? 28 : 34), color: C.paper,
     letterSpacing: TRACK.tight, textAlign: "center",
   }, { maxWidth: 720 })
