@@ -32,8 +32,8 @@
   `InputScript`, `Gesture`, `SCRIPTS`, `playScript(script | null)`.
   - `tilt` (основной, где `device.motion` есть, 60 Гц): по `device.motion.gravity` (экранные оси) от
     позы «ноля» (`gravTilt`; 29.11 — было из `attitude`, на телефоне луч ходил будто сам по себе):
-    u = «баранка» (поворот в плоскости экрана, + — правый край вниз) / `TILT.rangeSide` (20°), v = насколько
-    экран выпрямили к отвесу / `TILT.rangeUp` (12°), мёртвая зона `TILT.deadzone` (0,3°). Плашмя —
+    u = «баранка» (поворот в плоскости экрана, + — правый край вниз) / `TILT.rangeSide` (25°), v = насколько
+    экран выпрямили к отвесу / `TILT.rangeUp` (15°), мёртвая зона `TILT.deadzone` (0,3°). Плашмя —
     `TILT.flat` (экран ≲ 10° от горизонтали). Раз в секунду `[evt] tilt raw g=… side=… up=… u=… v=…` —
     для отладки на телефоне по логу `lecodes dev`. «Ноль» снимается через `TILT.settle`
     с после старта и после события `recenter` (тогда же `device.motion.recenter()`); до «ноля» и при

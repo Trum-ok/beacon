@@ -16,7 +16,7 @@
 // зацикленное плавно возвращается. Лог `[evt] sound loop|once|stop|volume <id>` — для flow-тестов;
 // пишется при каждом действительном изменении, даже пока звук заперт.
 import { evt } from "../core/events"
-import { busOf, CATALOG, soundDef, type SoundDef } from "./catalog"
+import { busOf, CATALOG, MASTER_VOLUME, soundDef, type SoundDef } from "./catalog"
 
 /** Имя звука из каталога (`catalog.ts`). Неизвестное — только лог. */
 export type SoundId = string
@@ -158,7 +158,7 @@ const rampTo = (ch: Channel, target: number, fade: number | undefined): void => 
   ensureTimer()
 }
 
-const outVolume = (ch: Channel): number => clamp01((ch.def?.volume ?? 1) * ch.gain)
+const outVolume = (ch: Channel): number => clamp01(MASTER_VOLUME * (ch.def?.volume ?? 1) * ch.gain)
 
 const makeTrack = (ch: Channel): Track | null => {
   const def = ch.def
@@ -332,7 +332,7 @@ export const sound = {
     evt("sound", "once", id)
     const def = soundDef(id)
     if (!def || !unlocked || paused) return
-    const volume = clamp01(def.volume * (opts.volume ?? 1))
+    const volume = clamp01(MASTER_VOLUME * def.volume * (opts.volume ?? 1))
     if (!audio.supported) return playPooled(id, def, volume)
     void loadClip(id, def).then((clip) => {
       if (paused) return
