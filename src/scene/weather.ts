@@ -7,6 +7,7 @@ import { bus, evt } from "../core/events"
 import { clock } from "../core/clock"
 import { daylight, flash, glass, lamp, nightTime, phase, spot, stage, weather } from "../core/state"
 import { newWaveFrame, swell, SWELL, WAVE_N, WAVE_SHAPE, type WaveFrame, waveFrame } from "../core/wave"
+import { beamAt } from "./beam"
 import { ATMOS, type Atmos, CAMERA, MOON_AT, WATER_COLOR, fogOptions, fogVeil, grade, hex, paintMoon, paintSky } from "./world"
 
 /** Атмосфера: с — за сколько она проходит ~63 % пути к палитре нового этапа; раз в сколько кадров
@@ -758,12 +759,13 @@ export class Weather extends System<"weather"> {
   private seaFrame(): void {
     const m = this.sea
     if (!m) return
-    const s = spot.value
+    // в прологе блики идут за лучом пролога, а не за пятном игрока (#166)
+    const s = beamAt()
     const w = weather.value
     // на рассвете луч гаснет (`beam.ts`) — гаснут и блики
     this.seaLit += ((daylight.value ? 0 : beamBright(lamp.value)) - this.seaLit) * 0.08
     const lit = this.seaLit
-    m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit])
+    m.set("beam", [s.x, s.z, beamRadius(lamp.value, glass.value), lit * s.power])
     m.set("moon", [MOON_AT[0], MOON_AT[1], MOON_AT[2], Math.max(0, Math.min(1, this.atm.moonShow))])
     m.set("misc", [w.wind, Math.max(0, Math.min(1, this.flashNow)), w.fog, w.rain])
     // рассвет — как палитра, за `ATMOS_EASE` с; новая ночь — сразу 0 (атмосфера тоже прыгает в «тихо»)
@@ -887,7 +889,7 @@ export class Weather extends System<"weather"> {
     }
     // столб в луче идёт за пятном; ящик — радиус «в луче», сверху с запасом на снос ветром
     if (k > 0) {
-      const s = spot.value
+      const s = beamAt()
       V3[0] = s.x - RAIN.windX * wk * 0.3
       V3[1] = 0
       V3[2] = s.z

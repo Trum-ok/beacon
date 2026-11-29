@@ -8,8 +8,9 @@
 import { clock } from "../core/clock"
 import { beamRadius } from "../core/controls"
 import { bus, evt, type Stage } from "../core/events"
-import { daylight, glass, lamp, phase, spot, stage } from "../core/state"
+import { daylight, glass, lamp, phase, stage } from "../core/state"
 import { rng } from "./bay"
+import { beamAt } from "./beam"
 import { PERCH } from "./world"
 
 /** Параметры стайки. */
@@ -315,7 +316,7 @@ export class Gulls extends System<"gulls"> {
     const dt = this.acc
     this.acc = 0
     this.t += dt
-    const sp = spot.value
+    const sp = beamAt()
     const litR = daylight.value ? 0 : beamRadius(lamp.value, glass.value) * GULLS.litRadius
     this.schedulePerch()
     for (let i = 0; i < this.gulls.length; i++) {

@@ -6,6 +6,7 @@ import { BAY, HARBOR, ROCKS, beamRadius } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { daylight, flash, glass, lamp, nightTime, seed, spot, weather } from "../core/state"
 import { waveAt, type WavePoint } from "../core/wave"
+import { beamOverride } from "./beam"
 import { shoreZ } from "./nearshore"
 import { type Crest, SURF, type Surf, crestHit, crestState, surfGap, surfOf } from "./surf"
 import { waveTime } from "./weather"
@@ -620,7 +621,8 @@ export class Bay extends System<"bay"> {
         v.foam.position = [v.rock.x, wy + 0.25, v.rock.z]
       }
       if (revealLeft[i] > 0) revealLeft[i] -= Math.min(dt, 0.1)
-      const inBeam = Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
+      // в прологе у него своя скала: пятно игрока скалы залива не высвечивает (#166)
+      const inBeam = !beamOverride.on && Math.hypot(v.rock.x - s.x, v.rock.z - s.z) < R + v.rock.r
       // утром скалы видны и без луча
       const want = inBeam || revealLeft[i] > 0 || daylight.value ? 1 : 0
       v.shown += (want - v.shown) * (want > v.shown ? kUp : kDown)
