@@ -147,6 +147,35 @@ def main() -> None:
             out.append([round(acc[j] / wsum, 3) for j in range(2)])
         return out
 
+    def arrows(ph: list) -> list:
+        """Одна стрелка на кадр — куда телефон движется сейчас (0 влево, 1 вправо, 2 к горизонту, 3 к себе),
+        с гистерезисом: зажигается от 0,05°/кадр, держится до 0,02°/кадр и не меньше 15 кадров; новое
+        направление — если держится 6 кадров. Прозрачность каждой — плавно, 1/8 за кадр.
+        Ответ — [[α влево, α вправо, α вверх, α вниз], …]."""
+        n = len(ph)
+        at = lambda i: ph[min(n - 1, max(0, i))] or [0.0, 0.0]
+        cur, held, cand, cand_n = None, 0, None, 0
+        alpha = [0.0] * 4
+        out = []
+        for i in range(n):
+            d = [(at(i + 8)[j] - at(i - 8)[j]) / 16 for j in range(2)]
+            sp = [-d[0], d[0], d[1], -d[1]]
+            best = max(range(4), key=lambda k: sp[k])
+            want = best if sp[best] >= 0.05 else None
+            if cur is not None and sp[cur] >= 0.02 and (want is None or want == cur):
+                want = cur
+            held += 1
+            if want != cur:
+                cand_n = cand_n + 1 if want == cand else 1
+                cand = want
+                if cand_n >= 6 and (held >= 15 or cur is None):
+                    cur, held, cand_n = want, 0, 0
+            else:
+                cand_n = 0
+            alpha = [min(1.0, a + 0.125) if k == cur else max(0.0, a - 0.125) for k, a in enumerate(alpha)]
+            out.append([round(a, 3) for a in alpha])
+        return out
+
     def take(files: list[str], length: int, speed: float = 1.0) -> list[str]:
         return [files[min(len(files) - 1, int(i * speed * RATE / FPS))] for i in range(length)]
 
@@ -345,6 +374,9 @@ def main() -> None:
     # подложка: музыка темы от объяснения до конца
     loops.append({"from": music0, "to": at, "file": snd("music-theme"), "volume": 0.45, "fade": 30})
 
+    for sg in segs:  # стрелки телефона — по сглаженному наклону сегмента
+        if sg.get("phone"):
+            sg["arrows"] = arrows(sg["phone"])
     plan = {"fps": FPS, "width": W, "height": H, "segs": segs, "once": once, "loops": loops, "titles": titles}
     (build / "src/plan.json").write_text(json.dumps(plan, ensure_ascii=False))
     print(f"plan.json: {len(segs)} сцен, {at / FPS:.1f} с; звуков {len(once)}, петель {len(loops)}, титров {len(titles)}; итог ночи {sv} из {of}")
