@@ -176,6 +176,19 @@ const v3 = (o: [number, number, number], x: number, y: number, z: number): [numb
  *  До старта ночи луч на игру не влияет: `spot` не трогается. */
 export const beamOverride = { on: false, x: 0, z: 0, power: 0 }
 
+const AT = { x: 0, z: 0, power: 1 }
+/** Где луч светит на самом деле и с какой силой 0…1: в прологе — `beamOverride`, иначе `spot` (сила 1;
+ *  рассвет и завод каждый учитывает сам). Читать вместо `spot` всем, кто откликается на свет (блики воды,
+ *  скалы, чайки): `spot` в прологе ходит за наклоном телефона, и по нему гулял второй «луч» (#166).
+ *  Возвращает общий объект — не хранить. */
+export const beamAt = (): { x: number; z: number; power: number } => {
+  const s = beamOverride.on ? beamOverride : spot.value
+  AT.x = s.x
+  AT.z = s.z
+  AT.power = beamOverride.on ? beamOverride.power : 1
+  return AT
+}
+
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
 /** Рисует луч и пятно по `spot` и `lamp` — только читает их
@@ -275,7 +288,7 @@ export class Beam extends System<"beam"> {
 
   /** Конус, прожектор и пятно — к текущему `spot`, радиус и яркость — от `lamp`. */
   private place(): void {
-    const s = beamOverride.on ? beamOverride : spot.value
+    const s = beamAt()
     const p = this.pulse
     const R = beamRadius(lamp.value, glass.value) * (1 + LIGHT.pulseWide * p)
     // залитое стекло: «в луче» короче (R), но видимый конус шире и мягче — свет рассеян
