@@ -49,6 +49,12 @@ const BOAT = {
   callJitter: 7,
   /** м/с — ход в гавани (сам, без луча) и шлюпки после крушения. */
   harborSpeed: 2.2,
+  /** Стоящий у причала покачивается на швартовах (вода в гавани почти гладкая — иначе стоит мёртво):
+   *  крен и дифферент, °, осадка, м, частота, рад/с; у каждой лодки своя фаза. */
+  mooredRoll: 3.2,
+  mooredPitch: 1.4,
+  mooredBob: 0.07,
+  mooredRate: 1.3,
   /** Шлюпка — фон («все целы»), не задача: на луч не отвечает, быстро уходит в гавань. */
   lifeboatSpeed: 2.6,
   /** с — сколько тонет разбитый. */
@@ -1853,10 +1859,6 @@ export class Ships extends System<"ships"> {
       pitch += 18 * k
       y -= 3.4 * k * k
     }
-    // место занял новый: тонет в тени причала и гаснет
-    const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
-    r.node.position = v3(px, y - 0.8 * fade, pz)
-    r.node.eulerAngles = v3(pitch, deg(b.gh), roll)
     // корпус — одного размера на всём заливе (перспектива сама делает дальний мельче); у ворот — уже к
     // размеру у причала (внутрь входит маленькой — не налезает на стоящих у молов)
     const B = BODY[b.info.kind]
@@ -1869,7 +1871,17 @@ export class Ships extends System<"ships"> {
       const c = this.berthCenter(b.berth, B.length * B.dockSize)
       const gone = b.berthFrom - Math.hypot(c.x - b.x, c.z - b.z)
       inK = Math.max(0, Math.min(1, gone / Math.min(b.berthFrom, GATE_RADIUS)))
+      // на швартовах: качка нарастает по мере подхода к месту; фаза — от id, кадр в кадр при том же сиде
+      const ph = b.info.id * 2.39
+      const w = this.t * BOAT.mooredRate
+      roll += inK * BOAT.mooredRoll * Math.sin(w + ph)
+      pitch += inK * BOAT.mooredPitch * Math.sin(w * 0.73 + ph * 1.7)
+      y += inK * BOAT.mooredBob * Math.sin(w * 1.21 + ph * 0.6)
     }
+    // место занял новый: тонет в тени причала и гаснет
+    const fade = st === "docked" ? Math.min(1, b.leave / BOAT.leave) : 0
+    r.node.position = v3(px, y - 0.8 * fade, pz)
+    r.node.eulerAngles = v3(pitch, deg(b.gh), roll)
     // только что из-за горизонта — проступает из дымки (`ARRIVE.show`)
     const sk = Math.min(1, arrive / ARRIVE.show)
     const grow = 0.05 + 0.95 * sk * sk * (3 - 2 * sk)
