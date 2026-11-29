@@ -21,16 +21,20 @@ const MOLE_HALF = HARBOR.width / 2 + 0.8
 const MOLE_W = 0.8
 
 /** Лодка гавани: модель, где стоит (x, z), курс (°, нос модели — +z), масштаб; `moored` — на воде у мола
- *  (качается, на рассвете уходит в море), иначе вытащена на берег (крен `heel`°). */
-type BoatSpot = { model: "fishing" | "row"; x: number; z: number; yaw: number; scale: number; moored: boolean; heel: number }
+ *  (качается, на рассвете уходит в море), иначе вытащена на берег (крен `heel`°). `away` — м вбок по x,
+ *  на которые лодка на рассвете сначала отворачивает, прежде чем идти в море (0 — прямо в море). */
+type BoatSpot = { model: "fishing" | "row"; x: number; z: number; yaw: number; scale: number; moored: boolean; heel: number; away: number }
 
 /** Лодка 1,7 × 3,7 м (×`scale`); у наружных боков молов, носом в море — не в бассейне гавани (места
- *  спасённых — `ships.ts` `DOCK_SLOTS`) и не в воротах; шлюпка — на гальке у причала справа. */
+ *  спасённых — `ships.ts` `DOCK_SLOTS`) и не в воротах; шлюпка — на гальке у причала справа.
+ *  Правая стоит за наружным причалом `ships.ts` `OUTER` mole-right (корабль там — прямо по её курсу в море):
+ *  на рассвете она сперва отворачивает от мола (`away`), иначе прошла бы сквозь спасённого. Левая уходит
+ *  прямо: её сосед на mole-left — борт о борт снаружи, с зазором ~1 м. */
 const BOATS: BoatSpot[] = [
-  { model: "fishing", x: HARBOR.x - MOLE_HALF - MOLE_W - 2.1, z: HARBOR.z + 3.1, yaw: 176, scale: 1, moored: true, heel: 0 },
-  { model: "fishing", x: HARBOR.x + MOLE_HALF + MOLE_W + 1.9, z: HARBOR.z + 5.4, yaw: 186, scale: 1, moored: true, heel: 0 },
-  { model: "row", x: HARBOR.x + HARBOR.width / 2 + 5.4, z: SHORE.z + 0.9, yaw: 72, scale: 1.5, moored: false, heel: 16 },
-  { model: "fishing", x: HARBOR.x - HARBOR.width / 2 - 10, z: SHORE.z + 0.3, yaw: -82, scale: 0.9, moored: false, heel: -14 },
+  { model: "fishing", x: HARBOR.x - MOLE_HALF - MOLE_W - 2.1, z: HARBOR.z + 3.1, yaw: 176, scale: 1, moored: true, heel: 0, away: 0 },
+  { model: "fishing", x: HARBOR.x + MOLE_HALF + MOLE_W + 1.9, z: HARBOR.z + 5.4, yaw: 186, scale: 1, moored: true, heel: 0, away: 3.2 },
+  { model: "row", x: HARBOR.x + HARBOR.width / 2 + 5.4, z: SHORE.z + 0.9, yaw: 72, scale: 1.5, moored: false, heel: 16, away: 0 },
+  { model: "fishing", x: HARBOR.x - HARBOR.width / 2 - 10, z: SHORE.z + 0.3, yaw: -82, scale: 0.9, moored: false, heel: -14, away: 0 },
 ]
 
 /** Пришвартованные — темнее и холоднее кораблей игрока, без ходовых огней; на мачте тусклый фонарь. */
@@ -45,7 +49,53 @@ const BOAT_LOOK = {
   dissolve: 4,
   /** с — задержка второй лодки (уходят не разом). */
   leaveGap: 2.5,
+  /** с — за столько нос доворачивает со стоянки на курс пути (на старте лодка едва движется). */
+  leaveTurn: 2,
 }
+
+/** Путь ухода на рассвете: отворот на `away` м вбок (кривая Безье — почти поперёк, потом к морю), дальше
+ *  прямо в море (−z). Точки с накопленной длиной — позиция по пройденным метрам без перекоса скорости. */
+type LeavePath = { x: number[]; z: number[]; d: number[] }
+
+const leavePath = (s: BoatSpot): LeavePath => {
+  const p: LeavePath = { x: [s.x], z: [s.z], d: [0] }
+  if (s.away === 0) return p
+  // P0 = стоянка; P1 — почти вбок; P2, P3 — уже на новой линии, нос в море
+  const ax = [0, 0.7, 1, 1], az = [0, -0.3, -1.5, -4]
+  const N = 24
+  for (let i = 1; i <= N; i++) {
+    const t = i / N, u = 1 - t
+    const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+    const x = s.x + s.away * (w[1] * ax[1] + w[2] * ax[2] + w[3] * ax[3])
+    const z = s.z + w[1] * az[1] + w[2] * az[2] + w[3] * az[3]
+    const k = p.x.length - 1
+    p.d.push(p.d[k] + Math.hypot(x - p.x[k], z - p.z[k]))
+    p.x.push(x)
+    p.z.push(z)
+  }
+  return p
+}
+
+/** Точка пути через `d` м и курс там (°, как `yaw`: нос модели +z); за концом кривой — прямо к морю. */
+const alongPath = (p: LeavePath, d: number, out: { x: number; z: number; yaw: number }): void => {
+  const n = p.d.length - 1
+  if (d >= p.d[n]) {
+    out.x = p.x[n]
+    out.z = p.z[n] - (d - p.d[n])
+    out.yaw = 180
+    return
+  }
+  let i = 1
+  while (p.d[i] < d) i++
+  const k = (d - p.d[i - 1]) / (p.d[i] - p.d[i - 1])
+  const dx = p.x[i] - p.x[i - 1], dz = p.z[i] - p.z[i - 1]
+  out.x = p.x[i - 1] + dx * k
+  out.z = p.z[i - 1] + dz * k
+  out.yaw = deg(Math.atan2(dx, dz))
+}
+
+/** Позиция ухода на кадр — один объект. */
+const at = { x: 0, z: 0, yaw: 0 }
 
 /** Огни фарватера: пары буёв от ворот в море, сбоку от линии подхода (красный слева, зелёный справа —
  *  как фонари входа `bay.ts`). `dx` — от оси ворот, `dz` — от ворот в море (−z). */
@@ -142,7 +192,7 @@ const haloTexture = (): Texture => {
   return Texture.fromPixels(N, N, px)
 }
 
-type BoatView = { spot: BoatSpot; node: Node; lamp: Mesh | null; leaveAt: number }
+type BoatView = { spot: BoatSpot; node: Node; lamp: Mesh | null; leaveAt: number; path: LeavePath }
 type BuoyView = { x: number; z: number; node: Node; light: Mesh; halo: Mesh; mat: Material; color: number[]; pair: number; key: number }
 type NetStrip = { mesh: Mesh; x: number; topY: number; len: number; phase: number }
 
@@ -191,7 +241,7 @@ export class HarborLife extends System<"harbor-life"> {
         if (spot.model === "fishing") for (const p of modelParts(m)) p.setMaterial(hull)
         node.add(m)
       })
-      this.boats.push({ spot, node, lamp, leaveAt: i * BOAT_LOOK.leaveGap })
+      this.boats.push({ spot, node, lamp, leaveAt: i * BOAT_LOOK.leaveGap, path: leavePath(spot) })
     })
   }
 
@@ -294,14 +344,23 @@ export class HarborLife extends System<"harbor-life"> {
         b.node.eulerAngles = [2, s.yaw, s.heel]
         continue
       }
+      let x = s.x
       let z = s.z
+      let yaw = s.yaw
       let sink = 0
       let sc = s.scale
       if (this.dawnT >= 0) {
         const lt = Math.max(0, this.dawnT - b.leaveAt)
-        // трогается медленно, потом ровный ход
+        // трогается медленно, потом ровный ход; по своему пути — мимо спасённых у наружных причалов
         const run = lt < 3 ? (lt * lt) / 6 : lt - 1.5
-        z = s.z - BOAT_LOOK.leaveSpeed * run
+        alongPath(b.path, BOAT_LOOK.leaveSpeed * run, at)
+        x = at.x
+        z = at.z
+        const turn = Math.min(1, lt / BOAT_LOOK.leaveTurn)
+        let dy = at.yaw - s.yaw
+        while (dy > 180) dy -= 360
+        while (dy < -180) dy += 360
+        yaw = s.yaw + dy * turn * turn * (3 - 2 * turn)
         const d = Math.max(0, Math.min(1, (lt - BOAT_LOOK.leaveFor) / BOAT_LOOK.dissolve))
         sink = 1.2 * d
         sc = s.scale * (1 - 0.7 * d)
@@ -309,9 +368,9 @@ export class HarborLife extends System<"harbor-life"> {
         b.node.visible = d < 1
         if (d >= 1) continue
       }
-      waveAt(s.x, z, tw, wind, wp)
-      b.node.position = [s.x, wp.y - 0.05 - sink, z]
-      b.node.eulerAngles = [deg(wp.pitch), s.yaw, deg(wp.roll)]
+      waveAt(x, z, tw, wind, wp)
+      b.node.position = [x, wp.y - 0.05 - sink, z]
+      b.node.eulerAngles = [deg(wp.pitch), yaw, deg(wp.roll)]
       b.node.scale = sc
     }
     // огни фарватера: вспышка бежит от дальней пары к воротам; туман гасит до тусклого, рассвет — совсем
