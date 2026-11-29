@@ -143,15 +143,35 @@ class Canvas4 {
   }
 }
 
+/** Шторм (правка 29.11: стекло в шторм было легко не замечать): доля шторма — по `weather.wind`
+ *  от `from` (дождь, 0,45) до 1. В шторм заливает ещё × `fill` (полное стекло с чистого — за ~11 с, `wet` —
+ *  за ~5 с после протирки), поверх обычного слоя — `glass-storm`: матовая дымка гуще и светлее, вдвое больше
+ *  потёков и капель, альфа до `alpha` × `glass`. Протёртые полосы в шторм держатся дольше (`refillRain`
+ *  × (1 − `refillCut`)), «тряпка» ярче × `rag` — смахнул, и залив виден, пока снова не зальёт. */
+const STORM = {
+  from: 0.45,
+  fill: 2.4,
+  alpha: 0.85,
+  rag: 1.6,
+  refillCut: 0.6,
+  haze: { color: [150, 174, 224], base: 0.24, low: 0.16, max: 0.45 },
+}
+
+type Haze = { color: number[]; base: number; low: number; max: number }
+type WetOpts = { seed: number; haze: Haze; runs: number; runLen: number; runW: number; drops: number; dropR: number }
+const WET: WetOpts = { seed: 9001, haze: HAZE, runs: 16, runLen: 90, runW: 0.5, drops: 700, dropR: 2.3 }
+const WET_STORM: WetOpts = { seed: 9003, haze: STORM.haze, runs: 40, runLen: 170, runW: 0.9, drops: 1300, dropR: 3 }
+
 /** Залитое стекло: дымка (гуще к подоконнику), капли и потёки — дорожки в дымке. Сид фиксирован. */
-const wetTexture = (): Texture => {
-  const rnd = rng(9001)
+const wetTexture = (o: WetOpts): Texture => {
+  const HAZE = o.haze
+  const rnd = rng(o.seed)
   const cv = new Canvas4()
   // потёки: сначала решаем, где бегут, — вдоль них дымка смыта
   const runs: { x: number; top: number; len: number; w: number; ph: number }[] = []
-  for (let n = 0; n < 16; n++) {
-    const len = 24 + rnd() * 90
-    runs.push({ x: rnd() * TW, top: 30 + rnd() * (TH - 10), len, w: 0.55 + rnd() * 0.5, ph: rnd() * 6.28 })
+  for (let n = 0; n < o.runs; n++) {
+    const len = 24 + rnd() * o.runLen
+    runs.push({ x: rnd() * TW, top: 30 + rnd() * (TH - 10), len, w: 0.55 + rnd() * o.runW, ph: rnd() * 6.28 })
   }
   const wob = (r: (typeof runs)[0], j: number): number => r.x + 1.4 * Math.sin(j * 0.07 + r.ph) + 0.6 * Math.sin(j * 0.19 + r.ph * 2)
   // дымка: крупные пятна низкой частоты, гуще к низу. Синяя и редкая (`HAZE`): светло-серая во всё окно
@@ -185,7 +205,7 @@ const wetTexture = (): Texture => {
     cv.drop(wob(r, r.top - r.len), r.top - r.len, r.w * 1.8 + 1.1)
   }
   // капли: много мелких, немного крупных
-  for (let n = 0; n < 700; n++) cv.drop(rnd() * TW, rnd() * TH, 0.7 + 2.3 * Math.pow(rnd(), 2.4), 0.9)
+  for (let n = 0; n < o.drops; n++) cv.drop(rnd() * TW, rnd() * TH, 0.7 + o.dropR * Math.pow(rnd(), 2.4), 0.9)
   return cv.texture()
 }
 
@@ -225,7 +245,10 @@ const v3 = (x: number, y: number, z: number): [number, number, number] => {
 
 const hex2 = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
 
-type Strip = { wet: Mesh; drops: Mesh; s: number; clear: number; key: number }
+type Strip = { wet: Mesh; drops: Mesh; storm: Mesh; s: number; clear: number; key: number }
+
+/** Доля шторма 0…1 по ветру (дождь — 0, шторм — 1). */
+const stormK = (wind: number): number => Math.max(0, Math.min(1, (wind - STORM.from) / (1 - STORM.from)))
 
 export class Glass extends System<"glass"> {
   static after = [Clock]
@@ -240,7 +263,8 @@ export class Glass extends System<"glass"> {
 
   protected onAttach(): void {
     const scene = this.scene
-    const wet = wetTexture()
+    const wet = wetTexture(WET)
+    const stormy = wetTexture(WET_STORM)
     const drops = dropsTexture()
     for (let i = 0; i < STRIPS; i++) {
       const s0 = (TOTAL * i) / STRIPS, s1 = (TOTAL * (i + 1)) / STRIPS
@@ -255,7 +279,14 @@ export class Glass extends System<"glass"> {
         m.visible = false
         return m
       }
-      this.strips.push({ wet: mk("glass-wet", wet), drops: mk("glass-drops", drops), s: (s0 + s1) / 2, clear: 0, key: -1 })
+      this.strips.push({
+        wet: mk("glass-wet", wet),
+        drops: mk("glass-drops", drops),
+        storm: mk("glass-storm", stormy),
+        s: (s0 + s1) / 2,
+        clear: 0,
+        key: -1,
+      })
     }
     this.rag = Mesh.from(quad(Y1 - Y0), {
       name: "glass-wipe",
@@ -264,7 +295,7 @@ export class Glass extends System<"glass"> {
       renderPriority: 7,
     })
     this.rag.visible = false
-    scene.add(...this.strips.flatMap((s) => [s.wet, s.drops]), this.rag)
+    scene.add(...this.strips.flatMap((s) => [s.wet, s.storm, s.drops]), this.rag)
 
     bus.on("night", () => {
       glass.value = 0
@@ -300,8 +331,9 @@ export class Glass extends System<"glass"> {
     const dt = clock.dt
     const ph = phase.value
     const w = weather.value
+    const st = stormK(w.wind)
     if (ph === "night" && stage.value !== "dawn") {
-      const boost = 1 + (GLASS.stormBoost - 1) * Math.max(0, Math.min(1, w.wind))
+      const boost = (1 + (GLASS.stormBoost - 1) * Math.max(0, Math.min(1, w.wind))) * (1 + (STORM.fill - 1) * st)
       this.set(glass.value + dt * GLASS.fillRate * w.rain * boost)
     } else if (ph !== "paused" && glass.value > 0) this.set(glass.value - dt * LOOK.dry)
     if (ph === "paused") return
@@ -322,7 +354,8 @@ export class Glass extends System<"glass"> {
         const fade = Math.sin(Math.PI * Math.min(1, this.sweep))
         const wet = LOOK.wipeDry + (1 - LOOK.wipeDry) * Math.min(1, glass.value * 1.5)
         // цвет — только при смене байта альфы (строка и uniform на кадр иначе)
-        const ra = Math.max(0, Math.min(255, Math.round(255 * LOOK.wipeAlpha * wet * (0.35 + fade * 0.65))))
+        const boost = 1 + (STORM.rag - 1) * st
+        const ra = Math.max(0, Math.min(255, Math.round(255 * LOOK.wipeAlpha * boost * wet * (0.35 + fade * 0.65))))
         if (ra !== this.ragKey) {
           this.ragKey = ra
           this.rag.material.color = "#ffffff" + hex2(ra)
@@ -332,7 +365,8 @@ export class Glass extends System<"glass"> {
     const ragOn = this.sweep >= 0 && ph === "night"
     if (this.rag.visible !== ragOn) this.rag.visible = ragOn
 
-    const refill = LOOK.refill + LOOK.refillRain * w.rain
+    // в шторм протёртая полоса держится ~2 с (а не 1): отклик маха заметен, хотя `glass` растёт быстрее
+    const refill = LOOK.refill + LOOK.refillRain * w.rain * (1 - STORM.refillCut * st)
     const g = glass.value
     const breathe = 0.5 + 0.5 * Math.sin((2 * Math.PI * this.time) / LOOK.dropsPeriod)
     // на рассвете камера вылетает из фонарной (`finale.ts`) — слой стекла висел бы в воздухе
@@ -340,15 +374,20 @@ export class Glass extends System<"glass"> {
     for (const s of this.strips) {
       if (s.clear > 0 && this.sweep < 0) s.clear = Math.max(0, s.clear - dt * refill)
       const a = show ? g * (1 - s.clear) : 0
-      const key = Math.round(a * 100) * 100 + Math.round(breathe * 20)
+      const sq = Math.round(st * 20)
+      const key = Math.round(a * 100) * 10000 + sq * 100 + Math.round(breathe * 20)
       if (key === s.key) continue
       s.key = key
       const qa = Math.round(a * 100) / 100
       const on = qa > 0.005
       if (s.wet.visible !== on) s.wet.visible = on
       if (s.drops.visible !== on) s.drops.visible = on
+      const sa = qa * STORM.alpha * (sq / 20)
+      const stormOn = on && sa > 0.01
+      if (s.storm.visible !== stormOn) s.storm.visible = stormOn
       if (!on) continue
       s.wet.material.color = "#ffffff" + hex2(255 * qa)
+      if (stormOn) s.storm.material.color = "#ffffff" + hex2(255 * Math.min(1, sa))
       s.drops.material.color = "#ffffff" + hex2(255 * qa * (0.25 + 0.75 * (Math.round(breathe * 20) / 20)))
     }
   }
