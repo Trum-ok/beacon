@@ -4,6 +4,7 @@
 #   N…        номера задач — для готовой команды `gh dojo ready` в конце
 #   --3d      verify.sh --3d (менялась 3D-сцена)
 #   --dry-run ничего не меняет: fetch и план — что уйдёт в master, нужен ли rebase
+# verify пропускается, если полный прогон на этом же дереве уже зелёный (verify.sh --skip-if-green).
 # Пуш отклонён → один повтор (fetch, rebase, verify, push), потом стоп. Никогда --force.
 # `gh dojo ready` сам не вызывает — печатает команду.
 set -euo pipefail
@@ -49,7 +50,9 @@ rebase() {
 
 verify() {
   step "verify.sh${v3d[*]+ ${v3d[*]}}"
-  if ! bash .claude/skills/lecodes/scripts/verify.sh ${v3d[@]+"${v3d[@]}"}; then
+  # --skip-if-green: полный прогон на этом же дереве уже был зелёным (оркестратор на сведённом
+  # дереве, прошлый land.sh) — не повторять. После rebase дерево другое — прогон идёт.
+  if ! bash .claude/skills/lecodes/scripts/verify.sh --skip-if-green ${v3d[@]+"${v3d[@]}"}; then
     echo "✗ verify.sh красный — в master не пушу. Починить, закоммитить, запустить land.sh снова."
     exit 1
   fi

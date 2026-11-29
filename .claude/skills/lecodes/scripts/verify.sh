@@ -8,6 +8,10 @@
 #               по карте tests/areas.txt; ничего из src/ и tests/ не задето — только tsc
 #   --3d        скриншот через `render --desktop` (настоящие 3D-пиксели) вместо headless
 #   --no-png    без скриншота
+#   --skip-if-green  полный прогон уже был зелёным на этом же дереве — сразу выход 0 (land.sh)
+# Зелёный полный прогон (все flow + кадр) на чистом дереве пишет отметку в .lecodes/verify-green:
+# хеш дерева коммита + хост кадра (headless | desktop). Любая правка, rebase, новый файл — другое
+# дерево или грязный status, отметка не подходит. Отметка desktop годится и для запроса без --3d.
 # tsc и скриншот идут фоном, пока идут тесты. Выполняет все шаги, даже если какой-то упал; код
 # выхода ненулевой, если упал хоть один.
 # Скриншот — в tests/.shots/verify.png (шаблон lecodes init держит его в .gitignore).
@@ -20,15 +24,32 @@
 
 export LECODES_YES=1 NO_COLOR=1
 size="${VERIFY_SIZE:-844x390}"
-png=1; host=""; changed=0
+png=1; host=""; changed=0; skip_green=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-png) png=0; shift ;;
     --3d) host="--desktop"; shift ;;
     --changed) changed=1; shift ;;
+    --skip-if-green) skip_green=1; shift ;;
     *) break ;;
   esac
 done
+GREEN=.lecodes/verify-green
+# Ключ дерева: хеш дерева HEAD, если рабочее дерево чистое (и без неотслеживаемых); иначе пусто.
+green_key() {
+  [ -z "$(git status --porcelain 2>/dev/null)" ] || return 0
+  git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null
+}
+full_run=0
+[ $# = 0 ] && [ $changed = 0 ] && [ $png = 1 ] && full_run=1
+key0=""; [ $full_run = 1 ] && key0=$(green_key)
+if [ $skip_green = 1 ] && [ -n "$key0" ] && [ -f "$GREEN" ]; then
+  read -r gtree ghost < "$GREEN"
+  if [ "$gtree" = "$key0" ] && { [ -z "$host" ] || [ "$ghost" = desktop ]; }; then
+    echo "✓ полный verify уже зелёный на этом дереве (${key0:0:9}, кадр $ghost) — пропускаю"
+    echo "ВСЁ ЗЕЛЁНОЕ"; exit 0
+  fi
+fi
 # Flow, которым нужен бэкенд (*.server.ts): делят .lecodes/test-db — только в одном процессе.
 # Шаблоны имён: flow с серверными вызовами называть по ним (dawn-* — записки на рассвете).
 SERVER_FLOWS="dawn*"
@@ -263,5 +284,12 @@ if [ $png = 1 ]; then
 fi
 
 [ ${#ok[@]} -gt 0 ] && printf '✓ %s\n' "${ok[@]}"
-if [ $fail = 0 ]; then echo "ВСЁ ЗЕЛЁНОЕ"; else echo; echo "ЕСТЬ ОШИБКИ"; fi
+if [ $fail = 0 ]; then
+  # Отметка — только если дерево за прогон не менялось.
+  if [ -n "$key0" ] && [ "$(green_key)" = "$key0" ]; then
+    kind=headless; [ -n "$host" ] && kind=desktop
+    echo "$key0 $kind" > "$GREEN"
+  fi
+  echo "ВСЁ ЗЕЛЁНОЕ"
+else rm -f "$GREEN"; echo; echo "ЕСТЬ ОШИБКИ"; fi
 exit $fail
