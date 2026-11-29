@@ -100,6 +100,7 @@ export const startNight = (nightSeed?: number): void => {
   const ang = (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.6
   currentDir = { x: Math.cos(ang), z: Math.sin(ang) }
 
+  leaving = false
   seed.value = s
   report.value = null
   nightTime.value = 0
@@ -115,6 +116,18 @@ export const startNight = (nightSeed?: number): void => {
   evt("stage", "calm")
   bus.emit("stage", "calm")
   bus.emit("recenter")
+}
+
+/** «Ещё ночь» уже нажата — пролёт к фонарю идёт, повторное касание не считается. */
+let leaving = false
+
+/** «Ещё ночь» на рассвете (`ui/dawn.ts`): не сразу ночь, а пролёт с пейзажа обратно в фонарную комнату
+ *  (`scene/finale.ts`), который в конце сам зовёт `startNight()`. Только из `phase` = `dawn`, один раз. */
+export const againNight = (): void => {
+  if (phase.value !== "dawn" || leaving) return
+  leaving = true
+  evt("again")
+  bus.emit("again")
 }
 
 /** «Продолжить» после паузы: ночь идёт дальше, ноль наклона — с текущей позы. Зовёт HUD (`ui/hud.ts`). */

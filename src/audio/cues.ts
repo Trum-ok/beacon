@@ -98,6 +98,7 @@ export const installCues = (): void => {
   bus.on("reply", () => sound.once("flash"))
   bus.on("warn", () => sound.once("horn-warn"))
   bus.on("gull", () => sound.once("gull"))
+  bus.on("again", () => sound.once("gull", { volume: 0.6 })) // «Ещё ночь» — чайка провожает пролёт к фонарю
   // пролог вступления (#125): на палубе — ветер громче, луч нашёл — лодка гудит в ответ, чайка кричит;
   // в фонарной комнате ветер снова от погоды
   bus.on("intro", (beat) => {

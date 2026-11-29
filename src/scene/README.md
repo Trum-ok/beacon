@@ -184,8 +184,12 @@
   половине кадра (x > 450 из 844; левую занимает итог `ui/dawn.ts`), за башней
   справа — солнце `finale-sun` с ореолом `finale-sun-glow` у горизонта. Берег — `shore.ts` в цветах
   рассвета (`DAWN_SHORE`). Сел — `[evt] finale land` и событие `landscape`; дальше камера ~40 с едва
-  плывёт к `DRIFT`. На `night` («Ещё ночь», и во время пролёта) — камера на план `CAMERA`, берег и
-  солнце убраны (`[evt] finale off`). Лог `[evt] finale fly ms=…`.
+  плывёт к `DRIFT`. На `again` («Ещё ночь») — обратный пролёт `BACK` (3 с, `[evt] finale back ms=3000`): с
+  текущего кадра пейзажа над гаванью вверх к фонарю маяка; с 2,15 с кадр заливает тёплым светом огня
+  (`FLASH`, квад `finale-flash` перед камерой, как вход во вступлении), под полным светом — `startNight()`
+  (`[evt] finale enter`), свет гаснет за 0,55 с уже в фонарной комнате. На `night` — камера на план
+  `CAMERA`, берег и солнце убраны (`[evt] finale off`); «Новая ночь» из паузы и сценарий ввода — сразу, без
+  пролёта. Лог `[evt] finale fly ms=…`.
   Длинные тени рассвета (#173): на `dawn` солнце сцены пересоздаётся с тенями (`relight` из `world.ts`,
   `SUNLIGHT`: PCF `shadowsQuality: 1`, `shadowDistance` 90, один каскад) и за первые ~60 % пролёта
   поворачивается от лунного направления к низкому (~12°) солнцу справа-спереди пейзажа — тени домиков,
@@ -506,7 +510,9 @@ sheets=1` (на раме 5, остальные в пачке; повторное
 
 `finale` — ночь ×30 до рассвета: `finale fly` и счёт сразу, через ~8 с `finale land`, журнал и
 «Ещё ночь» (кадры `finale-fly`, `finale-landscape` — пейзаж смотреть `lecodes render --desktop --script
-tests/finale.flow.json --width 844 --height 390 --frames 1`), «Ещё ночь» → `finale off` и новая ночь;
+tests/finale.flow.json --width 844 --height 390 --frames 1`; на desktop ожидание `expect` не крутит кадры и
+загрузка дольше — ждать явными `frames`), «Ещё ночь» на ×1 → `finale back`, кадры пролёта `finale-back` и
+вспышки `finale-glare` → `finale enter` → `finale off` и новая ночь;
 `intro` — пролог: `intro play` → такты `lamp`, `found`, `rock`, `gull`, `perch`, `enter` (кадры `intro-dark/sweep/found/rock/gull/perch/enter.png`)
 → `intro end` → старт → касание → `night` → лодка пролога в гавани (`intro boat harbor`); рассвет → «Ещё ночь» без
 пролога. Пиксели — `lecodes render --desktop --script tests/intro.flow.json --width 844 --height 390 --frames 1`

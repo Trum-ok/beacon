@@ -4,10 +4,15 @@
 // свободным значением 0…1 на часах игры (`clock: "game"`) — на всех хостах и в headless кадр в кадр.
 // Солнце рассвета даёт длинные тёплые тени (`SUNLIGHT`): на старте пролёта солнце сцены пересоздаётся с
 // тенями (`relight`), «Ещё ночь» возвращает луну без них. Сел на пейзаж — событие `landscape` (итог
-// `ui/dawn.ts` проявляет журнал). «Ещё ночь» (`night`) — камера обратно на план `CAMERA`, берег и солнце убраны.
+// `ui/dawn.ts` проявляет журнал). «Ещё ночь» (`again`) — обратный пролёт (`BACK`): с пейзажа над гаванью к
+// фонарю маяка, огонь заливает кадр тёплым светом (как вход в комнату во вступлении, `scene/intro.ts`), под
+// полным светом — `startNight()`, камера на плане `CAMERA`, берег и солнце убраны, свет гаснет. Новая ночь
+// без пролёта («Новая ночь» из паузы, сценарий ввода) — сразу на план.
+import { LAMP } from "../core/controls"
 import { bus, evt } from "../core/events"
+import { startNight } from "../core/night"
 import { phase } from "../core/state"
-import { fly, shore, type Key, type Shore, type V3 } from "./shore"
+import { along, fly, shore, type Key, type Shore, type V3 } from "./shore"
 import { ATMOS, CAMERA, MOON_DIR, RENDER, hex, relight, setFov } from "./world"
 
 /** Пролёт до пейзажа, мс. */
@@ -45,6 +50,21 @@ const SUNLIGHT = { dir: [0.547, -0.208, -0.811] as V3, quality: 1 as const, dist
 /** Цвета берега на рассвете: трава острова — зелень пака (камень обрыва — `shore.ts`), подложка воды — вода рассвета. */
 const DAWN_SHORE = { headland: "#5f7a4a", sea: hex(ATMOS.dawn.water) }
 
+/** Обратный пролёт на «Ещё ночь», мс: от текущего кадра пейзажа (первый ключ) над гаванью вверх к фонарю
+ *  маяка — к концу камера у окна фонарной комнаты (дальше `TOWER.hideWithin` в `shore.ts`, башня видна). */
+const BACK = {
+  duration: 3000,
+  keys: [
+    { at: [-3, 10, -32], look: [LAMP.x, LAMP.y - 1, LAMP.z], fov: 46 }, // над гаванью, маяк впереди
+    { at: [-1.2, LAMP.y + 0.6, -7], look: [LAMP.x, LAMP.y + 0.3, LAMP.z], fov: 40 }, // у фонаря
+  ] as Key[],
+}
+
+/** Вспышка огня на конце обратного пролёта (мс от его начала): кадр заливает тёплым светом лампы (`rise`),
+ *  под полным светом — новая ночь и план `CAMERA`, потом свет гаснет за `fall` мс. Цвет — как у входа во
+ *  вступлении. */
+const FLASH = { rise: [2150, 2900], swap: 3000, fall: 550, color: "ffe4af" }
+
 /** Ход по времени: мягкий разгон, долгое торможение у пейзажа. */
 const ease = (k: number): number => (k < 0.25 ? (k * k) / 0.5 : 1 - (Math.pow(1 - k, 2) * 0.75) / 0.5625)
 
@@ -73,6 +93,14 @@ export class Finale extends System<"finale"> {
   private glow!: Mesh
   /** Солнце сейчас с тенями (рассвет). */
   private shadows = false
+  /** Где сейчас камера пролёта: путь и доля — с этого кадра начинается обратный пролёт. */
+  private at: { path: readonly Key[]; k: number } = { path: PATH, k: 1 }
+  /** Обратный пролёт и гаснущая вспышка. */
+  private back: Animation | null = null
+  private fade: Animation | null = null
+  /** Свет вспышки: квад прямо перед камерой, поверх всего. */
+  private flash!: Mesh
+  private flashQ = -1
 
   protected onAttach(): void {
     this.shore = shore(this.scene)
@@ -97,9 +125,18 @@ export class Finale extends System<"finale"> {
     this.glow.position = [0, 1, 2].map((i) => end[i] + (SUN.at[i] - end[i]) * back) as V3
     this.glow.lookAt(end, "z")
     this.glow.scale = [SUN.glow, SUN.glow, 1]
-    this.scene.add(this.sun, this.glow)
+    this.flash = Mesh.plane({
+      name: "finale-flash",
+      scale: 4,
+      material: Material.unlit({ color: "#00000000", transparent: true, depthTest: false, depthWrite: false, doubleSided: true }),
+      castShadows: false,
+      receiveShadows: false,
+    })
+    this.flash.visible = false
+    this.scene.add(this.sun, this.glow, this.flash)
     this.showSun(false)
     bus.on("dawn", () => this.start())
+    bus.on("again", () => this.home())
     bus.on("night", () => this.stop())
   }
 
@@ -133,6 +170,7 @@ export class Finale extends System<"finale"> {
 
   private pose(k: number): void {
     if (phase.value !== "dawn") return
+    this.at = { path: PATH, k }
     this.shore.follow(fly(this.scene.camera, PATH, k))
     const sun = Light.lastSun
     if (sun) {
@@ -150,7 +188,9 @@ export class Finale extends System<"finale"> {
     const path = [PATH[PATH.length - 1], DRIFT]
     this.drift = Timeline({ clock: "game" })
       .animate({ from: 0, to: 1, duration: DRIFT_MS, easing: "linear", onUpdate: (k: number) => {
-        if (phase.value === "dawn") fly(this.scene.camera, path, k * k * (3 - 2 * k))
+        if (phase.value !== "dawn") return
+        this.at = { path, k: k * k * (3 - 2 * k) }
+        fly(this.scene.camera, path, this.at.k)
       } })
       .play()
   }
@@ -158,12 +198,69 @@ export class Finale extends System<"finale"> {
   private cancel(): void {
     this.tl?.cancel()
     this.drift?.cancel()
-    this.tl = this.drift = null
+    this.back?.cancel()
+    this.tl = this.drift = this.back = null
+  }
+
+  /** «Ещё ночь»: с текущего кадра — к фонарю маяка, под вспышкой — новая ночь. */
+  private home(): void {
+    const { path, k } = this.at
+    const s = Math.max(0, Math.min(1, k)) * (path.length - 1)
+    const i = Math.min(path.length - 2, Math.floor(s))
+    const from: Key = {
+      at: along((j) => path[j].at, path.length, k),
+      look: along((j) => path[j].look, path.length, k),
+      fov: path[i].fov + (path[i + 1].fov - path[i].fov) * (s - i),
+    }
+    const keys = [from, ...BACK.keys]
+    this.cancel()
+    this.fade?.cancel()
+    evt("finale", "back", "ms=" + BACK.duration)
+    // плавный разгон и торможение у фонаря
+    const go = (t: number): number => t * t * (3 - 2 * t)
+    this.back = Timeline({ clock: "game" })
+      .animate({ from: 0, to: 1, duration: BACK.duration, easing: "linear", onUpdate: (t: number) => {
+        if (phase.value !== "dawn") return
+        this.shore.follow(fly(this.scene.camera, keys, go(t)))
+        const ms = t * BACK.duration
+        this.glare(Math.max(0, Math.min(1, (ms - FLASH.rise[0]) / (FLASH.rise[1] - FLASH.rise[0]))))
+      } })
+      .call(FLASH.swap, () => this.enter())
+      .play()
+  }
+
+  /** Под полным светом: новая ночь (камера на план — `stop`), свет гаснет. */
+  private enter(): void {
+    if (phase.value !== "dawn") return
+    startNight()
+    evt("finale", "enter")
+    this.glare(1)
+    this.fade = Timeline({ clock: "game" })
+      .animate({ from: 1, to: 0, duration: FLASH.fall, easing: "linear", onUpdate: (a: number) => this.glare(a * a) })
+      .call(FLASH.fall, () => this.glare(0))
+      .play()
+  }
+
+  /** Свет вспышки силой `a` 0…1 — квад в 0,3 м перед камерой; цвет перекрашиваем, только когда альфа сменилась. */
+  private glare(a: number): void {
+    const q = Math.round(Math.max(0, Math.min(1, a)) * 255)
+    const on = q > 0
+    if (this.flash.visible !== on) this.flash.visible = on
+    if (!on) return
+    const cam = this.scene.camera
+    const p = cam.position
+    const f = cam.forward
+    this.flash.position = [p.x + f.x * 0.3, p.y + f.y * 0.3, p.z + f.z * 0.3]
+    this.flash.lookAt([p.x, p.y, p.z], "z")
+    if (q !== this.flashQ) {
+      this.flashQ = q
+      this.flash.material.color = "#" + FLASH.color + q.toString(16).padStart(2, "0")
+    }
   }
 
   /** Новая ночь: камера на план, берег и солнце убраны. */
   private stop(): void {
-    if (!this.tl && !this.drift && !this.sun.visible) return
+    if (!this.tl && !this.drift && !this.back && !this.sun.visible) return
     this.cancel()
     this.light(false)
     this.shore.show(false)

@@ -2,16 +2,17 @@
 // стопка листов: обложка — журнал смотрителя, под ней записки капитанов (`dawnNotes`; пока их нет — заранее
 // написанная строка журнала). Записки — бумага разной формы (`ui/dawn-notes.ts`): судовой журнал из настоящих
 // событий корабля (`ui/shiplog.ts`), телеграмма, изредка рисунок юнги. Листают ярлыком «›» на краю стопки или
-// свайпом влево: лист уходит под низ стопки, `page`. Внизу — «Ещё ночь» → `startNight()` с новым сидом и тише
+// свайпом влево: лист уходит под низ стопки, `page`. Внизу — «Ещё ночь» (с луной, как «Новая ночь» в паузе) →
+// `againNight()`: итог гаснет, камера летит обратно к фонарю (`scene/finale.ts`), ночь — с новым сидом; и тише
 // «Записки на стену». Пока камера пролетает над заливом к пейзажу с маяком (`scene/finale.ts`), виден только
 // счёт (стопки, вуали и кнопок до того нет и в раскладке — `display`); села (`landscape`) и записки пришли —
 // слева разом проявляются тёплая вуаль, стопка и кнопки, правая половина — чистый пейзаж.
 import { bus, evt } from "../core/events"
-import { startNight } from "../core/night"
+import { againNight } from "../core/night"
 import { best, dawnNotes, phase, portrait, report } from "../core/state"
 import { firstSentences, formsOf, noteSheet } from "./dawn-notes"
 import { installShipLog } from "./shiplog"
-import { C, FONT, SIZE, TRACK, W, caps } from "./theme"
+import { C, FONT, ICON, SIZE, TRACK, W, caps } from "./theme"
 
 /** px — высота стопки (с краями нижних листов): в альбоме счёт + стопка + кнопки + отступы ≤ 390; в портрете — выше. */
 const STACK_H_WIDE = 230
@@ -36,6 +37,8 @@ const SHEET_SHADOW = "0 6px 16px rgba(70,45,20,0.28)"
 /** Журнал смотрителя на обложке — не длиннее (знаков, целыми фразами): 2–3 строки. */
 const COVER_CHARS = 120
 
+/** мс — за сколько итог гаснет на «Ещё ночь» (пролёт к фонарю — `scene/finale.ts`). */
+const AWAY_MS = 700
 /** мс — за сколько проявляется счёт (на `dawn`) и стопка с кнопками (на `landscape`). */
 const FADE_MS = 1400
 /** мс игры после посадки: столько стопка ждёт записки, дальше проявляется с заготовкой журнала. Записки
@@ -272,7 +275,12 @@ export const mountDawn = (scene: Scene): void => {
   ).style({ alignItems: "flex-end" })
 
   // ── кнопки: «Ещё ночь» — главная; на последнем листе — янтарная заливка и ореол (плюс вспышка в `turn`) ──
-  const again = UIButton(label("Ещё ночь", C.amberInk, SIZE.label))
+  const again = UIButton(
+    UIRow(
+      UIImage(ICON.moon).style({ width: 18, height: 18, tintColor: C.amberInk, objectFit: "fill", mr: 8 }),
+      label("Ещё ночь", C.amberInk, SIZE.label),
+    ).style({ alignItems: "center" }),
+  )
     .named("again")
     .style({
       ...inkButton(true),
@@ -280,7 +288,7 @@ export const mountDawn = (scene: Scene): void => {
       bgColor: () => (atLast() ? "rgba(242,184,75,0.62)" : "rgba(242,184,75,0.22)"),
       boxShadow: () => (atLast() ? "0 0 16px 4px rgba(242,184,75,0.75)" : "0 0 0px 0px rgba(242,184,75,0)"),
     })
-    .onClick(() => startNight())
+    .onClick(() => againNight())
 
   // «на стену» — тише главной: без рамки, записки ночи в фонарную комнату (`scene/notes-wall.ts` по событию
   // `pin`); видна, когда кто-то спасён; активна, когда записки пришли; после нажатия — «на стене»
@@ -365,6 +373,12 @@ export const mountDawn = (scene: Scene): void => {
   const graceOver = signal(false)
   let revealed = false
   const grace = Timeline({ clock: "game" }).call(NOTES_GRACE_MS, () => { graceOver.value = true })
+  // «Ещё ночь»: итог гаснет, пока камера летит к фонарю — к вспышке экран уже чистый
+  const hide = Timeline({ clock: "game" }).add(panel, { opacity: [1, 0], duration: AWAY_MS })
+  bus.on("again", () => {
+    again.animateTo({ transform: ["scale(1)", "scale(1.08)", "scale(1)"], duration: 300, easing: "outBack" })
+    hide.play()
+  })
   // рекорд до ночи: `core/night.ts` пишет новый `best` раньше события `dawn`
   let bestBefore = best.value
   bus.on("night", () => { bestBefore = best.value })
@@ -380,6 +394,8 @@ export const mountDawn = (scene: Scene): void => {
     shown.value = false
     grace.cancel()
     showRest.cancel()
+    hide.cancel()
+    panel.style.opacity = 1
     for (const x of [after, veil]) x.style.opacity = 0
     showScore.play()
   })
