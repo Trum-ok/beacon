@@ -160,11 +160,15 @@ const BOAT_COLORS = {
   orange: "#e07a2e",
   rubber: "#1d1f21",
   metal: "#8a8f96",
+  seam: "#223a54",
+  brass: "#c9a35a",
 }
 
 /** Детальная рыбацкая лодка: корпус лофтом (развал бортов, седловатость, острый форштевень, транец), полоса
  *  у ватерлинии и привальный брус, палуба с досками, рубка с тёплыми окнами, мачта с реей и вантами, леера
- *  на баке, сетевой барабан и ящики на корме, кранцы и спасательный круг. Возвращает узел и фонарь мачты. */
+ *  на баке, сетевой барабан и ящики на корме, кранцы и спасательный круг; мелочь крупного плана — пояса
+ *  обшивки, иллюминаторы, рамы окон, ходовые и топовый огни, вымпел, трап на рубку, табличка на транце, буи с
+ *  флажками на корме, якоря у форштевня. Возвращает узел и фонарь мачты. */
 export const heroBoat = (): { node: Node; lantern: Mesh } => {
   const B = HERO_BOAT
   const C = BOAT_COLORS
@@ -363,6 +367,87 @@ export const heroBoat = (): { node: Node; lantern: Mesh } => {
       const s = st(Math.round(((z - B.stern) / (B.bow - B.stern)) * K))
       add(mesh(torus(0.07, 0.035, 14, 6), m.rubber, "hero-boat-fender", [side * (half(s.w, 0.8) + 0.04), s.h - 0.22, z], [0, 90, 0]))
     }
+
+  // ——— мелкие детали: камера пролога в паре метров от кормы и правого борта ———
+  const at = (z: number): ReturnType<typeof st> => st(Math.max(0, Math.min(K, Math.round(((z - B.stern) / (B.bow - B.stern)) * K))))
+  const sideX = (z: number, y: number, out = 0): number => {
+    const s = at(z)
+    return half(s.w, Math.max(0, Math.min(1, (y - s.d) / (s.h - s.d)))) + out
+  }
+  const glowM = (color: string): Material => Material.unlit({ color })
+  const seam = lit(C.seam, 0.7)
+  const brass = lit(C.brass, 0.35)
+
+  // пояса обшивки — тонкие тёмные рейки по борту
+  for (const side of [-1, 1])
+    for (const y of [0.2, 0.32, 0.44]) {
+      const path: V[] = []
+      for (let k = 0; k <= K; k++) {
+        const s = st(k)
+        if (y > s.d + 0.02 && y < s.h - 0.12) path.push([side * (half(s.w, (y - s.d) / (s.h - s.d)) + 0.004), y, s.z])
+      }
+      if (path.length > 1) add(mesh(tube(path, 0.007, 4), seam, "hero-boat-seam"))
+    }
+
+  // иллюминаторы в борту: латунный обод и тёплое стекло
+  for (const side of [-1, 1])
+    for (const z of [-1.15, -0.6, -0.05]) {
+      const y = 0.33
+      const x = side * sideX(z, y, 0.006)
+      add(mesh(torus(0.05, 0.012, 14, 5), brass, "hero-boat-porthole-ring", [x, y, z], [0, 90, 0]))
+      add(Mesh.cylinder({ name: "hero-boat-porthole-glass", radius: 0.042, edges: 12, position: [x, y, z], scale: [1, 0.01, 1], eulerAngles: [0, 0, 90], material: m.window, castShadows: false }))
+    }
+
+  // рамы окон рубки
+  for (const x of [-0.3, 0, 0.3]) add(box("hero-boat-window-frame", m.trim, [x, cab.y0 + ch * 0.68, cab.z1 + 0.003], [0.27, 0.25, 0.008]))
+  for (const side of [-1, 1])
+    for (const z of [cz - 0.18, cz + 0.2]) add(box("hero-boat-window-frame", m.trim, [side * (cab.w + 0.003), cab.y0 + ch * 0.66, z], [0.008, 0.23, 0.29]))
+  add(box("hero-boat-porthole-frame", m.trim, [-0.22, cab.y0 + ch * 0.66, cab.z0 - 0.003], [0.2, 0.18, 0.008]))
+
+  // ходовые огни на передних углах рубки: левый борт (+x) — красный, правый (−x) — зелёный, со щитками
+  for (const [side, color] of [[1, "#ff4636"], [-1, "#3dff86"]] as [number, string][]) {
+    const x = side * (cab.w + 0.035)
+    add(box("hero-boat-sidelight-shield", m.trim, [x, cab.y0 + ch * 0.9, cab.z1 - 0.1], [0.012, 0.09, 0.16]))
+    add(box("hero-boat-sidelight", glowM(color), [x + side * 0.012, cab.y0 + ch * 0.9, cab.z1 - 0.06], [0.02, 0.06, 0.07]))
+  }
+  // топовый огонь на мачте (белый) и вымпел на клотике
+  add(Mesh.sphere({ name: "hero-boat-masthead-light", radius: 0.04, widthSegments: 10, heightSegments: 8, position: [0, top - 0.75, mz + 0.06], material: glowM("#fff4d8"), castShadows: false }))
+  add(mesh(geo([0, top - 0.04, mz, 0, top - 0.16, mz, 0.03, top - 0.12, mz - 0.5], [0, 1, 2], false, () => [-1, top, mz]), Material.unlit({ color: "#c0392b", doubleSided: true }), "hero-boat-pennant"))
+
+  // трап на задней стенке рубки — на крышу
+  {
+    const z = cab.z0 - 0.035
+    for (const x of [-0.37, -0.47]) add(mesh(tube([[x, cab.y0, z], [x, cab.y1 + 0.1, z]], 0.01, 4), m.metal, "hero-boat-ladder"))
+    for (let y = cab.y0 + 0.12; y < cab.y1; y += 0.13) add(mesh(tube([[-0.37, y, z], [-0.47, y, z]], 0.008, 4), m.metal, "hero-boat-ladder-rung"))
+  }
+
+  // табличка с названием на транце: светлая доска с тёмными «буквами»
+  {
+    const s = st(0)
+    const y = s.h - 0.17
+    add(box("hero-boat-nameboard", m.stripe, [0, y, B.stern - 0.008], [0.62, 0.11, 0.012]))
+    for (let i = 0; i < 6; i++) add(box("hero-boat-letter", m.trim, [-0.22 + i * 0.088, y, B.stern - 0.016], [0.05, 0.055, 0.006]))
+  }
+
+  // буи с флажками по углам кормы (метят сети): шест, оранжевый поплавок, чёрный флажок
+  for (const side of [-1, 1]) {
+    const x = side * 0.5
+    const z = -1.5
+    add(mesh(tube([[x, B.deck, z], [x, B.deck + 1.05, z]], 0.011, 4), m.trim, "hero-boat-dan-pole"))
+    add(Mesh.sphere({ name: "hero-boat-dan-float", radius: 0.08, widthSegments: 12, heightSegments: 8, position: [x, B.deck + 0.45, z], scale: [1, 1.25, 1], material: m.orange, castShadows: false }))
+    add(Mesh.plane({ name: "hero-boat-dan-flag", normal: [1, 0, 0], position: [x, B.deck + 0.97, z - 0.09], scale: [1, 0.12, 0.17], material: Material.unlit({ color: "#1c1f26", doubleSided: true }), castShadows: false }))
+  }
+
+  // якоря у форштевня по обоим бортам: веретено, шток, рога
+  for (const side of [-1, 1]) {
+    const z = 1.42
+    const x = side * sideX(z, 0.5, 0.03)
+    const sh: V[] = [[x, 0.72, z], [x, 0.3, z]]
+    add(mesh(tube(sh, 0.014, 5), m.trim, "hero-boat-anchor"))
+    add(mesh(tube([[x, 0.66, z - 0.09], [x, 0.66, z + 0.09]], 0.01, 4), m.trim, "hero-boat-anchor-stock"))
+    add(mesh(tube([[x, 0.4, z - 0.13], [x, 0.31, z - 0.07], [x, 0.29, z], [x, 0.31, z + 0.07], [x, 0.4, z + 0.13]], 0.012, 5), m.trim, "hero-boat-anchor-arms"))
+    add(mesh(torus(0.025, 0.007, 10, 4), m.metal, "hero-boat-anchor-ring", [x, 0.75, z], [0, 90, 0]))
+  }
 
   return { node, lantern }
 }
