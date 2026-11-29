@@ -24,6 +24,7 @@ import { Intro } from "./scene/intro"
 import { Marks } from "./scene/marks"
 import { NotesWall } from "./scene/notes-wall"
 import { SeaLife } from "./scene/sea-life"
+import { SheepFlock } from "./scene/sheep"
 import { Ships } from "./scene/ships"
 import { Village } from "./scene/village"
 import { Weather } from "./scene/weather"
@@ -53,6 +54,7 @@ export const boot = (): void => {
     .system(Ships) // корабли идут к пятну → `fleet`
     .system(Flare) // сигнальная ракета крушения → `flareMark`
     .system(Village) // деревня на берегу: окна по спасённым, отклик на луч, дым, рассвет
+    .system(SheepFlock) // овечки на рассвете: выходят к домикам, пасутся у маяка
     .system(HarborLife) // лодки у берега, флаг и сети по ветру, огни фарватера
     .system(Horizon) // дальние огни на горизонте, звёзды, облака
     .system(Marks) // где на экране цели подсказок → `marks`

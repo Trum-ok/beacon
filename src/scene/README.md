@@ -20,6 +20,8 @@
 | `bay.ts` | скалы по сиду, гавань (молы, буи, причал, фонари), общие помощники | system `Bay`, `rocks`, `Rock`, `revealRock`, `GATE`, `GATE_RADIUS`, `inGate`, `foamTexture`, `rng`, `kit`, `Kit`, `modelParts` |
 | `ships.ts` | лодки и шхуны (#92): появление, `lost` / `lit` / `docked` / `wrecked` / `waited`, шлюпки | system `Ships` (после `Bay`); единственный писатель `fleet`; шлёт `ship`, `call`, `warn`; `boatHull`, `BOAT_LOOK` (лодка пролога), `paletteTexture` (палитра пака — и ночная башня `shore.ts`) |
 | `village.ts` | рыбацкая деревня на ближнем берегу (#133): окно на каждый корабль в гавани, отклик на луч, дым по ветру, рассвет | system `Village` (после `Ships`); шлёт только `[evt] village …` |
+| `masonry.ts` | процедурные текстуры стен деревни: кирпич, побелка с трещинами и отбитыми кусками (под ними кирпич), камень цоколя | `brickTexture`, `plasterTexture`, `stoneTexture` (`village.ts`) |
+| `sheep.ts` | овечки на рассвете: выходят по берегу к домикам справа, пасутся на лугу острова у маяка, ягнёнок | system `SheepFlock` (после `Village`); лог `[evt] sheep out <n>` |
 | `harbor-life.ts` | жизнь гавани (#134): лодки у наружных боков молов (качаются, на рассвете уходят в море; правая сперва отворачивает от мола — мимо спасённого у наружного причала mole-right) и на берегу, флаг на причале и сети на шестах по ветру, огни фарватера — две пары буёв от ворот в море, мигают бегущим огнём | system `HarborLife`; лог `harbor-life boats= moored= buoys=` |
 | `far-boats.ts` | дальние кораблики у горизонта: низкополигональный парусник и пароходик без огней, общие материалы корпуса и парусов | `farBoat`, `farBoatMaterials`, `FarBoatKind`, `FarBoatMats` (`horizon.ts`, `intro.ts`) |
 | `horizon.ts` | горизонт и небо (#135): дальние кораблики-силуэты, соседний маяк на правом мысу, звёзды, облака-гряды (кромка у луны, по ветру, молния изнутри) — по этапу, туману и рассвету | system `Horizon`; пишет `[evt] horizon ships= stars= clouds=` на `night` |
@@ -123,6 +125,17 @@
   от времени, без ГПСЧ): снос и наклон — `weather.wind`, туман — крупнее, гуще, к оттенку тумана, дождь и шторм — короче
   и рваные, рассвет — тонкий светлый. Шаг 30 Гц игрового времени, в паузе всё стоит. На `night` — сброс. Лог
   `[evt] village duty 2`, `village window <n>`, `village wave <дом>`.
+  Стены — текстуры `masonry.ts` (множитель цвета, палитра и перекраска по этапу те же): `walls[0]` — кирпич,
+  побелки — штукатурка с трещинами и отбитыми кусками, цоколь — камень. Окна (`FRAME`, `SIL`): светлая рама
+  `village-frame` и переплёт-крест сквозь дом (на горящем окне — силуэт креста), подоконник; под частью окон стены —
+  ящик `village-planter` с цветами `village-bloom`; в окнах фасада по хешу — тёмные силуэты `village-silhouette`
+  (занавески, горшок с цветком, кот; в окне машущей фигуры — нет).
+- `sheep.ts` — system `SheepFlock` (после `Village`): девять овец (`FLOCK`) появляются с `daylight` (не во
+  вступлении): пять выходят по кромке берега из-за крайнего дома справа к местам перед домиками (одна — ягнёнок,
+  `size` 0,75), четыре пасутся на лугу острова перед маяком (земля — `headlandY`). Цикл выпаса `GAIT`: голова у травы
+  кивает, раз в ~7 с переход на `roam` м шагом с покачиванием и ногами вразножку. Шерсть и тёмные части — две
+  `InstancedMesh` (`sheep-wool`, `sheep-dark`), без теней; ход — от времени утра и хеша. На `night` — сброс. Лог
+  `[evt] sheep out 9`.
 - `intro.ts` — system `Intro` (после `Clock`): пролог на `phase` = `intro` (#125, #166), ~16 с, одно значение
   `Timeline` 0…1 → позы как функции времени пролога (кадр в кадр и в headless):
   0–4 с — общий план снаружи (`OPEN`) съезжает за корму лодки `intro-boat` (детальная из кода — `heroBoat`,
@@ -518,7 +531,7 @@ tests/flash.flow.json --width 844 --height 390 --frames 1`;
 вспышку (`reply 8`), в гавань с `v=6.1`; кадры `steamer-lost` (дым вне луча) / `steamer-lit` / `steamer-docked`;
 `village` — старт → `village duty 2`, пятно пальцем к левому краю у берега → `village wave <дом>` (кадр
 `village-wave`), сценарий `guide` (`Digit3`, сид 7) → `ship 1 docked` → `village window 1` (кадр `village-docked`),
-F до рассвета (кадр `village-dawn`); пиксели — `lecodes render --desktop --script tests/village.flow.json --width 844
+F до рассвета → `sheep out 9` (кадр `village-dawn`); пиксели — `lecodes render --desktop --script tests/village.flow.json --width 844
 --height 390 --frames 1` (на desktop загрузка дольше — первые шаги с тапами могут не совпасть);
 `harbor-life` — на старте и на `night` лог `harbor-life boats=4 moored=2 buoys=4`, ускорение до шторма и рассвета
 (кадры `harbor-life-calm/storm/dawn.png`; пиксели — `render --desktop --script`); декорация, корабли её не учитывают;

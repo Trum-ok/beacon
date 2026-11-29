@@ -16,6 +16,7 @@
     { "frames": 60, "screenshot": "village-docked.png" },
     { "key": "KeyF", "ms": 16, "expect": { "log": "[evt] speed x30" } },
     { "frames": 600, "expect": { "log": "[evt] dawn saved=" } },
+    { "frames": 1, "expect": { "log": "[evt] sheep out 9" } },
     { "frames": 60, "screenshot": "village-dawn.png" }
   ]
 }

@@ -11,6 +11,7 @@ import { beamRadius, HAMLET, SHORE } from "../core/controls"
 import { bus, evt } from "../core/events"
 import { daylight, flash, glass, lamp, nightTime, phase, seed, spot, stage, weather } from "../core/state"
 import { rng } from "./bay"
+import { brickTexture, plasterTexture, stoneTexture } from "./masonry"
 import { headlandY } from "./shore"
 import { ATMOS } from "./world"
 
@@ -74,13 +75,19 @@ const PLINTH = { out: 0.12, h: 0.42, sink: 0.7, color: [104, 100, 106] as Rgb }
 /** Вид: палитра пака гавани (тёплое дерево, песчаник, побелка; черепица приглушённая), ночью — уходит к
  *  сказочно-синему `nightBlue` на `nightMix` и чуть светится `nightGlow` (силуэт, не чёрный). */
 const LOOK = {
-  walls: [[138, 90, 54], [184, 151, 122], [200, 184, 160]] as Rgb[],
+  /** Стены: кирпич (`masonry.ts`) и две побелки с трещинами и отбитыми кусками. */
+  walls: [[156, 92, 66], [184, 151, 122], [200, 184, 160]] as Rgb[],
   tiles: [[142, 82, 64], [112, 96, 104]] as Rgb[],
   chimney: [118, 78, 64] as Rgb,
   pane: [34, 40, 66] as Rgb,
   plinth: PLINTH.color,
   /** Дверь в фасаде к маяку — тёмное дерево. */
   door: [40, 30, 38] as Rgb,
+  /** Рамы, переплёт и подоконники окон — светлое крашеное дерево. */
+  trim: [222, 214, 196] as Rgb,
+  /** Ящики с цветами под окнами и цветы в них. */
+  planter: [96, 62, 44] as Rgb,
+  bloom: [214, 92, 112] as Rgb,
   nightBlue: [54, 74, 128] as Rgb,
   nightMix: 0.62,
   /** Свечение силуэта ночью (sRGB) — гаснет к рассвету. */
@@ -122,6 +129,15 @@ const WINDOW = {
   size: [0.9, 1.0] as [number, number],
   attic: [0.6, 0.6] as [number, number],
 }
+
+/** Рама окна: светлая коробка шире стекла на `frame` м с каждой стороны, переплёт — крест из
+ *  брусков `bar` м (горизонталь выше середины на `barUp` доли высоты), подоконник — `sill` (вынос,
+ *  толщина, м). Под окном стены у части домов — ящик с цветами (`planter`: доля окон; `blooms` цветков). */
+const FRAME = { frame: 0.08, bar: 0.07, barUp: 0.12, sill: [0.14, 0.08] as [number, number], planter: 0.45, blooms: 3 }
+
+/** Силуэты в окнах фасада — тёмные плоские фигуры на стекле: на горящем окне читаются силуэтом, на
+ *  тёмном почти не видны. Вид — по хешу окна: занавески, горшок с цветком, кот, пусто (только переплёт). */
+const SIL = { color: "#1a1626", depth: 0.015 }
 
 /** Дверь и фонарь у двери на фасаде к маяку (#140): горят всю ночь у каждого дома — фасады читаются
  *  домами, а не плоской массой. `glow` — HDR под bloom, тусклее окна; в тумане и на рассвете гаснет
@@ -230,6 +246,9 @@ const roofGeometry = (): Geometry => {
   return new Geometry(new Float32Array(pos), new Float32Array(nrm), idx, new Float32Array(uv))
 }
 
+/** Место окна: `mid` — середина бруска сквозь дом, `span` — его глубина; `lx`, `face` — в системе дома
+ *  (для рамы, силуэтов, подоконника); `attic` — чердачное. */
+type Slot = { house: number; x: number; y: number; z: number; mid: [number, number, number]; span: number; yaw: number; w: number; h: number; lx: number; face: number; attic: boolean }
 type Win = { house: number; x: number; y: number; z: number; w: number; h: number; seen: boolean; mesh: Mesh; mat: Material; lvl: number; target: number; key: number }
 type Home = { h: House; win: number; fig: Mesh; pulse: number; waveAt: number; figX: number; figY: number; figZ: number; chimney: [number, number, number] }
 
@@ -249,6 +268,9 @@ export class Village extends System<"village"> {
   private plinth!: Material
   private pane!: Material
   private door!: Material
+  private trim!: Material
+  private planter!: Material
+  private bloom!: Material
   private lantern!: Material
   private lanternKey = -1
   private smoke!: InstancedMesh
@@ -260,11 +282,15 @@ export class Village extends System<"village"> {
   protected onAttach(): void {
     const lit = (c: readonly number[], map?: Texture): Material =>
       Material.lit({ color: hex(c), roughness: LOOK.roughness, emissive: hex(LOOK.nightGlow), map })
-    this.walls = LOOK.walls.map((c) => lit(c))
+    const plaster = plasterTexture()
+    this.walls = LOOK.walls.map((c, i) => lit(c, i === 0 ? brickTexture() : plaster))
     const tileMap = roofTexture()
     this.tiles = LOOK.tiles.map((c) => lit(c, tileMap))
     this.chimney = lit(LOOK.chimney)
-    this.plinth = lit(LOOK.plinth)
+    this.plinth = lit(LOOK.plinth, stoneTexture())
+    this.trim = lit(LOOK.trim)
+    this.planter = lit(LOOK.planter)
+    this.bloom = lit(LOOK.bloom)
     this.pane = Material.lit({ color: hex(LOOK.pane), roughness: 0.4 })
     this.door = Material.lit({ color: hex(LOOK.door), roughness: LOOK.roughness })
     const peak = Math.max(...WINDOW.glow)
@@ -290,7 +316,6 @@ export class Village extends System<"village"> {
     const roofAt = [0, 0]
 
     // окна на фасаде (+z дома, к маяку): у фронтона — два на стене и чердачное, у ската — три на стене
-    type Slot = { house: number; x: number; y: number; z: number; mid: [number, number, number]; span: number; yaw: number; w: number; h: number }
     const slots: Slot[] = []
     HOUSES.forEach((h, i) => {
       const ground = h.y ?? SHORE.height
@@ -332,7 +357,7 @@ export class Village extends System<"village"> {
       const first = slots.length
       const slot = (sx: number, sy: number, f: number, bk: number, w: number, hh: number): void => {
         const p = at(h, sx, sy, f)
-        slots.push({ house: i, x: p[0], y: sy, z: p[2], mid: at(h, sx, sy, (f + bk) / 2), span: f - bk, yaw: h.yaw, w, h: hh })
+        slots.push({ house: i, x: p[0], y: sy, z: p[2], mid: at(h, sx, sy, (f + bk) / 2), span: f - bk, yaw: h.yaw, w, h: hh, lx: sx, face: f, attic: w < WINDOW.size[0] })
       }
       const xs = h.ridge === "z" ? [-0.24, 0.24] : [-0.3, 0, 0.3]
       for (const k of xs) slot(h.w * k, y, face, back, WINDOW.size[0], WINDOW.size[1])
@@ -371,6 +396,7 @@ export class Village extends System<"village"> {
       this.wins.push({ house: s.house, x: s.x, y: s.y, z: s.z, w: s.w, h: s.h, seen, mesh, mat, lvl: 0, target: 0, key: -1 })
     })
     panes.commit()
+    this.scene.add(...this.windowDetails(slots))
 
     this.smokeMat = Material.unlit({ color: hex(SMOKE.night) + SMOKE.alpha.toString(16), transparent: true })
     this.smoke = new InstancedMesh(Geometry.sphere({ radius: 0.5, widthSegments: 7, heightSegments: 5 }), HOUSES.length * SMOKE.puffs, {
@@ -385,6 +411,77 @@ export class Village extends System<"village"> {
     bus.on("ship", (_id, state) => {
       if (state === "docked") this.lightNext()
     })
+  }
+
+  /** Рамы, переплёты, подоконники, ящики с цветами и силуэты в окнах — по `InstancedMesh` на материал.
+   *  Рама и переплёт — сквозь дом, как стекло (видны и с пролётов); подоконник, ящик и силуэты — на
+   *  фасаде. Окно, где машет фигура (первое окно дома), — без силуэта. */
+  private windowDetails(slots: Slot[]): InstancedMesh[] {
+    type Part = { position: [number, number, number]; rotation: Quat; scale: [number, number, number] }
+    const trim: Part[] = [], planter: Part[] = [], bloom: Part[] = [], silBox: Part[] = [], silBall: Part[] = []
+    const F = FRAME
+    const firsts = new Set(this.homes.map((hm) => hm.win))
+    slots.forEach((s, i) => {
+      const h = HOUSES[s.house]
+      const q = Quat.fromEuler(0, s.yaw, 0)
+      const put = (to: Part[], lx: number, y: number, lz: number, scale: [number, number, number]): void => {
+        to.push({ position: at(h, lx, y, lz), rotation: q, scale })
+      }
+      // рама — чуть тоньше стекла (стекло перед ней), переплёт — толще (перед свечением окна)
+      trim.push({ position: s.mid, rotation: q, scale: [s.w + 2 * F.frame, s.h + 2 * F.frame, s.span - 0.01] })
+      trim.push({ position: s.mid, rotation: q, scale: [F.bar, s.h, s.span + 0.06] })
+      const [mx, , mz] = s.mid
+      trim.push({ position: [mx, s.y + s.h * F.barUp, mz], rotation: q, scale: [s.w, F.bar, s.span + 0.06] })
+      if (s.attic) return
+      const sillY = s.y - s.h / 2 - F.frame - F.sill[1] / 2
+      put(trim, s.lx, sillY, s.face + F.sill[0] / 2 - 0.02, [s.w + 2 * F.frame + 0.1, F.sill[1], F.sill[0]])
+      // ящик с цветами — не над дверью (среднее окно у ската)
+      if (Math.abs(s.lx) > 0.01 && hash(i, s.house, 5) < F.planter) {
+        const py = sillY - F.sill[1] / 2 - 0.11
+        put(planter, s.lx, py, s.face + 0.1, [s.w * 0.85, 0.2, 0.2])
+        for (let j = 0; j < F.blooms; j++) {
+          const d = 0.15 + 0.06 * hash(i, j, 6)
+          put(bloom, s.lx + (j - 1) * s.w * 0.28, py + 0.13, s.face + 0.12, [d, d, d])
+        }
+      }
+      if (firsts.has(i)) return
+      // силуэт — между свечением окна и переплётом
+      const z = s.face + 0.02
+      const ix = s.w * 0.46, yb = s.y - s.h * 0.46
+      const D = SIL.depth
+      const kind = Math.floor(hash(i, s.house, 7) * 4)
+      if (kind === 0) {
+        // занавески по краям
+        for (const side of [-1, 1]) put(silBox, s.lx + side * (ix - s.w * 0.1), s.y + s.h * 0.02, z, [s.w * 0.2, s.h * 0.9, D])
+      } else if (kind === 1) {
+        // горшок с цветком на подоконнике
+        put(silBox, s.lx - s.w * 0.2, yb + 0.07, z, [0.16, 0.14, D])
+        put(silBall, s.lx - s.w * 0.2, yb + 0.24, z, [0.3, 0.26, D])
+      } else if (kind === 2) {
+        // кот: тело, голова, уши
+        const cx = s.lx + s.w * 0.12
+        put(silBall, cx, yb + 0.1, z, [0.32, 0.2, D])
+        put(silBall, cx + 0.15, yb + 0.22, z, [0.15, 0.14, D])
+        for (const e of [-1, 1]) put(silBox, cx + 0.15 + e * 0.045, yb + 0.3, z, [0.04, 0.06, D])
+      }
+    })
+    const box = Geometry.box(1)
+    const ball = Geometry.sphere({ radius: 0.5, widthSegments: 10, heightSegments: 6 })
+    const dark = Material.unlit({ color: SIL.color })
+    const build = (name: string, geo: Geometry, mat: Material, parts: Part[]): InstancedMesh => {
+      const m = new InstancedMesh(geo, Math.max(1, parts.length), { name, material: mat, castShadows: false })
+      parts.forEach((p, i) => m.setAt(i, p))
+      if (!parts.length) m.setAt(0, { position: [0, -50, 0], scale: 0 })
+      m.commit()
+      return m
+    }
+    return [
+      build("village-frame", box, this.trim, trim),
+      build("village-planter", box, this.planter, planter),
+      build("village-bloom", ball, this.bloom, bloom),
+      build("village-silhouette", box, dark, silBox),
+      build("village-silhouette", ball, dark, silBall),
+    ]
   }
 
   /** Новая ночь: окна гаснут, порядок — по сиду (сначала окна домов в кадре ночи), горят дежурные. */
@@ -486,6 +583,9 @@ export class Village extends System<"village"> {
       this.tiles.forEach((m, i) => paint(m, LOOK.tiles[i], LOOK.wetRoof))
       paint(this.chimney, LOOK.chimney, LOOK.wetWall)
       paint(this.plinth, LOOK.plinth, LOOK.wetWall)
+      paint(this.trim, LOOK.trim, LOOK.wetWall)
+      paint(this.planter, LOOK.planter, LOOK.wetWall)
+      paint(this.bloom, LOOK.bloom, LOOK.wetWall)
       this.pane.color = hex(mix(mix(LOOK.pane, LOOK.walls[1], dawn * 0.4), tint, LOOK.fogSink * fogK))
       this.door.color = hex(mix(LOOK.door, LOOK.walls[0], dawn * 0.3).map((v) => v * (1 - LOOK.wetWall * wet)))
     }
