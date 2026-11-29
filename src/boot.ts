@@ -14,6 +14,7 @@ import { installTorch } from "./device/torch"
 import { Bay } from "./scene/bay"
 import { Breakers } from "./scene/breakers"
 import { Beam } from "./scene/beam"
+import { BeamMotes } from "./scene/beam-motes"
 import { Finale } from "./scene/finale"
 import { Flare, flareMark } from "./scene/flare"
 import { Glass } from "./scene/glass"
@@ -60,6 +61,7 @@ export const boot = (): void => {
     .system(Marks) // где на экране цели подсказок → `marks`
     .system(Glass) // стекло фонарной: дождь заливает, мах протирает → `glass` (до луча)
     .system(Beam) // луч и пятно по `spot`, `lamp` и `glass`
+    .system(BeamMotes) // взвесь в луче: тёплые пылинки в конусе (тихо, туман)
     .system(Weather) // дождь, волна, молнии по `weather` и `flash`
     .system(Breakers) // прибой: гребни накатывают на ближний берег и мысы, рушатся в пену
     .system(Gulls) // чайки над заливом по этапу, отзываются на луч, садятся на поручень
