@@ -16,6 +16,13 @@ import { waveTime } from "./weather"
 import { Wakes, lightTexture } from "./wakes"
 import { Bows, type Surf, surfOf } from "./surf"
 import { Bay, GATE, GATE_RADIUS, type Kit, foamTexture, inGate, kit, modelParts, revealRock, rng, rocks } from "./bay"
+import { VIDEO } from "../core/video"
+import { WreckFx } from "./wreck-fx"
+
+/** Крушение для крупного плана ролика (`VIDEO.wreck`, #103) — только картинка: с сколько тонет нарисованный
+ *  корпус (в игре — `BOAT.sink`), отскок от камня, м, дрожь, °, крен сразу и к концу, °, нос вниз к концу, °,
+ *  осадка к концу, м. Эффекты (брызги, щепки, рея, пена) — `wreck-fx.ts`. */
+const WRECK_VIDEO = { sink: 9, recoil: 0.9, shake: 6, list: 24, listEnd: 62, bowDown: 28, depth: 3.8 }
 
 const NAMES = [
   "Чайка", "Надежда", "Пеликан", "Старый Ворон", "Ласточка", "Тихоня", "Марта", "Звёздочка", "Бриз",
@@ -1077,6 +1084,9 @@ export class Ships extends System<"ships"> {
   /** Сколько кораблей держать на заливе — по этапу (`STAGES[].ships`), пересчёт только при смене этапа. */
   private wantStage: unknown = undefined
   private wantShips = 0
+  /** Эффекты крушения ролика (только при `VIDEO.wreck`) и чей это корабль. */
+  private fx: WreckFx | null = null
+  private fxBoat: Boat | null = null
 
   protected onAttach(): void {
     this.mats = {
@@ -1114,6 +1124,7 @@ export class Ships extends System<"ships"> {
     for (let i = 0; i < POOL.lifeboats; i++) this.freeLives.push(this.newLife())
     for (let i = 0; i < POOL.splashes; i++) this.freeSplashes.push(this.newSplash())
     this.buildRipples()
+    if (VIDEO.wreck) this.fx = new WreckFx(this.scene)
     bus.on("night", (s) => this.reset(s))
     // утро: фонарь гаснет — кто ещё в море, сам идёт в гавань (`simulate`, `daylight`)
     bus.on("stage", (s) => {
@@ -1155,6 +1166,8 @@ export class Ships extends System<"ships"> {
     this.t = 0
     this.wakes.clear()
     this.bows.clear()
+    this.fx?.stop()
+    this.fxBoat = null
     fleet.value = []
   }
 
@@ -1536,6 +1549,12 @@ export class Ships extends System<"ships"> {
     fx.flash.position = [at.x, 1.0, at.z]
     fx.flash.visible = fx.ring.visible = fx.ring2.visible = true
     b.splash = { ...fx, at }
+    if (this.fx) {
+      // ролик: брызги, щепки, рея, пена — от нарисованной лодки (только картинка)
+      const B = BODY[b.info.kind]
+      this.fx.start(at, b.gx, b.gz, b.gh, B.lantern[1] * B.size * b.vary * 0.92)
+      this.fxBoat = b
+    }
     revealRock(i, BOAT.rockReveal)
     this.spawnIn = Math.max(this.spawnIn, BOAT.wreckQuiet)
     evt("wreck", b.info.id, "rock=" + i, "x=" + at.x.toFixed(1), "z=" + at.z.toFixed(1))
@@ -1795,7 +1814,8 @@ export class Ships extends System<"ships"> {
     if (b.splash && b.sunk > BOAT.splash) this.removeSplash(b)
     if (!b.lifeboatSent && b.sunk > 0.6) {
       const lb = this.freeLives.pop() ?? this.newLife()
-      lb.node.visible = true
+      // ролик: крупный план крушения без шлюпки (ход и события — прежние)
+      lb.node.visible = !VIDEO.wreck
       // шлюпка — у борта, с той стороны, где нет скалы: видна рядом с обломками, а не в камне
       const off = 4.2
       const rk = rocks.reduce<{ x: number; z: number } | null>(
@@ -1863,8 +1883,9 @@ export class Ships extends System<"ships"> {
         this.bows.bow(b.info.id, px, pz, b.gh, B.bow * size, size * B.bowK, Math.min(1, b.speed / SHIP.speed), st0 === "lit", t, wind, clock.dt, this.surf)
       const st = b.info.state
       // утонул целиком — узлы в пул
-      if (b.rig && st === "wrecked" && b.sunk >= BOAT.sink) this.dropRig(b)
+      if (b.rig && st === "wrecked" && b.sunk >= (VIDEO.wreck ? WRECK_VIDEO.sink : BOAT.sink)) this.dropRig(b)
       if (b.rig) this.drawBoat(b, b.rig, t, wind, px, pz, arrive)
+      if (this.fx && this.fxBoat === b) this.fx.draw(b.sunk, clock.dt, px, pz, t, wind)
       if (b.splash) {
         const fx = b.splash
         const k = Math.min(1, b.sunk / BOAT.splash)
@@ -1888,7 +1909,8 @@ export class Ships extends System<"ships"> {
           const up = BOAT.dropUp * (0.7 + 0.3 * ((i * 7) % 5) / 4)
           const out = BOAT.dropOut * (0.6 + 0.4 * ((i * 3) % 4) / 3)
           const dy = 1 + up * s - 4.9 * s * s
-          d.visible = s < BOAT.dropLife && dy > sy - 0.3
+          // ролик: вместо капель — веер брызг `wreck-fx.ts`
+          d.visible = !VIDEO.wreck && s < BOAT.dropLife && dy > sy - 0.3
           if (!d.visible) continue
           d.position = v3(fx.at.x + Math.cos(a) * out * s, dy, fx.at.z + Math.sin(a) * out * s)
           d.scale = 1 - 0.5 * (s / BOAT.dropLife)
@@ -1927,7 +1949,22 @@ export class Ships extends System<"ships"> {
     let y = wp.y
     let roll = deg(wp.roll)
     let pitch = deg(wp.pitch)
-    if (st === "wrecked") {
+    if (st === "wrecked" && VIDEO.wreck) {
+      // ролик: удар — корпус вздрагивает, нос подбрасывает на камень, отскок назад; крен сразу и потом
+      // всё глубже; держится на плаву ~1,5 с и медленно уходит носом вниз
+      const W = WRECK_VIDEO
+      const s = b.sunk
+      const hit = Math.exp(-s * 4.5)
+      const shake = W.shake * Math.sin(s * 41) * hit
+      const back = W.recoil * (1 - Math.exp(-s * 6))
+      px -= Math.sin(b.gh) * back
+      pz -= Math.cos(b.gh) * back
+      const k = Math.max(0, Math.min(1, (s - 0.8) / (W.sink - 0.8)))
+      const lean = W.list * (1 - Math.exp(-s * 5)) * (1 + 0.25 * Math.sin(s * 3.1) * Math.exp(-s * 0.8))
+      roll += lean + (W.listEnd - W.list) * k + shake
+      pitch += -14 * Math.sin(Math.min(1, s / 0.5) * Math.PI) * (s < 0.5 ? 1 : 0) + W.bowDown * k + shake * 0.6
+      y += -0.35 * (1 - Math.exp(-s * 2)) - W.depth * (0.55 * k + 0.45 * k * k) + 0.12 * Math.sin(s * 23) * hit
+    } else if (st === "wrecked") {
       const k = Math.min(1, b.sunk / BOAT.sink)
       roll += 52 * Math.min(1, b.sunk / 1.2)
       pitch += 18 * k
@@ -2059,7 +2096,7 @@ export class Ships extends System<"ships"> {
       }
     }
     // ходовые огни — у кораблей в пути (в гавани светит причал, у разбитого гаснут с фонарём)
-    const runOn = B.run && (st === "lost" || st === "lit" || st === "waited" || (st === "wrecked" && b.sunk < 0.5))
+    const runOn = B.run && (st === "lost" || st === "lit" || st === "waited" || (st === "wrecked" && b.sunk < (VIDEO.wreck ? 0.15 : 0.5)))
     if (+runOn !== seen.run) r.port.visible = r.star.visible = Boolean((seen.run = +runOn))
     if (runOn) {
       // плоскостью к камере (как кольцо сигнала); дальний крупнее — как фонарь
