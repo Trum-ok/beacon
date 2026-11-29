@@ -8,4 +8,5 @@ import { VIDEO } from "../src/core/video"
 
 VIDEO.bridge = true
 VIDEO.quiet = true
+VIDEO.dark = true
 boot()
