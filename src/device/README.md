@@ -7,7 +7,7 @@
 | Файл | Что | Экспорты / события |
 |---|---|---|
 | `input.ts` | три источника прицела (наклон / палец / сценарий) → сглаженное пятно | system `Input` (после `Clock`), `AimSource`, `Aim`, `InputScript`, `SCRIPTS`, `playScript`; пишет `spot`, `inputKind` |
-| `tilt.ts` | чистые помощники наклона | `startMotion`, `aim`, `poseOf`, `relTilt`, `steer`, `deadzone`, `softLimit`, `wrapDeg`, `deg` |
+| `tilt.ts` | чистые помощники наклона | `startMotion`, `gravTilt`, `deadzone`, `softLimit`, `wrapDeg`, `deg` |
 | `video-night.ts` | ключи прицела сценария `video` (генерируется, руками не править) | `VIDEO_AIM`, `VIDEO_SEED` |
 | `keys.ts` | клавиши разработки и тестов | `onKeyDown(fn)` |
 | `lifecycle.ts` | `app` pause / resume, keep-awake экрана | `installLifecycle`; шлёт `pause`, `resume` |
@@ -30,11 +30,12 @@
   плавный наклон шёл всё время по медленной ветке и пятно отставало на ~0,25 с; ближе 1 см — пятно
   встаёт на цель) → signal'ы `spot`, `inputKind`. Экспорт: `Input`, `AimSource`, `Aim`,
   `InputScript`, `Gesture`, `SCRIPTS`, `playScript(script | null)`.
-  - `tilt` (основной, где `device.motion` есть, 60 Гц): наклон от позы «ноля» в её же осях
-    (`relTilt`, без особых точек: рыскание в мире у отвеса неустойчиво — пятно улетало за край, 29.11):
-    влево-вправо — `steer` (поворот телефона и руль-«баранка», веса по тангажу «ноля»), u = он /
-    `TILT.rangeYaw` (13°), v = тангаж / `TILT.rangePitch` (9°), мёртвая зона `TILT.deadzone` (0,3°).
-    `flat` (телефон на столе) — |тангаж в мире| > ~80°. «Ноль» снимается через `TILT.settle`
+  - `tilt` (основной, где `device.motion` есть, 60 Гц): по `device.motion.gravity` (экранные оси) от
+    позы «ноля» (`gravTilt`; 29.11 — было из `attitude`, на телефоне луч ходил будто сам по себе):
+    u = «баранка» (поворот в плоскости экрана, + — правый край вниз) / `TILT.rangeSide` (20°), v = насколько
+    экран выпрямили к отвесу / `TILT.rangeUp` (12°), мёртвая зона `TILT.deadzone` (0,3°). Плашмя —
+    `TILT.flat` (экран ≲ 10° от горизонтали). Раз в секунду `[evt] tilt raw g=… side=… up=… u=… v=…` —
+    для отладки на телефоне по логу `lecodes dev`. «Ноль» снимается через `TILT.settle`
     с после старта и после события `recenter` (тогда же `device.motion.recenter()`); до «ноля» и при
     телефоне отвесно пятно стоит; пока крутят рукоять, наклон пятно ведёт (#117) — игрок заводит лампу
     и ведёт корабли сразу. На `resume` датчик перезапускается, если ОС его остановила.
@@ -66,9 +67,8 @@
   (веб, desktop, headless, симулятор) — светодиод не трогаем, лог намерений пишется. Выключатель —
   `TORCH.enabled` в `core/controls.ts`. В le.codes-viewer плагин есть всегда; для своей сборки — `"plugins":
   { "torch": "*" }` в `app.json`.
-- `tilt.ts` — чистые помощники наклона: `startMotion(interval = 1/60)`, `aim(q)` → `{yaw, pitch, flat}`
-  в мире, `poseOf(q)` + `relTilt(pose, q)` → `{yaw, pitch, roll}` от позы «ноля», `steer`,
-  `deadzone`, `softLimit`, `wrapDeg`, `deg`. Ориентация заперта в landscape — пересчёта осей не нужно.
+- `tilt.ts` — чистые помощники наклона: `startMotion(interval = 1/60)`, `gravTilt(g, zSign)` →
+  `{roll, lean, upright}`, `deadzone`, `softLimit`, `wrapDeg`, `deg`.
 
 ## Жесты и зоны (#88)
 

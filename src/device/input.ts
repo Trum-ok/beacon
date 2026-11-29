@@ -22,7 +22,7 @@ import { bus, evt } from "../core/events"
 import { startNight } from "../core/night"
 import { inputKind, phase, spot, type InputKind } from "../core/state"
 import { onKeyDown } from "./keys"
-import { aim, deadzone, poseOf, relTilt, startMotion, steer, wrapDeg, type Pose } from "./tilt"
+import { deadzone, gravTilt, startMotion, wrapDeg } from "./tilt"
 import { VIDEO_AIM, VIDEO_SEED } from "./video-night"
 
 /** Нормированная точка прицела: u — вправо, v — к горизонту, обе в −1…1. */
@@ -201,7 +201,11 @@ const fakeYaw = (t: number): number => {
 /** Наклон: поза в момент «ноля» — центр, `TILT.range*` градусов — край. До «ноля» молчит. */
 class TiltSource implements AimSource {
   readonly kind = "tilt" as const
-  private zero: { yaw: number; pitch: number } | null = null
+  private zero: { roll: number; lean: number } | null = null
+  /** Знак `gravity.z` в позе «ноля» — `gravTilt`. */
+  private zSign = 1
+  /** с до следующей строки `[evt] tilt raw …` (на телефоне, для отладки по логу `lecodes dev`). */
+  private rawIn = 0
   private settle = TILT.settle
   /** Снятых «нолей» — номер в `[evt] tilt zero n=…`. */
   private zeros = 0
@@ -235,25 +239,29 @@ class TiltSource implements AimSource {
   get faked(): boolean {
     return this.fake !== null
   }
-  /** Поза «ноля» настоящего датчика (оси телефона в мире) — от неё считается `relTilt`. */
-  private zeroPose: Pose | null = null
-  /** Тангаж в мире в позе «ноля», ° — веса рыскания и руля (`steer`). */
-  private zeroPitch = 0
-  private pose(dt: number): { a: { yaw: number; pitch: number; flat: boolean }; q: Quat | null; noData: boolean } | null {
+  /** Отсчёт: подставной (рыскание `FAKE_TILT` как «баранка») или `device.motion.gravity`. */
+  private pose(dt: number): { g: Vec3 | null; noData: boolean } | null {
     if (this.fake) {
       this.fake.t += dt
-      return { a: { yaw: fakeYaw(this.fake.t), pitch: 0, flat: this.fake.flat }, q: null, noData: false }
+      return { g: null, noData: false }
     }
     const m = device.motion
     if (!m.enabled) return null
-    const q = m.attitude
-    return { a: aim(q), q, noData: q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1 }
+    const g = m.gravity
+    return { g, noData: g.x === 0 && g.y === 0 && g.z === 0 }
+  }
+  private tiltOf(g: Vec3 | null): { roll: number; lean: number; upright: number } {
+    const f = this.fake
+    if (f) return { roll: fakeYaw(f.t), lean: 0, upright: f.flat ? 0 : 1 }
+    return g ? gravTilt(g, this.zSign) : { roll: 0, lean: 0, upright: 0 }
   }
   read(dt: number): Aim | null {
     const p = this.pose(dt)
     if (!p) return null
-    const { a, q, noData } = p
-    if (noData || a.flat) {
+    const { g, noData } = p
+    let a = this.tiltOf(g)
+    const flat = a.upright < TILT.flat
+    if (noData || flat) {
       this.idle += dt
       if (this.idle > 2 && !this.idleLogged) {
         this.idleLogged = true
@@ -271,27 +279,30 @@ class TiltSource implements AimSource {
         this.settle -= dt
         if (this.settle > 0) return null
       }
-      if (a.flat) return null
-      this.zero = { yaw: a.yaw, pitch: a.pitch }
-      this.zeroPose = q ? poseOf(q) : null
-      this.zeroPitch = a.pitch
-      evt("tilt", "zero", "n=" + ++this.zeros)
+      if (flat) return null
+      // знак z — так, чтобы экран, запрокинутый к небу в позе «ноля», давал lean ≥ 0
+      if (g && Math.abs(g.z) > 0.1) {
+        this.zSign = g.z > 0 ? 1 : -1
+        a = this.tiltOf(g)
+      }
+      this.zero = { roll: a.roll, lean: a.lean }
+      evt("tilt", "zero", "n=" + ++this.zeros, "roll=" + a.roll.toFixed(1), "lean=" + a.lean.toFixed(1))
     }
-    if (a.flat) return null
-    let dy: number
-    let dp: number
-    if (q && this.zeroPose) {
-      // от позы «ноля» в её осях: у отвеса рыскание в мире неустойчиво — пятно улетало за край (29.11)
-      const r = relTilt(this.zeroPose, q)
-      dy = steer(r.yaw, r.roll, this.zeroPitch, TILT.rollMin)
-      dp = r.pitch
-    } else {
-      dy = wrapDeg(a.yaw - this.zero.yaw)
-      dp = a.pitch - this.zero.pitch
+    if (flat) return null
+    // влево-вправо — «баранка» (+ — правый край вниз), к горизонту — экран выпрямляют к отвесу
+    const side = wrapDeg(a.roll - this.zero.roll)
+    const up = this.zero.lean - a.lean
+    const u = clamp1(deadzone(side, TILT.deadzone) / TILT.rangeSide)
+    const v = clamp1(deadzone(up, TILT.deadzone) / TILT.rangeUp)
+    if (g) {
+      this.rawIn -= dt
+      if (this.rawIn <= 0) {
+        this.rawIn = 1
+        const f = (x: number): string => x.toFixed(2)
+        evt("tilt", "raw", "g=" + f(g.x) + "," + f(g.y) + "," + f(g.z), "side=" + side.toFixed(1), "up=" + up.toFixed(1), "u=" + f(u), "v=" + f(v))
+      }
     }
-    const u = deadzone(dy, TILT.deadzone) / TILT.rangeYaw
-    const v = deadzone(dp, TILT.deadzone) / TILT.rangePitch
-    return { u: clamp1(u), v: clamp1(v) }
+    return { u, v }
   }
   recenter(): void {
     if (device.motion.enabled && !this.fake) device.motion.recenter()
@@ -620,8 +631,8 @@ const logAim = (a: Aim): void => {
     "aim",
     "u=" + u.toFixed(3),
     "v=" + v.toFixed(3),
-    "yaw=" + (u * TILT.rangeYaw).toFixed(1),
-    "pitch=" + (v * TILT.rangePitch).toFixed(1),
+    "yaw=" + (u * TILT.rangeSide).toFixed(1),
+    "pitch=" + (v * TILT.rangeUp).toFixed(1),
     "x=" + spot.value.x.toFixed(1),
     "z=" + spot.value.z.toFixed(1),
   )
