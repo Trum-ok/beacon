@@ -14,7 +14,8 @@
 | `flora.ts` | растения из простых граней (ель, лиственное, куст) и палитра граней — для `coast`, `nearshore`, `shore` | `Facets`, `spruce`, `broadleaf`, `bush`, `palettePixels`, `hash2`, `noise2`, `FloraCells` |
 | `nearshore.ts` | ближний берег по низу кадра (#132): суша с набережной под причалом, тропа к маяку с фонариками, пена уреза | `nearShore(scene)` (зовёт `coast`), `shoreZ(x)`, `BEND` |
 | `intro.ts` | пролог на `phase` = `intro`: палуба лодки, луч находит, чайка уносит в фонарную комнату (#125) | system `Intro`; зовёт `endIntro("end")`; шлёт `intro` |
-| `hero.ts` | детальные лодка и чайка пролога (крупный план; в ночи — модель пака и `gullRig`) | `heroBoat`, `HERO_BOAT`, `heroGull`, `heroFlap`, `heroFold` |
+| `hero.ts` | детальные лодка и чайка пролога (крупный план; в ночи — модель пака и `gullRig`) | `heroBoat`, `HERO_BOAT`, `heroGull`, `heroFlap`, `heroFold`, `torus` |
+| `bridge.ts` | только ролик (`VIDEO.bridge`, точка входа `video/bridge.ts`): рубка лодки пролога изнутри — рама окна, пульт, штурвал, компас, мокрое стекло; прячет наружные стенки рубки и мачту; `intro.ts` до взлёта чайки ставит камеру в рубку (#103) | `bridge`, `ROOM`, `Bridge` |
 | `finale.ts` | пролёт рассвета к пейзажу с маяком, солнце | system `Finale`; шлёт `landscape` |
 | `beam.ts` | конус луча, пятно на воде, прожектор; вспышка на `crank`, гаснет на рассвете | system `Beam`, `beamOverride` (луч пролога), `beamAt()` (где луч светит на самом деле) |
 | `beam-block.ts` | где луч упирается в дом, мол, причал или берег до воды (#174) | `beamBlock` |

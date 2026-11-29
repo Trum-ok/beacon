@@ -22,6 +22,8 @@
   `continueNight()`, system `Night` (после `Clock`). Подробно — ниже.
 - `clock.ts` — игровые часы `clock` и system `Clock` (первой в кадре). Подробно — ниже.
 - `save.ts` — `localStorage` с версией формата: `loadSave`, `writeSave`. Подробно — ниже.
+- `video.ts` — режимы съёмки ролика `VIDEO` (`bridge` — пролог из рубки, `scene/bridge.ts`; надписи вступления
+  скрыты, `ui/start.ts`). Ставит точка входа `video/*.ts` до `boot()`; в игре (`main.ts`) всё выключено.
 
 ## Ночь-дуга (`night.ts`)
 

@@ -7,6 +7,7 @@
 // касание — пропуск (`endIntro("skip")`). Старт (`start`): одна фраза поверх плана ночи; касание → `startNight()`.
 import { endIntro, startNight } from "../core/night"
 import { best, loadStep, loading, phase, portrait } from "../core/state"
+import { VIDEO } from "../core/video"
 import { MayakSign } from "./sign"
 import { C, FONT, ICON, Shaded, SIZE, TEXT, TRACK, W, caps } from "./theme"
 
@@ -101,7 +102,8 @@ export const mountStart = (scene: Scene): void => {
     UIWidget(intro).style({
       top: 0, left: 0, right: 0, bottom: 0,
       // на загрузке кнопки пропуска нет: пропуск под непрогретой сценой — тот же рывок, только в ночи
-      display: () => (phase.value === "intro" && !loading.value ? "flex" : "none"),
+      // ролик с мостика (`core/video.ts`): надписей нет — титры у ролика свои
+      display: () => (phase.value === "intro" && !loading.value && !VIDEO.bridge ? "flex" : "none"),
     }),
   )
   // ── загрузка: знак и шкала по шагам слева, телефон в руках справа; готово — «коснись, чтобы зажечь» ──

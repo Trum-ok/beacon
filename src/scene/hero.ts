@@ -98,7 +98,7 @@ const tube = (path: V[], r: number, edges = 6): Geometry => {
 }
 
 /** Тор в плоскости xy (ось — z): спасательный круг, бухта каната. */
-const torus = (R: number, r: number, seg = 18, edges = 8): Geometry => {
+export const torus = (R: number, r: number, seg = 18, edges = 8): Geometry => {
   const path: V[] = []
   for (let i = 0; i <= seg; i++) {
     const a = (i / seg) * Math.PI * 2
